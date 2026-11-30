@@ -16,6 +16,18 @@ jobs:
         with:
           python-version: "3.11"
       
+      - name: Set up Node (the Console's web pages)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build the Console's web pages into the package
+        working-directory: console/frontend
+        run: |
+          npm ci
+          npm run build
+          test -f ../../nomad/console/web/index.html
+
       - name: Install build tools
         run: python -m pip install --upgrade pip build
       

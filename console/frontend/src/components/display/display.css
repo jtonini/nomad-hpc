@@ -1,0 +1,166 @@
+/* The corridor display (fix 99). Drawn at 1920 x 1080 and scaled to the
+   screen; its own dark colours whatever the Console's theme. Fix 136: the
+   look of the library's screen -- a serif for what is read from afar, small
+   spaced capitals over it, hairline panels on warm graphite lit from above. */
+/* Source Serif 4 (SIL Open Font License 1.1, assets/fonts/SourceSerif4-OFL.txt):
+   its optical sizes draw the big numbers and headings as display type. */
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('../../assets/fonts/source-serif-4-latin-opsz-normal.woff2') format('woff2-variations'),
+       url('../../assets/fonts/source-serif-4-latin-opsz-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('../../assets/fonts/source-serif-4-latin-opsz-italic.woff2') format('woff2-variations'),
+       url('../../assets/fonts/source-serif-4-latin-opsz-italic.woff2') format('woff2');
+}
+.nd-screen {
+  width: 1920px;
+  height: 1080px;
+  box-sizing: border-box;
+  background:
+    radial-gradient(1300px 760px at 26% 8%, rgba(243, 232, 205, 0.09), transparent 70%),
+    radial-gradient(900px 600px at 92% 100%, rgba(159, 212, 174, 0.05), transparent 70%),
+    #111214;
+  color: #f3efe6;
+  font-family: 'Inter', system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.nd-screen.nd-kiosk { cursor: none; }
+.nd-screen * { box-sizing: border-box; }
+.nd-serif {
+  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-optical-sizing: auto;
+  letter-spacing: -0.005em;
+}
+.nd-italic { font-family: 'Source Serif 4', Georgia, serif; font-style: italic; font-optical-sizing: auto; }
+/* The small spaced capitals over a heading or a figure ("RIGHT NOW", "JOBS RUNNING"). */
+.nd-eyebrow {
+  font: 600 24px/1.2 'Inter', system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #bdb6aa;
+}
+.nd-screen button {
+  font: 500 26px 'Inter', system-ui, sans-serif;
+  color: #f3efe6;
+  cursor: inherit;
+}
+.nd-screen button:focus-visible,
+.nd-screen [tabindex]:focus-visible {
+  outline: 4px solid #eedbb2;
+  outline-offset: 4px;
+}
+/* The scenes, as one row of segments under "See the clusters by" (the library's "See the campus by"). */
+.nd-segments {
+  display: flex;
+  border: 1px solid rgba(243, 239, 230, 0.28);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.nd-pill {
+  background: transparent;
+  border: none;
+  border-left: 1px solid rgba(243, 239, 230, 0.28);
+  border-radius: 0;
+  white-space: nowrap;
+  padding: 14px 26px;
+  min-height: 60px;
+  color: #d9d3c8 !important;
+}
+.nd-pill:first-child { border-left: none; }
+.nd-pill[aria-current='true'] {
+  background: #34503e;
+  box-shadow: inset 0 0 0 2px #9fd4ae;
+  color: #f3efe6 !important;
+  font-weight: 600;
+}
+/* A plain square control (Pause, Back), as the library's camera buttons. */
+.nd-square {
+  background: rgba(243, 239, 230, 0.035);
+  border: 1px solid rgba(243, 239, 230, 0.28);
+  border-radius: 4px;
+  min-height: 60px;
+}
+.nd-card {
+  background: rgba(243, 239, 230, 0.035);
+  border: 1px solid rgba(243, 239, 230, 0.16);
+  border-radius: 6px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+button.nd-card { text-align: left; }
+button.nd-card:active { border-color: #9fd4ae; }
+/* The Console's wordmark band (the sidebar's picture, at its own pixels):
+   "NØde Monitoring And Ðiagnostics" under the wordmark on frosted glass, as
+   in the sidebar and on the sign-in page (index.css, .nomad-tagline), placed
+   as there, at about three times the sidebar's size. */
+.nd-band {
+  position: relative;
+  flex: none;
+  width: 768px;
+  height: 150px;
+  margin-left: -64px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, #000 93%, transparent);
+  mask-image: linear-gradient(to right, #000 93%, transparent);
+}
+/* Fix 136: the picture's blues warmed toward the screen's graphite and gold. */
+.nd-band img { position: absolute; left: 0; top: -96px; display: block; filter: saturate(0.4) sepia(0.3) brightness(0.92); }
+.nd-tagline {
+  position: absolute;
+  left: 29px;
+  top: 98px;
+  padding: 6px 12px 6px 21px;
+  border-radius: 10px;
+  font-family: 'Jost', 'Inter', system-ui, sans-serif;
+  font-weight: 300;
+  text-transform: uppercase;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 0 8px #000;
+  background: rgba(255, 255, 255, 0.12);
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.nd-tagline b { color: #fff; font-weight: 400; }
+.nd-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Moving parts, none of them flashing: the live dot breathes every two
+   seconds, a scene fades in, the tour's bar fills. Reduced motion (the
+   screen's own setting, or nomad.toml's reduced_motion): none of it. */
+@keyframes nd-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes nd-fade { from { opacity: 0; } to { opacity: 1; } }
+.nd-live { animation: nd-breathe 2s ease-in-out infinite; }
+.nd-scene { animation: nd-fade 0.5s ease-out; }
+.nd-fill { transition: width 1s linear; }
+.nd-still .nd-live, .nd-still .nd-scene { animation: none; }
+.nd-still .nd-fill { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .nd-live, .nd-scene { animation: none; }
+  .nd-fill { transition: none; }
+}
+
+/* Fix 103: a day of the week's chart, touched */
+.nd-band-day { cursor: inherit; outline: none; }
+.nd-band-day:hover, .nd-band-day:focus-visible { fill: rgba(238, 219, 178, 0.08); }
+.nd-band-day:active { fill: rgba(238, 219, 178, 0.14); }

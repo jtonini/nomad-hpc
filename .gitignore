@@ -11,6 +11,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!console/frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -107,3 +108,8 @@ ruff-fixes.patch
 *.bak.idea18
 *.bak2
 *.theme_bak
+
+# The Console's web pages: built (npm run build in console/frontend) into the
+# package, and by the release workflow for the wheel; never kept in git.
+nomad/console/web/
+console/frontend/node_modules

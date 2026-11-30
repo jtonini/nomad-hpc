@@ -26,6 +26,7 @@ collectors run here and how their runs went.
 ### Optional extras
 
 ```bash
+pip install "nomad-hpc[console]"    # the Console, the web interface (FastAPI, uvicorn)
 pip install "nomad-hpc[report]"     # PDF condo reports (fpdf2)
 pip install "nomad-hpc[predict]"    # job failure prediction with TESSERA
 pip install "nomad-hpc[ml]"         # the older ML ensemble (PyTorch, PyTorch Geometric)
@@ -174,10 +175,20 @@ React frontend, reading the hub's combined database and the same nomad.toml.
 It imports nomad's own code for its answers, so it runs in the same
 environment as nomad (`/opt/nomad/venv` above), as the same account.
 
-!!! note "Where the Console's code comes from"
-    The Console's code is released apart from the `nomad-hpc` package. This
-    section will say where to get it, and how to install it, once that is
-    published.
+It comes with nomad, as an extra:
+
+```bash
+pip install "nomad-hpc[console]"
+nomad console serve              # on 127.0.0.1:8000 (--host, --port); Ctrl-C stops it
+nomad console service --apply    # keep it running and starting with the machine
+```
+
+`nomad console serve` reads the nomad.toml nomad reads (`-c` names
+another) and the hub's combined database when nomad.toml has
+`[[hub.sites]]`, else this machine's own. `nomad console service` writes a
+systemd unit for the account itself (`systemctl --user`, with lingering so
+it runs with nobody signed in), or says the crontab line to use where
+systemd won't keep it running. Neither needs root.
 
 How it is usually run:
 
@@ -190,7 +201,9 @@ How it is usually run:
   an SSH tunnel: [Console access](console.md).
 - **Signing in** with the Console's own accounts, or with people's campus
   accounts (Kerberos or LDAP), so that access follows the university's own
-  accounts.
+  accounts. A Console account is made with an invitation: a one-time link
+  the person uses to set their own password (Settings > People, or
+  `nomad console invite USERNAME`).
 - **Who sees what** comes from nomad.toml: staff roles, labs and their leads,
   research assistants, courses and their instructors
   ([Configuration: Console access](config.md#console-access)).

@@ -556,7 +556,7 @@ def _teaching_notes(ctx, before: dict, after: dict, group: str, hint: bool = Tru
         try:
             conn = sqlite3.connect("file:" + urllib.parse.quote(str(path)) + "?mode=ro", uri=True)
             try:
-                def who(cfg):
+                def who(cfg, path=path, conn=conn):
                     from nomad.config.courses import courses_from
                     start = courses_from(cfg).start(now.date()).isoformat()
                     try:

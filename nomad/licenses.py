@@ -401,7 +401,7 @@ def config_problems(config) -> list[str]:
                        "[[collectors.licenses.items]] now (docs/licenses.md)")
         out += items_of(section)[1]
     if isinstance(config.get("licenses"), dict):
-        out += [p for p in settings(config).problems]
+        out += list(settings(config).problems)
     return out
 
 
@@ -560,7 +560,7 @@ def read_posit(item: Item, run=subprocess.run) -> Reading:
         low = said.lower()
         if cmd[0] == "sudo" and any(w in low for w in _SUDO_SAID):
             # no sudo line (or one that wants a terminal): license-manager may still say it as this account
-            refused = ("sudo needs a terminal here: Defaults:{0} !requiretty in sudoers".format(_who())
+            refused = (f"sudo needs a terminal here: Defaults:{_who()} !requiretty in sudoers"
                        if "tty" in low or "terminal" in low else
                        f"sudo asks for a password: this account needs a sudo line for {' '.join(args)}")
             continue

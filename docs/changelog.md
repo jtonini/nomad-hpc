@@ -1,5 +1,47 @@
 # Changelog
 
+## v1.68.0 (December 2026)
+
+- **The Console comes with nomad**: `pip install "nomad-hpc[console]"`, then
+  `nomad console serve` (127.0.0.1:8000 by default), and `nomad console
+  service --apply` to keep it running and starting with the machine (a
+  systemd unit for the account itself, or a crontab line), with no root. It
+  reads the nomad.toml nomad reads (`NOMAD_CONFIG` names another) and the
+  hub's combined database, or this machine's own where there is no hub.
+- **My own lab.** `nomad init` first asks what is being set up. "My own lab"
+  is for a lab's PI who runs NØMAÐ for their lab from one of its machines,
+  as a normal account: the lab's name, who is in it, its other machines and
+  storage (each tried over ssh), a condo node, alerts. It writes nomad.toml,
+  adds the collection to the crontab, starts the Console, and makes an
+  invitation link for the PI (administrator) and each person in the lab
+  (docs/own-lab.md).
+- **Invitations**: a one-time link with which someone sets their own Console
+  password, within a week (Settings > People, or `nomad console invite
+  USERNAME`). Only the link's hash is kept.
+- **`nomad lab condo-check`**: what the PI's own account sees on the cluster
+  where the lab has a condo, read only and in counts: whether a key signs in
+  with nothing typed, the jobs it can see (its own, others', the lab's
+  account's), whether the PI coordinates the lab's account, the condo's
+  nodes, whether cron or `scrontab` may run there; then which way the
+  condo's data can reach the lab.
+- **A lab's people listed in nomad.toml** (`[collectors.groups.lists]`) for
+  machines with no group of their own: members like a group's.
+- **The site's own words**: `[console.branding] username_word` ("username"
+  by default; "NetID" where a university says that) and `staff` (who looks
+  after the Console; default: `[support] team` + " staff"). The settings that
+  carry an institution's or a lab's names are listed together in the
+  configuration docs.
+- **Staff's side of a help request is "staff"**, in nomad and the Console
+  (`tell_staff`, `letter_to_staff`). Older names and older records still
+  work.
+- **The wizard no longer offers a Slurm cluster over SSH** from a separate
+  machine, which wrote a host that Slurm's collectors never used: it says
+  that a cluster is read on the cluster itself, and that the machine can
+  gather it as a hub.
+- Two condo tests read the clock and went stale with the calendar; they now
+  run as on the morning after their month.
+- Eight places the current ruff flags, tidied (no change in what they do).
+
 ## v1.67.1 (November 2026)
 
 - **A job that asks for more than twice the memory it uses is no longer
@@ -40,9 +82,9 @@
   nomad was first run on. The folder of a validation run's results, which
   listed people's usernames, is removed.
 - **Request numbers are `REQ-0012` by default** (`[console.tickets] prefix`;
-  it was `ARC`, the name of one site's center). A site whose numbers read
-  `ARC-0012` keeps them with `prefix = "ARC"`. Emails and help say "research
-  computing" where they named that center.
+  it was the name of one site's center). A site whose numbers read
+  otherwise keeps them by setting `prefix` to theirs. Emails and help say
+  "research computing" where they named that center.
 - The old dashboard finds GPU nodes by their GPU readings, not by one site's
   node names; the bundled demo kits' recorded runs are said without the site
   they ran on.
@@ -348,7 +390,7 @@
 
 - **Ask: help requests from the Console** (`nomad.help_requests`,
   docs/help-requests.md; the Console's fix 134). A request gets a number from
-  the account requests' sequence (`ARC-0042`), what it is about, the person's
+  the account requests' sequence (`REQ-0042`), what it is about, the person's
   message and the context they chose after reading it in full (their job as
   nomad read it, the end of its output from its cluster as them, their
   storage, the page they came from). The center is emailed with the number in
@@ -357,7 +399,7 @@
   Kept in lab_check.db; `[console.help]` for the addresses, a person's mail
   domain, review_to and the rate.
 - **The computing center's name is the site's**: `[support] team` ("Ask
-  ARC"; default "Research Computing"), used in the Ask page, its emails and
+  RC"; default "Research Computing"), used in the Ask page, its emails and
   the Console's hints; nothing of one institution in nomad.
 - `nomad.tickets`: the kind "help".
 
@@ -759,12 +801,12 @@ wherever an overall is explained).
 
 - **Request numbers, as a ticket system's** (`nomad.tickets`;
   `[console.tickets] prefix, digits`). Every account request has a number,
-  ARC-0012: on the PI's card, first in the subject of both emails (so a
+  REQ-0012: on the PI's card, first in the subject of both emails (so a
   reply keeps it), on the Admin page and in the log. Requests made before
-  keep theirs (#12 is ARC-0012). The numbers are one sequence, kept in
+  keep theirs (#12 is REQ-0012). The numbers are one sequence, kept in
   lab_check.db, which other kinds of request will share.
 - **Finding a request**: `nomad lab accounts list --find TEXT` and `show
-  ARC-0012`; by its number, or a NetID, a name, a lab or the PI who asked.
+  REQ-0012`; by its number, or a NetID, a name, a lab or the PI who asked.
   `close` takes the number too.
 - **The account-requests report** (`nomad lab accounts report --since
   --until [--cluster] [--json | --csv]`): the requests asked in a period and
@@ -776,7 +818,7 @@ wherever an overall is explained).
   `nomad storage cold`; `[console.cold_data]`). Everyone holding at least
   `min_tb` unchanged a year on a path, on every scanned server (copies
   apart), with their last job, labs, PIs and what the lab check said of
-  them. Each can become a case (ARC-0013, the same sequence) that moves from
+  them. Each can become a case (REQ-0013, the same sequence) that moves from
   to contact, contacted, moving it, to moved or kept (and why), with notes.
   No alert for each person: a weekly email to Research Computing (`digest
   --send`, `timer`) says first any path nearly full with data on the list,
@@ -816,9 +858,9 @@ wherever an overall is explained).
   campus directory: found, with their name; several people of that name
   (the PI picks); not found; already has an account there (nomad has their
   jobs, logins or groups); already asked for. The request is emailed to
-  `notify`; ARC closes each account, made or not made and why, and the PI
+  `notify`; research computing closes each account, made or not made and why, and the PI
   is emailed (review_to while set). Every request and close is kept, with
-  who and when: the record ARC has no ticket system for. nomad makes no
+  who and when: a record for a center with no ticket system. nomad makes no
   account itself. The Console's part is fix 102.
 - **The campus directory, as a service account** (`nomad.directory`;
   `[directory]`). Through `ldapsearch`, over ldaps only, with the password
@@ -1145,7 +1187,7 @@ From the practice runs' first runs on hpc1 (9 Nov):
   My lab who is still in the lab: each member of its group (still here, has
   left with what to do with their data, or not in the lab), and each person
   who used its condo without being in its group (in the lab, or a guest).
-  The answers become ARC's to-do a cluster at a time: take someone out of a
+  The answers become research computing's to-do a cluster at a time: take someone out of a
   group, put someone in one, a leaver's data with where it is and how big,
   labs that didn't answer. A group change is done once nomad's groups
   reading shows it; the rest is marked done with a note. Emails when the

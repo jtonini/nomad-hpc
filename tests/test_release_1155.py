@@ -14,7 +14,16 @@ NOMAD_TOML = '[console.labs]\ngroup_pattern = "{netid}$"\n'
 
 
 @pytest.fixture
-def hub(tmp_path):
+def hub(tmp_path, monkeypatch):
+    # The readings are September's: looked at as on 1 October (the condos
+    # are found in the last 60 days' readings).
+    from nomad.condo import discover
+
+    class Then(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+    monkeypatch.setattr(discover, "datetime", Then)
     db = tmp_path / "combined.db"
     build(db).close()
     cfg = tmp_path / "nomad.toml"

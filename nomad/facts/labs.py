@@ -273,7 +273,7 @@ def labs(conn: sqlite3.Connection | None, config: dict | None, netid: str | None
             every = dataclasses.replace(acc, not_labs=frozenset())
             lab["condos"] = lab_condos(conn, g, acc.leaders(g), condos, now, found=found_nodes,
                                        pattern=acc.group_pattern,
-                                       labs_of=lambda n: every.lab_groups(n, exists, tagged))
+                                       labs_of=lambda n, every=every: every.lab_groups(n, exists, tagged))
         if names and conn is not None:
             # What needs the PI's attention now (nomad.facts.attention): with
             # each member by name only. Whom to help: not the one asking

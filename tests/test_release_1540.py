@@ -1,4 +1,4 @@
-"""nomad 1.54.0: Ask ARC -- help requests with a number, the person's own
+"""nomad 1.54.0: asking for help -- help requests with a number, the person's own
 context, and the conversation kept (nomad.help_requests)."""
 from datetime import datetime, timedelta
 
@@ -47,10 +47,10 @@ def test_a_request_and_its_conversation(rec):
     n = req["number"]
     H.say(rec, n, "rcadmin", "note", "Probably the time limit.", s=s)
     assert H.request_of(rec, n, s)["state"] == "open"                      # a note changes nothing
-    got = H.say(rec, n, "rcadmin", "arc", "It reached its time limit: ask for more.", s=s)
+    got = H.say(rec, n, "rcadmin", "staff", "It reached its time limit: ask for more.", s=s)
     assert got["state"] == "answered"
     seen = H.request_of(rec, n, s, notes=False)
-    assert [m["side"] for m in seen["messages"]] == ["person", "arc"]           # the note is ARC's own
+    assert [m["side"] for m in seen["messages"]] == ["person", "staff"]         # the note is staff's own
     assert H.say(rec, n, "amy", "person", "Thanks, and for the next one?", s=s)["state"] == "open"
     with pytest.raises(H.HelpError, match="only the person"):
         H.say(rec, n, "pat", "person", "me too", s=s)
@@ -79,7 +79,7 @@ def test_what_is_refused(rec):
         H.ask(rec, "amy", "three", "x", s=s)
     H.ask(rec, "pat", "pat's own", "x", s=s)                                   # per person
     with pytest.raises(H.HelpError, match="no request"):
-        H.say(rec, 999, "rcadmin", "arc", "x", s=s)
+        H.say(rec, 999, "rcadmin", "staff", "x", s=s)
     with pytest.raises(H.HelpError):
         H.set_state(rec, 1, "rcadmin", "lost", s=s)
 
@@ -88,7 +88,7 @@ def test_the_letters(rec):
     s = H.settings(CONFIG)
     req = H.ask(rec, "amy", "Out of memory", "My job ran out of memory.", about="job", site="hpc1", job="77",
                 page="/job?job_id=77", context="Job 77 on hpc1: OUT_OF_MEMORY", s=s)
-    subject, text = H.letter_to_arc(req, "My job ran out of memory.", s, first=True)
+    subject, text = H.letter_to_staff(req, "My job ran out of memory.", s, first=True)
     assert subject == f"[{req['ref']}] Out of memory"
     assert "from amy, about a job (job 77 on hpc1)" in text and "OUT_OF_MEMORY" in text
     assert "https://nomad.example.edu/help?request=" in text and f"Keep {req['ref']}" in text
@@ -109,12 +109,12 @@ def test_sending(rec, monkeypatch):
     monkeypatch.setattr(mail, "send", lambda msg, cfg: sent.append(msg))
     s = H.settings(CONFIG)
     req = H.ask(rec, "amy", "Help", "Please.", s=s)
-    assert H.tell_arc(CONFIG, s, req, "Please.", first=True) == "sent"
+    assert H.tell_staff(CONFIG, s, req, "Please.", first=True) == "sent"
     assert H.tell_person(CONFIG, s, req, "Please.", first=True) == "sent"
-    arc, person = sent
-    assert arc["To"] == "help@example.edu" and arc["Reply-To"] == "amy@example.edu"
+    team, person = sent
+    assert team["To"] == "help@example.edu" and team["Reply-To"] == "amy@example.edu"
     assert person["To"] == "amy@example.edu" and person["Reply-To"] == "help@example.edu"
-    assert H.tell_arc({}, H.settings({}), req, "x", first=True).startswith("not sent")
+    assert H.tell_staff({}, H.settings({}), req, "x", first=True).startswith("not sent")
     review = H.settings({**CONFIG, "console": {"help": {"review_to": ["rc@example.edu"]}}})
     H.tell_person(CONFIG, review, req, "x", first=False)
     assert sent[-1]["To"] == "rc@example.edu" and sent[-1]["Subject"].startswith("[review] ")

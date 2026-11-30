@@ -101,6 +101,42 @@ enabled = true
 similarity_threshold = 0.7
 ```
 
+## Your institution's or lab's own names
+
+Nothing about one institution is written into nomad or the Console. Out of the
+box people see "Research Computing", "username" and request numbers such as
+REQ-0012. Whoever runs NØMAÐ, a university's computing center or one lab's PI,
+gives its own names in `nomad.toml`, on the machine that runs the Console
+(the hub), and the Console reads them on every page (no restart):
+
+```toml
+[support]
+institution = "Example University"   # the sign-in page's name
+team = "Research Computing"          # "Ask Research Computing"; who answers help requests
+email = "hpc@example.edu"            # where help requests and reports go
+
+[console.branding]
+institution = "Example University"   # default: [support] institution
+unit = "Research Computing"          # a second line under it: who runs it
+logo = "~/.config/nomad/branding/logo.png"
+username_word = "NetID"              # what people call their username (default "username")
+staff = "the HPC team"               # who looks after the Console (default: [support] team + " staff")
+
+[console.tickets]
+prefix = "REQ"                       # request numbers: REQ-0012 (the default)
+
+[console.help]
+mail_domain = "example.edu"          # a person's address: their username@example.edu
+
+[console.display]                    # the corridor screen
+link = "https://nomad.example.edu"   # its QR code
+contact = "hpc@example.edu"          # default: [support] email
+```
+
+A lab whose PI runs NØMAÐ might say `team = "the Smith lab"`,
+`staff = "the lab's administrators"` and leave `username_word` as it is.
+`nomad init` asks for these when it sets up a lab.
+
 ## Console access
 
 Who may see what in the Console is set in `nomad.toml` on the machine that

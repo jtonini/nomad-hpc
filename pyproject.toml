@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-hpc"
-version = "1.67.1"
+version = "1.68.0"
 description = "A lightweight HPC monitoring and predictive analytics tool"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -80,9 +80,21 @@ all = [
     "nomad[ml,dashboard]",
 ]
 
+# The Console, the web interface (1.68.0): nomad console serve
+console = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.6",
+    "aiosqlite>=0.20",
+    "python-multipart>=0.0.12",
+    "ldap3>=2.9",
+]
+
 # Development
 dev = [
     "pytest>=7.0",
+    "httpx>=0.28",
     "pytest-cov>=4.0",
     "ruff>=0.1",
     "black>=23.0",
@@ -114,6 +126,8 @@ nomad = [
     "demos/kits/*/*",
     "demos/kits/*/recorded/*",
     "demos/kits/*/recorded/*/*",
+    "console/web/*",
+    "console/web/**/*",
 ]
 
 # ============================================
@@ -135,6 +149,9 @@ ignore = ["E501", "B008", "E402", "W291", "W293", "B904", "B905", "B007", "E722"
 "nomad/db/delta_site.py" = ["UP"]
 "nomad/submit/stage_helper.py" = ["UP"]
 "scripts/power_root_probe.py" = ["UP"]
+# The Console's code, folded in from its own repo in 1.68.0 with its own style
+# so far (Optional[...], a few one-line ifs).
+"nomad/console/app/**" = ["UP045", "UP037", "E701", "C420", "C416", "C408"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["nomad"]

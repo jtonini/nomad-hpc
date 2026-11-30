@@ -1,4 +1,10 @@
+import importlib.util
+
 import pytest
+
+# The Console's tests (tests/console, 1.68.0) need its packages:
+# pip install -e ".[console,dev]". Without them, they aren't collected.
+collect_ignore_glob = [] if importlib.util.find_spec("fastapi") else ["console/*"]
 
 
 @pytest.fixture(autouse=True)

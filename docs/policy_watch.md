@@ -118,7 +118,7 @@ The collector's account needs ssh to the nodes without a password (as `node_disk
 nomad watch list              findings of the last 7 days, the most serious first (* seen in the last sweep),
                               and verified forwards
 nomad watch list --all        also what is only listed (ephemeral ports on compute nodes, agents, GPU processes)
-nomad watch list --mask       stand-ins for people and hosts, for anything shared outside ARC
+nomad watch list --mask       stand-ins for people and hosts, for anything shared outside your team
 nomad watch list --json
 nomad watch status            the last sweep: each host, whether it answered, what it could see
 nomad watch probe [HOST]      look now

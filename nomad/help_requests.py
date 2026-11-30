@@ -56,7 +56,10 @@ from nomad import tickets as T
 
 STATES = ("open", "answered", "closed")
 SAID = {"open": "waiting for {team}", "answered": "answered", "closed": "closed"}
-SIDES = ("person", "arc", "note")
+SIDES = ("person", "staff", "note")
+# Research computing's side was named "arc" before 1.68.0: such messages are
+# read as "staff", and an older Console's "arc" is taken as "staff".
+_OLD_STAFF = "arc"
 ABOUT = {"job": "a job", "storage": "storage", "software": "software or a module", "account": "an account",
          "other": "something else"}
 SUBJECT_MAX = 200
@@ -247,6 +250,9 @@ def request_of(rec, number: int, s: Settings | None = None, notes: bool = True) 
         return None
     msgs = _rows(rec, "SELECT at, by, side, text, emailed FROM help_messages WHERE number = ? ORDER BY at, rowid",
                  (int(number),))
+    for m in msgs:
+        if m["side"] == _OLD_STAFF:
+            m["side"] = "staff"
     if not notes:
         msgs = [m for m in msgs if m["side"] != "note"]
     return _request(got[0], s, msgs)
@@ -267,7 +273,7 @@ def requests(rec, by: str | None = None, open_only: bool = False, days: int = 36
     for m in _rows(rec, "SELECT number, at, by, side FROM help_messages WHERE side != 'note' ORDER BY at, rowid"):
         k = m["number"]
         last[k] = {"n": last.get(k, {}).get("n", 0) + 1, "last_at": m["at"], "last_by": m["by"],
-                   "last_side": m["side"]}
+                   "last_side": "staff" if m["side"] == _OLD_STAFF else m["side"]}
     out = []
     for r in rows:
         q = _request(r, s)
@@ -284,6 +290,7 @@ def say(rec, number: int, by: str, side: str, text: str, state: str | None = Non
     research computing's answer (the request is then answered, unless ``state`` says), or
     research computing's note (kept for research computing only; the state as it was, unless ``state``)."""
     by = _who(by)
+    side = "staff" if side == _OLD_STAFF else side
     if side not in SIDES:
         raise HelpError(f"{side!r}: a message is the person's, research computing's or a note")
     if state is not None and state not in STATES:
@@ -294,7 +301,7 @@ def say(rec, number: int, by: str, side: str, text: str, state: str | None = Non
         raise HelpError(f"there is no request {ref_of(number, s)}")
     if side == "person" and by != req["asked_by"]:
         raise HelpError("only the person who asked adds their own messages")
-    new = state or {"person": "open", "arc": "answered", "note": req["state"]}[side]
+    new = state or {"person": "open", "staff": "answered", "note": req["state"]}[side]
     at = _now()
     with rec:
         rec.execute("INSERT INTO help_messages (number, at, by, side, text) VALUES (?, ?, ?, ?, ?)",
@@ -341,7 +348,7 @@ def _link(req: dict, s: Settings) -> str:
     return f"{s.link}?request={req['number']}" if s.link else ""
 
 
-def letter_to_arc(req: dict, text: str, s: Settings, first: bool) -> tuple[str, str]:
+def letter_to_staff(req: dict, text: str, s: Settings, first: bool) -> tuple[str, str]:
     """The email for research computing: a new request (``first``), or the person's next
     message on it."""
     ref = req["ref"]
@@ -413,12 +420,12 @@ def send(config, s: Settings, subject: str, text: str, to: list, reply_to: list 
     return "sent"
 
 
-def tell_arc(config, s: Settings, req: dict, text: str, first: bool) -> str:
+def tell_staff(config, s: Settings, req: dict, text: str, first: bool) -> str:
     """Email research computing (``notify``): a new request, or the person's next message;
     the person's address as Reply-To."""
     if not s.notify:
         return "not sent: no one to tell ([console.help] notify, or [support] email)"
-    subject, body = letter_to_arc(req, text, s, first)
+    subject, body = letter_to_staff(req, text, s, first)
     reply = [f"{req['asked_by']}@{s.mail_domain}"] if s.mail_domain else None
     return send(config, s, subject, body, list(s.notify), reply_to=reply)
 
@@ -433,6 +440,9 @@ def tell_person(config, s: Settings, req: dict, text: str, first: bool) -> str:
                 review_for=whom if reviewing else None)
 
 
+# Their names before 1.68.0, which older Consoles call.
+letter_to_arc, tell_arc = letter_to_staff, tell_staff
+
 __all__ = ["DEFAULT_TEAM", "HelpError", "Settings", "settings", "open_records", "ref_of", "asked_lately", "ask", "request_of",
-           "requests", "say", "set_state", "mark_emailed", "person_address", "letter_to_arc", "letter_to_person",
-           "send", "tell_arc", "tell_person", "STATES", "SAID", "SIDES", "ABOUT"]
+           "requests", "say", "set_state", "mark_emailed", "person_address", "letter_to_staff", "letter_to_person",
+           "send", "tell_staff", "tell_person", "STATES", "SAID", "SIDES", "ABOUT"]

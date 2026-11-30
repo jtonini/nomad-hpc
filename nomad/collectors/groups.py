@@ -26,6 +26,7 @@ Configuration (nomad.toml):
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -36,6 +37,34 @@ from typing import Any
 from .base import BaseCollector
 
 logger = logging.getLogger(__name__)
+
+
+_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
+
+
+def listed_groups(value) -> dict[str, list[str]]:
+    """[collectors.groups] lists, checked: {group: [usernames]}, each a name
+    getent could give (no spaces, no leading '-' or '.'); anything else is
+    left out, with a warning."""
+    out: dict[str, list[str]] = {}
+    if not isinstance(value, dict):
+        if value is not None:
+            logger.warning("[collectors.groups] lists should be a table of groups, each a list of usernames")
+        return out
+    for group, users in value.items():
+        if not isinstance(group, str) or not _NAME.match(group) or not isinstance(users, list):
+            logger.warning("[collectors.groups] lists: %r left out (a group's name, then a list of usernames)",
+                           group)
+            continue
+        names = []
+        for u in users:
+            if isinstance(u, str) and _NAME.match(u.strip()):
+                if u.strip() not in names:
+                    names.append(u.strip())
+            else:
+                logger.warning("[collectors.groups] lists.%s: %r is not a username; left out", group, u)
+        out[group] = names
+    return out
 
 
 class GroupCollector(BaseCollector):
@@ -72,6 +101,11 @@ class GroupCollector(BaseCollector):
         self._group_filters = config.get('group_filters', [])
         # How far back to pull job accounting
         self._accounting_days = config.get('accounting_days', 30)
+        # Groups nomad.toml lists (1.68.0): lists = { "smith-lab" = ["kim", "lee"] }.
+        # A lab whose machines have no group of its own, its PI naming its
+        # people (nomad init, my own lab). Recorded under this site's name as
+        # getent's are; the PI's word makes them members, account or not.
+        self._lists = listed_groups(config.get('lists'))
 
     # ── SSH helper ───────────────────────────────────────────────────
 
@@ -174,6 +208,15 @@ class GroupCollector(BaseCollector):
                 })
 
         return records
+
+    def _listed(self, have: list) -> list[dict]:
+        """The memberships [collectors.groups] lists, under this site's name,
+        but for any getent read here already."""
+        seen = {(r['username'], r['group_name'], r['cluster']) for r in have}
+        return [{'username': u, 'group_name': g, 'gid': None, 'cluster': self._local_name,
+                 'has_account': True}
+                for g, users in self._lists.items() for u in users
+                if (u, g, self._local_name) not in seen]
 
     # ── Data collection ──────────────────────────────────────────────
 
@@ -409,6 +452,7 @@ class GroupCollector(BaseCollector):
         if not self._clusters:
             # Group membership doesn't need Slurm; job accounting does.
             all_groups = self._collect_groups(cluster_name=self._local_name)
+            all_groups += self._listed(all_groups)
             if shutil.which('sacct'):
                 all_accounting = self._collect_accounting(cluster_name=self._local_name)
             if not all_groups:
@@ -464,6 +508,7 @@ class GroupCollector(BaseCollector):
                     cluster_name=name)
                 all_accounting.extend(acct)
 
+        all_groups += self._listed(all_groups)
         if not all_groups:
             self.note = "no group membership read from the configured clusters"
         return [{

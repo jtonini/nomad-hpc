@@ -154,6 +154,26 @@ Users can run every command, but nomad's databases stay readable only by the
 account that collects them, so what anyone sees of other people goes through
 the Console's own scoping.
 
+## Console accounts: invitations
+
+Where people don't sign in with a campus account (a lab whose PI runs
+NØMAÐ, say), an administrator adds them with an invitation: a one-time link
+that lets that person set their own password. Nobody else ever knows it.
+
+- In the Console: **Settings > People > Invite someone**: a username and a
+  role, then **Make a link**. The link is shown once: copy it, with a line
+  to send.
+- From the shell, as the account that runs the Console:
+  `nomad console invite kim` (`--role admin` for another administrator;
+  `--url` for the Console's address as people open it, by default
+  `http://localhost:8000` through the tunnel).
+
+A link works once, for a week. Only its hash is kept (`~/.nomad/invites.json`,
+readable by the Console's account alone). A new link for the same person
+replaces their earlier one; an open one can be withdrawn in Settings >
+People. The person opens it, chooses a password of at least 12 characters,
+and signs in with their username like anyone else.
+
 ## On the server: accounts that may only open the tunnel
 
 To let people open the Console without giving them a shell on its machine,

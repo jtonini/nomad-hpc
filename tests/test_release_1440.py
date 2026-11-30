@@ -155,7 +155,7 @@ def test_the_number_leads_both_subjects(rec, sent):
                    tickets=T.Settings(prefix="URC", digits=4))
     req = A.ask(rec, "doelab", [{"netid": "jdoe", "name": "Jane Doe"}, {"netid": "bkim", "name": "Bo Kim"}],
                 ["hpc1"], s, by="pi1")
-    assert A.tell_arc(CONFIG, cs, s, req) == "sent"
+    assert A.tell_staff(CONFIG, cs, s, req) == "sent"
     m = sent[-1]
     assert m["Subject"] == "[URC-0001] Account request: doelab, 2 people on hpc1"
     assert m.get_content().startswith("URC-0001: pi1 asked for accounts for the lab doelab")

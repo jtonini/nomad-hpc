@@ -1,0 +1,159 @@
+# Running NØMAÐ for your own lab
+
+A lab's PI can run NØMAÐ for their own lab, with no help from the computing
+center and no root anywhere. One of the lab's machines gathers the lab's
+other machines and its storage every 5 minutes, keeps the readings, and
+serves the Console for the lab. The PI sees the whole lab; each person in
+it sees their own work.
+
+This suits a lab with a few workstations, a storage server, and perhaps a
+node of its own on a cluster (a condo), on its own university's cluster or
+on another's.
+
+## What you need
+
+- **One of the lab's Linux machines that stays on.** It can be a machine
+  people work on: a round of readings takes a few seconds every 5 minutes.
+  If it is switched off at night, readings stop until it is back (NØMAÐ shows
+  the gap). If a heavy job slows a round, the next one catches up.
+- **An account on it.** Yours, or better, one made for NØMAÐ if you have
+  sudo there, so that nobody working on the machine touches it. Its data
+  folder holds the lab's usage and the keys to the other machines; anyone
+  with sudo on this machine can read it, so keep sudo to people you trust.
+- **ssh from it to the lab's other machines and storage server**, with a key
+  (`ssh-copy-id USER@MACHINE` once for each). Nothing is installed on them.
+- **Python 3.10 or later.**
+
+## Install
+
+As that account, on that machine:
+
+```bash
+python3 -m venv ~/nomad-env
+~/nomad-env/bin/pip install "nomad-hpc[console]"
+~/nomad-env/bin/nomad init
+```
+
+The wizard's first question is what you are setting up. Answer **2, My own
+lab**. It then asks:
+
+1. **The lab's name**, as people should see it ("Smith Lab"), and your
+   username on the lab's machines.
+2. **Who is in the lab:** a group on this machine that lists them, or their
+   usernames typed in. Typed in, they are kept in nomad.toml
+   (`[collectors.groups.lists]`) and can be changed there.
+3. **The lab's other machines**, by the names this machine reaches them. It
+   tries a key sign-in to each and says which still need `ssh-copy-id`.
+4. **The lab's storage:** a storage server read over ssh (its pools' health
+   and space), and storage attached to this machine (how full, and alerts
+   when it fills).
+5. **A condo node**, if the lab has one: the cluster's login node, the lab's
+   Slurm account and the condo's partition.
+6. **Alerts by email**, through a mail server this machine may send through.
+   Without one, alerts show in the Console only.
+7. **The Console's port** (8000 unless it is taken).
+
+Then it writes `~/.config/nomad/nomad.toml`, adds the collection to your
+crontab (`nomad collect --once` every 5 minutes), starts the Console and
+keeps it starting with the machine (`nomad console service`), and prints
+an invitation link for you and for each person in the lab.
+
+`nomad init --dry-run` shows the file and does nothing.
+
+## Opening the Console
+
+The Console listens on its own machine only. Each person opens it through
+ssh from their own computer, with their own username on the lab's machine:
+
+```bash
+ssh -N -L 8000:localhost:8000 kim@labws1
+```
+
+and, while that runs, `http://localhost:8000` in the browser. With nomad on
+their computer, `nomad console launch kim@labws1` does both.
+
+You are the Console's administrator, so you see all of it: every page under
+Admin is your lab's. The lab as its PI sees it (My lab: its people, how
+their jobs went, its machines and storage) is **My PI view**, under your
+name at the top right; the bar at the top brings you back. Everyone else
+sees their own work.
+
+## Invitations
+
+Nobody types a password for anyone else. Each invitation link lets one
+person set their own Console password, once, within a week; only the link's
+hash is kept. The wizard makes yours (as the Console's administrator) and
+one for each person in the lab. Send each to its person however you like.
+Anyone holding a link can use it until then, so withdraw one that goes
+astray (Settings > People).
+
+Later, for someone new:
+
+```bash
+nomad console invite lee
+```
+
+or in the Console: Settings > People > Invite someone.
+
+## The condo
+
+On someone else's cluster, nobody installs anything for you: what NØMAÐ can
+do there is what your own account may do. Find out first, from the lab's
+machine:
+
+```bash
+nomad lab condo-check pat@login.cluster.example.edu --account smithlab --partition smith
+```
+
+It changes nothing, and it says counts, never anyone's name:
+
+- whether a key signs in with nothing typed (no password, no second factor);
+- the jobs you can see: yours, others', the lab's account's; whether the
+  cluster hides other people's jobs;
+- whether you are in the lab's Slurm account, and whether you coordinate it;
+- the condo's nodes and their states;
+- whether cron, or Slurm's own `scrontab`, may run on the login node.
+
+When a key doesn't sign in alone, it offers to sign in once while you type,
+or it says how to run it on the login node itself
+(`nomad lab condo-check --here`). Then it says which way fits:
+
+| What the cluster allows | How the condo's data reaches the lab |
+|---|---|
+| cron or scrontab, and a key signs in with nothing typed | NØMAÐ on the login node, as you; the lab's machine copies its readings (`nomad sync`), and the lab's Console shows the condo too |
+| cron or scrontab, but a second factor is asked | NØMAÐ on the login node stands alone and emails you the monthly condo report ([Condo reports](condo-reports.md)) |
+| neither | Slurm's own records, read now and then by hand (`nomad import sacct`), or ask the cluster's staff |
+
+Where the cluster shows you everyone's jobs, the Console shows the lab's
+people by name and anyone else only in totals.
+
+## Your lab's words
+
+The wizard writes the lab's name where people see it: the sign-in page,
+"Ask Smith Lab" for help requests, and "the lab's administrators" where
+the Console says who can fix something. All of these are settings in
+nomad.toml, the same ones a computing center uses for its own names:
+[Configuration: your institution's or lab's own names](config.md#your-institutions-or-labs-own-names).
+
+## Changing the lab later
+
+```bash
+nomad lab show                       # the lab: machines, storage, who leads it
+nomad lab add-machine smith-lab labws3
+nomad lab add-nas smith-lab nas2
+nomad lab assistant smith-lab kim    # kim sees the lab as you do
+```
+
+Each shows the change first; `--apply` writes it (with a backup).
+
+## Copy the database now and then
+
+The readings are in one file in NØMAÐ's data folder (`nomad db status` says
+where: `~/.local/share/nomad/smith-lab.db`, say). If this machine dies, the
+history goes with it. Copy it to the lab's storage now and then, with
+SQLite's own copy, which is safe while NØMAÐ writes to it; once a week from
+your crontab, for example:
+
+```
+0 3 * * 0 sqlite3 ~/.local/share/nomad/smith-lab.db ".backup /data/nomad-copy/smith-lab.db"
+```

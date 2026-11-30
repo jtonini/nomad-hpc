@@ -76,12 +76,12 @@ request will share: a number is never given twice, whatever it numbers.
 
 ```toml
 [console.tickets]
-prefix = "REQ"          # letters and digits, at most 10 (the default; before 1.66.0 "ARC")
+prefix = "REQ"          # letters and digits, at most 10 (the default)
 digits = 4              # the width, with leading zeros (3 to 8); a larger number just grows
 ```
 
-Before 1.66.0 the default prefix was `ARC`. A site whose numbers read
-`ARC-0012` keeps them by setting `prefix = "ARC"`: the numbers themselves
+Before 1.66.0 the default prefix was another one. A site whose numbers
+read otherwise keeps them by setting `prefix` to theirs: the numbers themselves
 never change, only how they are shown, and a reply to an older email is
 still found by its number.
 
@@ -144,7 +144,7 @@ enabled = true                       # default: true once [directory] is set
 sites = ["hpc1", "hpc2"]             # where a PI may ask (default: each site with Slurm nodes read this week)
 notify = ["hpc@example.edu"]         # new requests are emailed here
 most = 100                           # people in one request
-link = "https://nomad.example.edu/diagnostics?tab=labs"   # the Admin page, in the email to ARC
+link = "https://nomad.example.edu/diagnostics?tab=labs"   # the Admin page, in the email to research computing
 ```
 
 The PIs' emails go as the [lab membership check](lab-check.md)'s do: from

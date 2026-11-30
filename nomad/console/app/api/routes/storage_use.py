@@ -1,0 +1,260 @@
+"""Who holds each storage server's space (fix 49), from nomad's storage_use
+collector (nomad 1.16).
+
+Two routers:
+
+* /api/diagnostics/storage-use/... -- Diagnostics > Storage: every server's
+  paths, who holds the most there, and their folders. Operators and admins
+  see every server. A PI sees, in full, only a server that is their labs'
+  own: listed by their labs as a whole server ([console.labs] storage, not
+  "server:/export"), by no other lab, and not a copy of a server they
+  couldn't see. Anyone else is refused.
+* /api/storage/... -- people's own pages: My Activity's storage (the caller
+  alone), and My Lab's (the members of the labs the caller leads, on any
+  server, with their folders). The only parameter naming someone is
+  user_name on lab/folders: the caller, or one of their labs' members.
+
+Every path's owner table is worked out once per database version and period
+and shared; each answer takes the rows its caller may see. Every answer says
+what time its figures are for (as_of, compared_with, the scans' dates); the
+period of the change is 7, 30 or 90 days.
+"""
+import logging
+import sqlite3
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from nomad.console.app.services import storage_use as svc
+from nomad.console.app.services.access import lab_scope, require_user
+from nomad.console.app.services.answers import kept
+from nomad.console.app.services.database import get_combined_db_path
+
+log = logging.getLogger(__name__)
+
+diag_router = APIRouter()
+mine_router = APIRouter()
+
+NOT_YOURS = "Available to operators and administrators, and to a PI for their lab's own storage server"
+NOT_YET = {"available": False,
+           "message": "Who holds each server's space needs nomad 1.16 or later where the Console runs."}
+
+
+class Unreadable(Exception):
+    """The database couldn't be read: the answer is a message."""
+
+    def __init__(self, answer: dict):
+        super().__init__(answer.get("error"))
+        self.answer = answer
+
+
+def _days(days: int) -> int:
+    if days not in svc.PERIODS:
+        raise HTTPException(status_code=422, detail="days is 7, 30 or 90")
+    return days
+
+
+def _kind(kind: str) -> str:
+    if kind not in svc.KINDS:
+        raise HTTPException(status_code=422, detail="kind is user, group or project")
+    return kind
+
+
+async def _answer(key: tuple, compute):
+    db = get_combined_db_path()
+    try:
+        return await kept(("storage_use",) + key, lambda: compute(db), paths=[db])
+    except FileNotFoundError:
+        raise Unreadable({"error": "No combined database yet: nothing synced from the sites."}) from None
+    except sqlite3.Error as e:
+        log.warning("storage_use: %s", e)
+        raise Unreadable({"error": "The storage readings couldn't be read just now (the database is busy "
+                                   "or being rebuilt). Try again in a minute."}) from None
+
+
+async def _meta() -> dict:
+    return await _answer(("servers",), svc.servers)
+
+
+async def _table(server, path, kind, days) -> dict:
+    return await _answer(("table", server, path, kind, days),
+                         lambda db: svc.table(db, server, path, kind, days))
+
+
+async def _jobs() -> dict:
+    return await _answer(("last_jobs",), svc.last_jobs)
+
+
+def _whole(scope: dict, meta: dict) -> set:
+    """The servers a PI sees in full: their labs' own, whole, and not a copy
+    of one they couldn't see."""
+    own = set(scope.get("storage_whole") or ())
+    return {s["server"] for s in meta.get("servers", [])
+            if s["server"] in own and (not s.get("copy_of") or s["copy_of"] in own)}
+
+
+async def _allowed(caller: dict, meta: dict, server: str | None = None) -> set | None:
+    """None: every server (staff). Else the servers the caller sees in full;
+    403 when they lead no lab, or server isn't one of them."""
+    scope = await lab_scope(caller)
+    if scope is None:
+        return None
+    if not scope["labs"]:
+        raise HTTPException(status_code=403, detail=NOT_YOURS)
+    allowed = _whole(scope, meta)
+    if server is not None and server not in allowed:
+        raise HTTPException(status_code=403, detail=NOT_YOURS)
+    return allowed
+
+
+def _with_jobs(rows, jobs) -> list:
+    return [dict(r, last_job=jobs.get(r["name"]) if r["named"] else None) for r in rows]
+
+
+# -- Diagnostics > Storage --------------------------------------------------------------
+
+@diag_router.get("/servers")
+async def storage_servers(caller: dict = Depends(require_user)):
+    """Every server's paths, as their latest readings say (a PI: their labs' own)."""
+    scope = await lab_scope(caller)
+    if scope is not None and not scope["labs"]:
+        raise HTTPException(status_code=403, detail=NOT_YOURS)
+    if not svc.available():
+        return dict(NOT_YET, servers=[])
+    try:
+        meta = await _meta()
+    except Unreadable as e:
+        return e.answer
+    if scope is None:
+        return meta
+    allowed = _whole(scope, meta)
+    return dict(meta, servers=[s for s in meta["servers"] if s["server"] in allowed])
+
+
+@diag_router.get("/holders")
+async def storage_holders(server: str, path: str, kind: str = "user", days: int = 30,
+                          caller: dict = Depends(require_user)):
+    """Who holds a path's space, largest first: used, the change over days,
+    quota, what the scans found old, last job."""
+    kind, days = _kind(kind), _days(days)
+    if not svc.available():
+        await _allowed_or_403_without_data(caller)
+        return dict(NOT_YET, rows=[])
+    try:
+        meta = await _meta()
+        await _allowed(caller, meta, server)
+        t = await _table(server, path, kind, days)
+        jobs = await _jobs() if kind == "user" else {}
+    except Unreadable as e:
+        return e.answer
+    s = next((x for x in meta["servers"] if x["server"] == server), {})
+    p = next((x for x in s.get("paths", []) if x["path"] == path), {})
+    return dict(t, rows=_with_jobs(t["rows"], jobs), copy_of=s.get("copy_of"), covers=p.get("covers"))
+
+
+async def _allowed_or_403_without_data(caller: dict) -> None:
+    """With no storage readings to check against: staff, or a PI."""
+    scope = await lab_scope(caller)
+    if scope is not None and not scope["labs"]:
+        raise HTTPException(status_code=403, detail=NOT_YOURS)
+
+
+@diag_router.get("/folders")
+async def storage_folders(server: str, path: str, name: str, caller: dict = Depends(require_user)):
+    """One owner's top folders on a path and the folders inside them."""
+    if not svc.available():
+        await _allowed_or_403_without_data(caller)
+        return dict(NOT_YET, tops=[])
+    try:
+        meta = await _meta()
+        await _allowed(caller, meta, server)
+        return await _answer(("folders", server, path, name), lambda db: svc.folders(db, server, path, name))
+    except Unreadable as e:
+        return e.answer
+
+
+# -- My Activity, My Lab ----------------------------------------------------------------
+
+async def _people(names, days) -> tuple[dict, list]:
+    meta = await _meta()
+    jobs = await _jobs()
+    tables = {}
+    for s in meta.get("servers", []):
+        for p in s["paths"]:
+            tables[(s["server"], p["path"])] = await _table(s["server"], p["path"], "user", days)
+    return meta, svc.gather(meta, tables, names, jobs)
+
+
+@mine_router.get("/me")
+async def storage_me(days: int = 30, caller: dict = Depends(require_user)):
+    """The caller's own space on every server, and their folders' figures."""
+    days = _days(days)
+    me = caller.get("username") or ""
+    if not svc.available():
+        return dict(NOT_YET, me=None)
+    try:
+        _, found = await _people([me], days)
+    except Unreadable as e:
+        return e.answer
+    return {"user": me, "days": days, "me": found[0] if found else None}
+
+
+@mine_router.get("/lab")
+async def storage_lab(days: int = 30, caller: dict = Depends(require_user)):
+    """Each member of the labs the caller leads: their space on every
+    server and where it is, copies apart. Staff see every server under
+    Diagnostics > Storage instead."""
+    days = _days(days)
+    scope = await lab_scope(caller)
+    if scope is None:
+        return {"staff": True, "labs": [], "people": [], "days": days}
+    labs = [lab["name"] for lab in scope["labs"]]
+    members = sorted(scope.get("people") or ())
+    if not labs or not members:
+        return {"labs": labs, "people": [], "days": days, "members": len(members)}
+    if not svc.available():
+        return dict(NOT_YET, labs=labs, people=[])
+    try:
+        _, found = await _people(members, days)
+    except Unreadable as e:
+        return e.answer
+    return {"labs": labs, "people": found, "days": days, "members": len(members)}
+
+
+@mine_router.get("/person")
+async def storage_person(user_name: str = Query(..., min_length=1, max_length=64), days: int = 30,
+                         caller: dict = Depends(require_user)):
+    """One person's space on every server (fix 67: a member's details on
+    My lab and Labs): oneself, a member of the labs one leads or assists
+    (as /lab), or anyone for staff."""
+    days = _days(days)
+    name = user_name.strip()
+    scope = await lab_scope(caller)
+    if scope is not None and name != caller.get("username") and name not in set(scope.get("people") or ()):
+        raise HTTPException(status_code=403, detail="Only your own storage, and your labs' members'")
+    if not svc.available():
+        return dict(NOT_YET, person=None)
+    try:
+        _, found = await _people([name], days)
+    except Unreadable as e:
+        return e.answer
+    return {"user": name, "days": days, "person": found[0] if found else None}
+
+
+@mine_router.get("/lab/folders")
+async def storage_lab_folders(user_name: str, server: str, path: str, caller: dict = Depends(require_user)):
+    """A person's folders on a path: for the caller themselves, a PI's own
+    labs' members, or staff. The folders' own owners (someone else's folder
+    inside theirs) are left out for anyone but staff."""
+    scope = await lab_scope(caller)
+    if scope is not None and user_name != caller.get("username") and user_name not in set(scope.get("people") or ()):
+        raise HTTPException(status_code=403, detail="Only your own folders, and your labs' members'")
+    if not svc.available():
+        return dict(NOT_YET, tops=[])
+    try:
+        out = await _answer(("folders", server, path, user_name), lambda db: svc.folders(db, server, path, user_name))
+    except Unreadable as e:
+        return e.answer
+    if scope is None:
+        return out
+    return dict(out, tops=[dict(t, folders=[{k: v for k, v in f.items() if k != "owner"} for f in t["folders"]])
+                           for t in out.get("tops", [])])

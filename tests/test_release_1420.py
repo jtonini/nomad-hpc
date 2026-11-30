@@ -1,4 +1,4 @@
-"""1.42.0: a lab's PI asks ARC for accounts (nomad.directory, nomad.account_requests,
+"""1.42.0: a lab's PI asks research computing for accounts (nomad.directory, nomad.account_requests,
 `nomad lab accounts`)."""
 import base64
 import io
@@ -320,7 +320,7 @@ CONFIG = {"console": {"labs": {"check": {"mail_domain": "example.edu", "send_fro
 def test_emails_to_arc_and_to_the_pi(rec, sent):
     cs = L.settings(CONFIG)
     req = A.ask(rec, "doelab", [{"netid": "jdoe", "name": "Jane Doe"}], ["hpc1"], S, by="pi1", note="REU")
-    assert A.tell_arc(CONFIG, cs, S, req) == "sent"
+    assert A.tell_staff(CONFIG, cs, S, req) == "sent"
     m = sent[-1]
     assert m["To"] == "hpc@example.edu" and m["Reply-To"] == "pi1@example.edu"
     # 1.44.0: the request's number first, as a ticket system's (was "Account request #1: ...")
@@ -352,8 +352,8 @@ def test_review_to_holds_the_pis_email(rec, sent):
 def test_no_sender_no_email(rec, sent):
     cs = L.settings({"console": {"labs": {"check": {"mail_domain": "example.edu"}}}})
     req = A.ask(rec, "doelab", [{"netid": "jdoe"}], ["hpc1"], S, by="pi1")
-    assert A.tell_arc({}, cs, S, req).startswith("not sent: no sender") and not sent
-    assert A.tell_arc({}, cs, A.Settings(), req).startswith("not sent: no one to tell")
+    assert A.tell_staff({}, cs, S, req).startswith("not sent: no sender") and not sent
+    assert A.tell_staff({}, cs, A.Settings(), req).startswith("not sent: no one to tell")
 
 
 # --- `nomad lab accounts` ---------------------------------------------------------------

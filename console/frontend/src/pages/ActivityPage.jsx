@@ -1,0 +1,170 @@
+import { useState } from 'react'
+import { useApi } from '@/hooks/useApi'
+import {
+  Activity, Loader2, AlertTriangle, Clock, User, Search,
+  LogIn, Settings, Server, Database, Terminal, Trash2, SquareTerminal, Download,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+const ACTION_ICONS = {
+  login: LogIn,
+  logout: LogIn,
+  login_failed: LogIn,
+  sso_refused: LogIn,
+  settings_change: Settings,
+  cluster_add: Server,
+  cluster_delete: Trash2,
+  cluster_test: Server,
+  cluster_sync: Database,
+  remote_command: Terminal,
+  cluster_switch: Database,
+  action_run: SquareTerminal,
+  action_end: SquareTerminal,
+  action_cancel: SquareTerminal,
+  action_download: Download,
+}
+
+const ACTION_COLORS = {
+  login: 'text-emerald-400',
+  login_failed: 'text-red-400',
+  sso_refused: 'text-red-400',
+  cluster_add: 'text-brand-400',
+  cluster_delete: 'text-red-400',
+  cluster_sync: 'text-blue-400',
+  remote_command: 'text-amber-400',
+  action_run: 'text-brand-400',
+  action_end: 'text-brand-400',
+  action_cancel: 'text-amber-400',
+}
+
+function timeAgo(timestamp) {
+  if (!timestamp) return ''
+  const diff = (Date.now() - new Date(timestamp).getTime()) / 1000
+  if (diff < 60) return 'just now'
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
+  return `${Math.floor(diff / 86400)}d ago`
+}
+
+export function ActivityPage() {
+  const [filter, setFilter] = useState('')
+  const { data, loading, error } = useApi('/activity/?limit=100', { refreshInterval: 10000 })
+  const { data: statsData } = useApi('/activity/stats')
+
+  const entries = (data?.entries || []).filter(e => {
+    if (!filter) return true
+    return (e.action || '').includes(filter) ||
+           (e.user || '').includes(filter) ||
+           (e.target || '').includes(filter)
+  })
+
+  const stats = statsData || {}
+  const inputStyle = { backgroundColor: 'hsl(var(--background))', color: 'hsl(var(--foreground))' }
+
+  if (loading) {
+    return <div className="flex items-center justify-center h-64 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading activity...</div>
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <Activity className="h-6 w-6 text-brand-500" />
+        <h1 className="text-2xl font-semibold tracking-tight">Audit Log</h1>
+        <span className="ml-auto text-xs text-muted-foreground flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          Auto-refresh 10s
+        </span>
+      </div>
+
+      {/* Stats */}
+      {stats.total > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Total Actions</div>
+            <div className="text-xl font-bold mt-0.5">{stats.total}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Action Types</div>
+            <div className="text-xl font-bold mt-0.5">{Object.keys(stats.actions || {}).length}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Active Users</div>
+            <div className="text-xl font-bold mt-0.5">{(stats.recent_users || []).length}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Most Common</div>
+            <div className="text-sm font-medium mt-1">
+              {Object.entries(stats.actions || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter */}
+      <div className="flex items-center gap-2">
+        <Search className="h-4 w-4 text-muted-foreground" />
+        <input
+          value={filter}
+          onChange={e => setFilter(e.target.value)}
+          placeholder="Filter by action, user, or target..."
+          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
+          style={inputStyle}
+        />
+      </div>
+
+      {/* Activity list */}
+      {entries.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-12 text-center">
+          <Activity className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+          <h3 className="text-sm font-medium">No activity recorded yet</h3>
+          <p className="text-xs text-muted-foreground mt-1">
+            Actions like logins, cluster changes, and commands will appear here.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-border bg-card overflow-hidden">
+          <div className="divide-y divide-border">
+            {entries.map((entry) => {
+              const Icon = ACTION_ICONS[entry.action] || Activity
+              const color = ACTION_COLORS[entry.action] || 'text-muted-foreground'
+
+              let details = null
+              try {
+                details = typeof entry.details === 'string' ? JSON.parse(entry.details) : entry.details
+              } catch { details = null }
+
+              return (
+                <div key={entry.id} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
+                  <Icon className={cn('h-4 w-4 mt-0.5 shrink-0', color)} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium">{entry.action}</span>
+                      {entry.target && (
+                        <span className="text-xs text-muted-foreground truncate">{entry.target}</span>
+                      )}
+                    </div>
+                    {details && Object.keys(details).length > 0 && (
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {JSON.stringify(details).slice(0, 100)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <User className="h-3 w-3" />
+                      {entry.user || 'system'}
+                    </div>
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock className="h-3 w-3" />
+                      {timeAgo(entry.timestamp)}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -166,7 +166,18 @@ def test_owner_candidates_prefer_a_lab_group(db):
     assert discover.owner_candidates(conn, "nobody", acc, "hpc1", "x") == []
 
 
-def test_init_drafts_condos_and_keeps_what_is_there(db, tmp_path):
+@pytest.fixture
+def october(monkeypatch):
+    """`condos init` finds condos in the last 60 days' readings: as on 1
+    October, the morning after the test's September."""
+    class Then(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+    monkeypatch.setattr(discover, "datetime", Then)
+
+
+def test_init_drafts_condos_and_keeps_what_is_there(db, tmp_path, october):
     from nomad.cli import cli
     cfg = tmp_path / "nomad.toml"
     cfg.write_text('[console.labs]\ngroup_pattern = "{netid}$"\n')
@@ -594,7 +605,7 @@ def test_masked_errors_name_no_condo(tmp_path, db):
     assert r.exit_code != 0 and "smith" not in r.output
 
 
-def test_init_never_declares_a_table_twice(tmp_path, db):
+def test_init_never_declares_a_table_twice(tmp_path, db, october):
     from nomad.cli import cli
     rt = tmp_path / "report.toml"
     rt.write_text('[report.clusters]\nhpc1.label = "One"\n')

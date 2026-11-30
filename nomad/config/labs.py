@@ -237,7 +237,7 @@ def set_machine_note(edit: TomlEdit, name: str, note: str) -> list:
                     "\n" + "".join(text_lines[lines[0] + 1:]).lstrip("\n")
                     if "".join(text_lines[lines[0] + 1:]).strip() else "")
             try:
-                edit.data
+                _ = edit.data                # it must still read
             except Exception:
                 edit.text = before
                 raise LabError(f"{key}'s table couldn't be taken out cleanly; change it by hand")

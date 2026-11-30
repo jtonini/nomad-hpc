@@ -45,6 +45,7 @@ nav:
     - Configuration: config.md
     - Collectors: collectors.md
     - Console Access: console.md
+    - Your Own Lab: own-lab.md
   - People and Labs:
     - For people who run jobs:
       - Sizing and Submitting: submit.md

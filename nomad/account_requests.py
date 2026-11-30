@@ -734,7 +734,7 @@ def _people(rows) -> list:
     return sorted({(r["netid"], r.get("name") or "") for r in rows})
 
 
-def letter_to_arc(req: dict, s: Settings) -> tuple[str, str]:
+def letter_to_staff(req: dict, s: Settings) -> tuple[str, str]:
     """(subject, text) of the email to research computing about a new request; its number
     first in the subject, as a ticket system's: "[REQ-0012] Account request: ..."."""
     sites = sorted({r["site"] for r in req["rows"]})
@@ -833,11 +833,11 @@ def send(config, check_settings, subject: str, text: str, to: list, reply_to: li
     return "sent"
 
 
-def tell_arc(config, check_settings, s: Settings, req: dict) -> str:
+def tell_staff(config, check_settings, s: Settings, req: dict) -> str:
     """Email research computing (``notify``) about a new request; the PI's address as Reply-To."""
     if not s.notify:
         return "not sent: no one to tell ([console.labs.accounts] notify)"
-    subject, text = letter_to_arc(req, s)
+    subject, text = letter_to_staff(req, s)
     pi, _ = pi_address(req["by"], check_settings)
     reply = [f"{req['by']}@{check_settings.mail_domain}"] if check_settings.mail_domain else pi
     return send(config, check_settings, subject, text, list(s.notify), reply_to=reply)
@@ -856,7 +856,10 @@ def tell_pi(config, check_settings, s: Settings, req: dict, closed: list) -> str
                             else req["by"]) if reviewing else None)
 
 
+# Their names before 1.68.0, which older Consoles call.
+letter_to_arc, tell_arc = letter_to_staff, tell_staff
+
 __all__ = ["RequestError", "Settings", "settings", "parse_text", "table_text", "resolve", "has_account",
            "sites_with_nodes", "open_records", "ask", "asked", "requests", "find", "close", "request_of", "ref_of",
-           "report", "records", "csv_text", "letter_to_arc", "letter_to_pi", "send", "pi_address", "tell_arc",
+           "report", "records", "csv_text", "letter_to_staff", "letter_to_pi", "send", "pi_address", "tell_staff",
            "tell_pi", "STATES", "SAID", "STATE_WORDS", "RECORD_COLUMNS"]

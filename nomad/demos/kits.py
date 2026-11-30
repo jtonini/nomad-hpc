@@ -642,7 +642,7 @@ def job_values(kit, config: dict | None, site: str | None, choose: dict | None =
     what the kit has anyway, changes nothing."""
     v = kit_values(kit)
     own = v["choose"]
-    picked = {**own, **{k: n for k, n in (choose or {}).items()}}
+    picked = {**own, **dict(choose or {})}
     changed = {o for o in set(picked) | set(own) if picked.get(o, 1) != own.get(o, 1)}
     cpus, gpus = v["cpus"], v["gpus"]
     if changed:

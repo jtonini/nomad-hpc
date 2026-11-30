@@ -7,6 +7,7 @@ CLI, the dashboard and the Console always read the same file the same way.
 """
 
 import logging
+import os
 from pathlib import Path
 
 from nomad.config.problems import ConfigError
@@ -33,9 +34,17 @@ def combined_db_path(output_db=None) -> Path:
     return default_data_dir() / 'combined.db'
 
 
+def config_paths() -> list[Path]:
+    """Where nomad.toml is looked for, in order: the file NOMAD_CONFIG names
+    (1.68.0: the Console's service gets `nomad console serve -c FILE`'s file
+    this way), then DEFAULT_CONFIG_PATHS."""
+    named = os.environ.get("NOMAD_CONFIG")
+    return ([Path(named).expanduser()] if named else []) + list(DEFAULT_CONFIG_PATHS)
+
+
 def find_config() -> Path | None:
     """Find the first existing config file."""
-    for path in DEFAULT_CONFIG_PATHS:
+    for path in config_paths():
         if path.exists():
             return path
     return None
@@ -94,7 +103,7 @@ def load_config(path: Path | None = None) -> dict:
     Load NØMAÐ configuration as a dict.
 
     Resolution order -- the first file that exists is the configuration:
-      1. Explicit path argument
+      1. Explicit path argument (then the file NOMAD_CONFIG names)
       2. ~/.config/nomad/nomad.toml
       3. /etc/nomad/nomad.toml
       4. packaged default (nomad/config/default.toml)
@@ -109,7 +118,7 @@ def load_config(path: Path | None = None) -> dict:
     candidates: list[Path] = []
     if path is not None:
         candidates.append(Path(path))
-    candidates.extend(DEFAULT_CONFIG_PATHS)
+    candidates.extend(config_paths())
     default = get_default_config_path()
     candidates.append(default)
 

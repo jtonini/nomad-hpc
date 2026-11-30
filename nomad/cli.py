@@ -3450,6 +3450,35 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
     def has_command(cmd, host=None, ssh_user=None, ssh_key=None):
         return run_cmd(f"which {cmd}", host, ssh_user, ssh_key) is not None
 
+    def ask_type(is_remote, default=1):
+        """1 (a Slurm cluster) or 2 (a workstation group). From a separate
+        machine only a workstation group: Slurm's collectors run its
+        commands where they run (1.68.0 says so, rather than writing a
+        host they never use)."""
+        if is_remote:
+            click.echo(
+                "  From a separate machine NØMAÐ reads a workstation group")
+            click.echo(
+                "  over SSH. A Slurm cluster is read on the cluster itself:")
+            click.echo(
+                "  install NØMAÐ on its login node too (nomad init there,")
+            click.echo(
+                "  choosing 1 in Step 1), and this machine can gather it as")
+            click.echo(
+                "  a hub (asked at the end).")
+            click.echo()
+            return 2
+        click.echo("  What type of system is this?")
+        click.echo(
+            "    1) HPC cluster (managed by SLURM)")
+        click.echo(
+            "    2) Workstation group"
+            " (department machines, not SLURM)")
+        click.echo()
+        return click.prompt(
+            "  Select",
+            type=click.IntRange(1, 2), default=default)
+
     # ── Reusable collection helpers ──────────────────────────────────
     def collect_partitions(cluster, host, ssh_user, ssh_key):
         """Ask user about partitions and nodes. Modifies cluster."""
@@ -3817,6 +3846,31 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
             clear_state()
             saved = None
 
+    # ── My own lab (1.68.0): a lab's PI runs NØMAÐ for the lab ────────
+    if not quick and not (saved and resume):
+        click.echo(click.style(
+            "  ━━ What are you setting up? ━━", fg="cyan", bold=True))
+        click.echo()
+        click.echo("    1) A cluster, or a site's machines")
+        click.echo("       for a computing center: Slurm, interactive servers,")
+        click.echo("       workstation groups, a hub")
+        click.echo()
+        click.echo("    2) My own lab")
+        click.echo("       for a lab's PI: the lab's machines and storage, a")
+        click.echo("       condo node, and the Console for the lab, all from")
+        click.echo("       this machine, as you, without root")
+        click.echo()
+        route = click.prompt("  Select", type=click.IntRange(1, 2), default=1)
+        click.echo()
+        if route == 2:
+            if system:
+                raise click.ClickException(
+                    "my own lab runs as a normal account: run `nomad init` without --system")
+            from nomad import pi_lab
+            pi_lab.wizard(config_file, data_dir, dry_run, click.prompt, click.confirm, click.echo)
+            clear_state()
+            return
+
     if not saved or not resume:
         click.echo(
             "  This wizard will help you configure NØMAÐ for your")
@@ -3907,12 +3961,15 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
             click.echo()
             click.echo(
                 "    2) On a separate machine"
-                " (laptop, desktop, etc.)")
+                " (a lab's or a department's)")
             click.echo(
-                "       NØMAÐ will connect to your cluster(s)"
-                " via SSH")
+                "       NØMAÐ reads workstations over SSH from here."
+                " A Slurm")
             click.echo(
-                "       to run commands and collect data remotely.")
+                "       cluster is read on the cluster itself; this"
+                " machine can")
+            click.echo(
+                "       gather it as a hub (asked at the end).")
             click.echo()
             mode_choice = click.prompt(
                 "  Select", type=click.IntRange(1, 2), default=1)
@@ -4123,15 +4180,17 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
                 "    or are on different networks.")
             click.echo()
             click.echo(click.style(
-                "  Strategy B — One NØMAÐ monitors everything",
+                "  Strategy B — One NØMAÐ reads several workstation groups",
                 fg="green", bold=True))
             click.echo(
-                "    A single instance monitors multiple systems")
+                "    A single instance reads workstation groups")
             click.echo(
-                "    via SSH from one machine.")
+                "    via SSH from one machine (a Slurm cluster")
+            click.echo(
+                "    is still read on the cluster itself).")
             click.echo()
             click.echo(
-                "    Best when: everything is reachable from one")
+                "    Best when: the machines are reachable from one")
             click.echo(
                 "    machine and you want a simpler setup.")
             click.echo()
@@ -4178,16 +4237,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
 
             # Cluster type
             click.echo()
-            click.echo("  What type of system is this?")
-            click.echo(
-                "    1) HPC cluster (managed by SLURM)")
-            click.echo(
-                "    2) Workstation group"
-                " (department machines, not SLURM)")
-            click.echo()
-            ctype = click.prompt(
-                "  Select",
-                type=click.IntRange(1, 2), default=1)
+            ctype = ask_type(is_remote)
             is_hpc = (ctype == 1)
             click.echo()
 
@@ -4318,20 +4368,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
                     cluster["name"] = name
 
                     click.echo()
-                    click.echo(
-                        "  What type of system is this?")
-                    click.echo(
-                        "    1) HPC cluster"
-                        " (managed by SLURM)")
-                    click.echo(
-                        "    2) Workstation group"
-                        " (department machines,"
-                        " not SLURM)")
-                    click.echo()
-                    ctype = click.prompt(
-                        "  Select",
-                        type=click.IntRange(1, 2),
-                        default=1)
+                    ctype = ask_type(is_remote)
                     is_hpc = (ctype == 1)
                     cluster["type"] = (
                         "hpc" if is_hpc
@@ -6968,6 +7005,71 @@ def console(ctx, key_setup):
         ctx.invoke(console_launch)
 
 
+def _console_config_path(ctx):
+    """The nomad.toml this run reads, for the Console: none when it is only
+    the packaged defaults (no file of the site's)."""
+    from nomad.config import get_default_config_path
+    path = ctx.obj.get('config_path') or (ctx.obj.get('config_target')
+                                          if Path(ctx.obj.get('config_target') or '').exists() else None)
+    if path and Path(path).expanduser().resolve() == get_default_config_path().resolve():
+        return None
+    return path
+
+
+@console.command('serve')
+@click.option('--host', default='127.0.0.1', show_default=True,
+              help='The address to listen on. 127.0.0.1: only this machine (an ssh tunnel '
+                   'or a web server in front reaches it).')
+@click.option('--port', default=8000, show_default=True, type=click.IntRange(1, 65535),
+              help='The port to listen on.')
+@click.pass_context
+def console_serve(ctx, host, port):
+    """Run the Console on this machine (1.68.0; pip install "nomad-hpc[console]").
+
+    It reads the same nomad.toml as nomad here (-c, else where nomad looks),
+    and the database nomad keeps here: the combined one where [[hub.sites]]
+    lists sites, else this machine's own. Runs until stopped; `nomad console
+    service` keeps it running.
+    """
+    from nomad.console.serve import ServeError, serve
+    path = _console_config_path(ctx)
+    try:
+        serve(path, host, port, echo=click.echo)
+    except ServeError as e:
+        raise click.ClickException(str(e))
+
+
+@console.command('service')
+@click.option('--host', default='127.0.0.1', show_default=True, help='As for `nomad console serve`.')
+@click.option('--port', default=8000, show_default=True, type=click.IntRange(1, 65535),
+              help='As for `nomad console serve`.')
+@click.option('--apply', is_flag=True, help="Write and start this account's systemd unit.")
+@click.pass_context
+def console_service(ctx, host, port, apply):
+    """Keep the Console running, as this account (1.68.0).
+
+    Without --apply, shows the systemd unit (systemctl --user) and the
+    crontab line that would do it. With --apply, writes and starts the unit;
+    where systemd won't keep it running with nobody signed in, it says to add
+    the crontab line instead.
+    """
+    from nomad.console import serve as S
+    path = _console_config_path(ctx)
+    gone = S.missing_packages()
+    if gone:
+        raise click.ClickException(f"the Console needs {', '.join(gone)}, which this Python lacks: {S.EXTRA}")
+    if not apply:
+        click.echo(f"~/.config/systemd/user/{S.UNIT}:\n")
+        click.echo(S.user_unit(path, host, port))
+        click.echo("Or, where systemd won't keep a user's services running, in this account's crontab:\n")
+        click.echo("  " + S.cron_line(path, host, port))
+        click.echo("\nRerun with --apply to write and start the systemd unit.")
+        return
+    if not S.install_user_service(path, host, port, echo=click.echo):
+        click.echo("\nAdd this line to the account's crontab (crontab -e) so the Console starts at boot:\n")
+        click.echo("  " + S.cron_line(path, host, port))
+
+
 @console.command('launch')
 @click.argument('destination', required=False)
 @click.option('--via', metavar='[USER@]HOST',
@@ -7239,6 +7341,43 @@ def console_role(ctx, netid, role, apply):
             "backup and the new file go there), so run it as root or as an account that can; "
             "nothing changed")
     click.echo("\nWritten." + (f" Backup: {backup}" if backup else ""))
+
+
+@console.command('invite')
+@click.argument('username')
+@click.option('--role', type=click.Choice(['viewer', 'operator', 'admin']), default='viewer', show_default=True,
+              help="What they may see: viewer, their own work (a PI's, their lab's too).")
+@click.option('--url', default='http://localhost:8000', show_default=True,
+              help="The Console's address as they open it: through an ssh tunnel, localhost and "
+                   "the port it serves on.")
+def console_invite(username, role, url):
+    """A one-time link for someone to set their own Console password.
+
+    \b
+    nomad console invite kim                  a viewer: their own work
+    nomad console invite pat --role admin     the lab's PI, say
+
+    Run it as the account that runs the Console: the invitation is kept in
+    its ~/.nomad, as the Console's Settings > People makes them. The link
+    works once, for a week; only its hash is kept. Send it however you like:
+    anyone holding it can use it until then. A new one for the same person
+    replaces theirs.
+    """
+    import getpass
+
+    from nomad.console import invites as I
+    try:
+        got = I.make(username, role, by=getpass.getuser())
+    except I.InviteError as e:
+        raise click.ClickException(f"{e}; nothing changed")
+    address = I.link(url, got['token'])
+    click.echo(("A new link for " if got['replaced'] else "A link for ") + f"{got['username']} ({role}), "
+               f"{I.until_words(got['expires'])}. It is shown only now:")
+    click.echo()
+    click.echo(f"  {address}")
+    click.echo()
+    if got['replaced']:
+        click.echo("Their earlier link no longer works.")
 
 
 @console.command('roles')
@@ -11908,6 +12047,9 @@ lab.add_command(lab_check_group)
 # A lab's PI asks research computing for accounts (1.42).
 from nomad.lab_accounts_cli import accounts_group as lab_accounts_group  # noqa: E402
 lab.add_command(lab_accounts_group)
+
+from nomad.condo.access_check import condo_check_command  # noqa: E402
+lab.add_command(condo_check_command)
 from nomad.storage.cold_cli import cold_group  # noqa: E402
 storage_group.add_command(cold_group)
 from nomad.learn.cli import ml_group  # noqa: E402

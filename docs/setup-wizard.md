@@ -10,17 +10,34 @@ This guide walks through each step of the wizard with explanations and recommend
 
 ---
 
+## First: what are you setting up?
+
+```
+  1) A cluster, or a site's machines
+  2) My own lab
+```
+
+**1** is for a computing center: Slurm clusters, interactive servers,
+workstation groups and a hub, the steps below.
+
+**2** is for a lab's PI who runs NØMAÐ for their own lab, from one of the
+lab's machines, as a normal account: the lab's machines and storage, a condo
+node, and the Console for the lab, with invitations for the lab's people. It
+has its own short set of questions: [Running NØMAÐ for your own lab](own-lab.md).
+
+---
+
 ## Step 1: Connection Mode
 
 ```
 Where is NØMAÐ running?
   1) On the cluster headnode
-  2) On a separate machine (laptop, desktop, etc.)
+  2) On a separate machine (a lab's or a department's)
 ```
 
 **Option 1 — On the headnode** is the most common choice. NØMAÐ runs directly on the machine that has access to SLURM commands (`sinfo`, `squeue`, `sacct`) and local filesystems. This is the simplest setup with no SSH configuration needed for the local cluster.
 
-**Option 2 — Remote machine** is for cases where you want to run NØMAÐ from a laptop or desktop that connects to the cluster via SSH. NØMAÐ will SSH into the cluster to run commands. You will need to provide SSH credentials (hostname, user, key path).
+**Option 2 — Remote machine** reads workstation groups over SSH from a machine of their own (a lab's, a department's). A Slurm cluster is not read this way: Slurm's collectors run its commands where NØMAÐ runs, so a cluster gets NØMAÐ on its login node (option 1 there), and this machine can gather it as a hub (asked at the end). Before 1.68.0 the wizard offered a cluster over SSH here and wrote a host that nothing used.
 
 !!! tip "Recommendation"
     Choose **Option 1** whenever possible. Running on the headnode gives direct access to SLURM, filesystems, and system tools without SSH overhead.
@@ -52,9 +69,9 @@ nomad sync status                 # how each site's last syncs went
 
 The Console, on the hub, then reads the combined database ([Console access](console.md)).
 
-### Strategy B — One NØMAÐ monitors everything
+### Strategy B — One NØMAÐ reads several workstation groups
 
-A single NØMAÐ instance monitors multiple systems from one machine, using SSH for remote access. This works when you have a machine that can reach all targets.
+A single NØMAÐ instance reads several workstation groups from one machine, over SSH. This works when you have a machine that can reach them all. A Slurm cluster is still read on the cluster itself.
 
 For example, to monitor both an HPC cluster and a set of workstations from the same headnode, answer **2**:
 

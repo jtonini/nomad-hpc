@@ -1,0 +1,169 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 240 10% 3.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 3.9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 3.9%;
+    --primary: 239 84% 67%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 240 4.8% 95.9%;
+    --secondary-foreground: 240 5.9% 10%;
+    --muted: 240 4.8% 95.9%;
+    --muted-foreground: 240 3.8% 46.1%;
+    --accent: 240 4.8% 95.9%;
+    --accent-foreground: 240 5.9% 10%;
+    /* Used for error text (and faint tints behind it): dark enough to read
+       on white (4.8:1). */
+    --destructive: 0 72.2% 50.6%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 5.9% 90%;
+    --input: 240 5.9% 90%;
+    --ring: 239 84% 67%;
+    --radius: 0.5rem;
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+  }
+
+  .dark {
+    --background: 240 10% 3.9%;
+    --foreground: 0 0% 98%;
+    --card: 240 10% 3.9%;
+    --card-foreground: 0 0% 98%;
+    --popover: 240 10% 3.9%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 239 84% 67%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 240 3.7% 15.9%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 240 3.7% 15.9%;
+    --muted-foreground: 240 5% 64.9%;
+    --accent: 240 3.7% 15.9%;
+    --accent-foreground: 0 0% 98%;
+    /* Light enough to read on the dark background (about 7:1); the old
+       value was a button colour, 2:1 as text. */
+    --destructive: 0 91% 71%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 3.7% 15.9%;
+    --input: 240 3.7% 15.9%;
+    --ring: 239 84% 67%;
+
+    --sidebar-background: 240 5.9% 6%;
+    --sidebar-foreground: 240 4.8% 75%;
+    --sidebar-border: 240 3.7% 15.9%;
+    --sidebar-accent: 240 3.7% 12%;
+    --sidebar-accent-foreground: 0 0% 98%;
+  }
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+  }
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+}
+
+input, select, textarea {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+/* Inter (SIL Open Font License 1.1, assets/fonts/Inter-OFL.txt), the text
+   face, served with the app: it was fetched from Google Fonts, a stylesheet
+   the browser had to get from outside the campus before drawing the page,
+   and a request to Google from every visitor. One variable file, every
+   weight. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+}
+
+/* Jost (SIL Open Font License 1.1, assets/fonts/OFL.txt): close to the
+   lettering of the NØMAÐ wordmark. Used on the sign-in page only, for what
+   the name stands for and "CONSOLE". */
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('./assets/fonts/jost-latin-300-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/jost-latin-400-normal.woff2') format('woff2');
+}
+
+@layer components {
+  .nomad-type {
+    font-family: 'Jost', 'Inter', system-ui, sans-serif;
+    font-weight: 300;
+    text-transform: uppercase;
+  }
+  .nomad-type b {
+    font-weight: 400;
+  }
+  /* "NØde Monitoring And Ðiagnostics" in the hero picture, lined up under
+     the wordmark (placed in percentages of the picture, clear of the
+     circuit node below the Ø), on frosted glass so the circuit board behind
+     doesn't run through the letters. The picture is dark in either theme. */
+  .nomad-tagline {
+    position: absolute;
+    left: calc(6.5% - 7px);
+    top: calc(67% - 3px);
+    padding: 3px 4px 3px 7px;
+    border-radius: 4px;
+    font-size: 9px;
+    line-height: 1.2;
+    letter-spacing: 0.2em;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 0 6px #000;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+  .nomad-tagline b {
+    color: #fff;
+  }
+  /* The sidebar's wordmark band (fix 52): the line is 9 px wherever it fits
+     (the 256 px desktop sidebar, the phone menu) and shrinks with the band
+     where it would not, so it never runs past the picture's edge. */
+  .nomad-band {
+    container-type: inline-size;
+  }
+  .nomad-band .nomad-tagline {
+    font-size: min(9px, 3.6cqw);
+  }
+}
+
+/* Phones (below md, where the menu slides over the page): the page is never
+   wider than the screen. A grid's cells may shrink below their content, so
+   charts and long lines fit; a table scrolls sideways inside its box instead
+   of being cut off. (Tailwind's overflow-hidden on those boxes would win
+   without !important.) */
+@media (max-width: 767px) {
+  main .grid > * { min-width: 0; }
+  main div:has(> table) { overflow-x: auto !important; }
+  /* Figures don't break across lines ("8.8 / TB"); the first column, usually
+     a name or a sentence, still wraps. */
+  main td:not(:first-child), main th:not(:first-child) { white-space: nowrap; }
+}
