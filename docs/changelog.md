@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.68.1 (December 2026)
+
+- **`zpool status` read right.** A finished scrub's date was cut from the
+  wrong words on current ZFS ("21 with 0 errors on Fri Nov 27 …"): it is the
+  date now, and the scrub's error count is recorded too (it never was). A
+  pool's read, write and checksum errors come from its own row, not from any
+  degraded disk's (a missing pair of brackets), and shortened counts (1.2K)
+  are read. `nomad diag storage` shows them.
+
 ## v1.68.0 (December 2026)
 
 - **The Console comes with nomad**: `pip install "nomad-hpc[console]"`, then

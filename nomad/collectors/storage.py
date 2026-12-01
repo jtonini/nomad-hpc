@@ -266,8 +266,26 @@ def parse_zfs_roots(output: str) -> dict[str, tuple[int, int]]:
     return roots
 
 
+# A pool's own row in zpool status's table: NAME STATE READ WRITE CKSUM.
+_POOL_STATES = ("ONLINE", "DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED", "SUSPENDED")
+# "scan: scrub repaired 0B in 00:00:21 with 0 errors on Fri Nov 27 03:45:24 2026"
+# (older: "... in 0 days 00:00:21 with 0 errors on ...", "scrub completed after ...").
+_SCRUB_DONE = re.compile(r"\bwith (\d+) errors? on (.+?)\s*$", re.I)
+
+
+def _error_count(text: str) -> int:
+    """zpool status's READ/WRITE/CKSUM: 0, 12, or shortened (1.2K, 3M)."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", text.strip(), re.I)
+    if not m:
+        return 0
+    scale = {"": 1, "K": 10**3, "M": 10**6, "G": 10**9, "T": 10**12}[m.group(2).upper()]
+    return int(float(m.group(1)) * scale)
+
+
 def parse_zpool_status(output: str, pools: list[ZFSPool]) -> list[ZFSPool]:
-    """Parse 'zpool status' for scrub info and errors."""
+    """Parse 'zpool status' for scrub info and errors: the last scrub's date
+    and errors, a scrub running now, and the pool's own READ/WRITE/CKSUM
+    (its row in the table, not a vdev's)."""
     current_pool = None
 
     for line in output.split('\n'):
@@ -277,31 +295,27 @@ def parse_zpool_status(output: str, pools: list[ZFSPool]) -> list[ZFSPool]:
         if line.startswith('pool:'):
             pool_name = line.split(':', 1)[1].strip()
             current_pool = next((p for p in pools if p.name == pool_name), None)
+            continue
 
         if not current_pool:
             continue
 
-        # Parse scrub status
-        if 'scrub' in line.lower():
-            if 'in progress' in line.lower():
+        low = line.lower()
+        if low.startswith(('scan:', 'scrub:')) and 'scrub' in low:
+            if 'in progress' in low:
                 current_pool.scrub_in_progress = True
-            elif 'scrub repaired' in line.lower() or 'scrub completed' in line.lower():
-                # Extract date if present
-                date_match = re.search(r'(\w+ \w+ +\d+ .+)', line)
-                if date_match:
-                    current_pool.last_scrub = date_match.group(1)
+            elif 'scrub repaired' in low or 'scrub completed' in low:
+                done = _SCRUB_DONE.search(line)
+                if done:
+                    current_pool.scrub_errors = int(done.group(1))
+                    current_pool.last_scrub = done.group(2)
+            continue
 
-        # Parse errors (from the pool status table)
-        # Format: NAME STATE READ WRITE CKSUM
-        if current_pool.name in line and 'ONLINE' in line or 'DEGRADED' in line:
-            parts = line.split()
-            if len(parts) >= 5:
-                try:
-                    current_pool.read_errors = int(parts[-3]) if parts[-3].isdigit() else 0
-                    current_pool.write_errors = int(parts[-2]) if parts[-2].isdigit() else 0
-                    current_pool.checksum_errors = int(parts[-1]) if parts[-1].isdigit() else 0
-                except (ValueError, IndexError):
-                    pass
+        parts = line.split()
+        if len(parts) >= 5 and parts[0] == current_pool.name and parts[1] in _POOL_STATES:
+            current_pool.read_errors = _error_count(parts[2])
+            current_pool.write_errors = _error_count(parts[3])
+            current_pool.checksum_errors = _error_count(parts[4])
 
     return pools
 
