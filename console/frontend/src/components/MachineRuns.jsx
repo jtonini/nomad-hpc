@@ -82,11 +82,14 @@ export function MachineRunsThere({ site, tick, onChanged }) {
         ) : (
           // relative: the screen-reader words in the table stay within its scrolling (not the page's width)
           <div className="relative overflow-x-auto rounded-lg border border-border">
-            <table className="w-full min-w-[640px] text-sm">
+            {/* On a phone (fix 157): the job, its state and Stop, with its time
+                and what it holds under its number, so that the list and a
+                job's output opened under it fit the screen. */}
+            <table className="w-full text-sm sm:min-w-[640px]">
               <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Job</th><th className="px-3 py-2 font-medium">State</th>
-                  <th className="px-3 py-2 font-medium">Time</th><th className="px-3 py-2 font-medium">Cores, memory, GPUs</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Time</th><th className="hidden px-3 py-2 font-medium sm:table-cell">Cores, memory, GPUs</th>
                   <th className="px-3 py-2"><span className="sr-only">Stop</span></th>
                 </tr>
               </thead>
@@ -95,17 +98,21 @@ export function MachineRunsThere({ site, tick, onChanged }) {
                   <Fragment key={r.run}>
                     <tr className="cursor-pointer border-t border-border align-top hover:bg-muted/30"
                         onClick={(e) => { if (!e.target.closest('button[data-stop]')) setOpened((o) => (o === r.run ? null : r.run)) }}>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 max-sm:[overflow-wrap:anywhere]">
                         <button type="button" aria-expanded={opened === r.run} className="flex items-center gap-1 text-left">
-                          {opened === r.run ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
-                          <span className="font-mono font-medium">{r.run}</span>
-                          <span className="text-muted-foreground">{r.test ? "nomad's test job" : fileName(r.script)}</span>
+                          {opened === r.run ? <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          <span className="shrink-0 font-mono font-medium">{r.run}</span>
+                          <span className="min-w-0 text-muted-foreground">{r.test ? "nomad's test job" : fileName(r.script)}</span>
                           <span className="sr-only">: the end of its output</span>
                         </button>
+                        <div className="text-xs text-muted-foreground sm:hidden">
+                          {[timeWords(r), r.cpus != null && `${r.cpus} ${Number(r.cpus) === 1 ? 'core' : 'cores'}`, r.mem != null && gb(r.mem),
+                            r.gpus && `${r.gpus} GPU${r.gpus === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
+                        </div>
                       </td>
                       <td className="px-3 py-2"><Chip tone={tone(r)}>{stateWords(r)}</Chip></td>
-                      <td className="px-3 py-2 text-muted-foreground">{timeWords(r)}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{holds(r)}</td>
+                      <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{timeWords(r)}</td>
+                      <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{holds(r)}</td>
                       <td className="px-3 py-2 text-right">
                         {running(r) && (
                           <button type="button" data-stop onClick={() => stop(r.run)} disabled={said?.busy}
@@ -115,7 +122,8 @@ export function MachineRunsThere({ site, tick, onChanged }) {
                     </tr>
                     {opened === r.run && (
                       <tr className="border-t border-border bg-muted/10">
-                        <td colSpan={5} className="px-3 py-2"><Output site={site} run={r.run} /></td>
+                        {/* On a phone, as wide as the list and no wider: long lines of output scroll in their own box (fix 157). */}
+                        <td colSpan={5} className="px-3 py-2"><div className="max-sm:w-0 max-sm:min-w-full"><Output site={site} run={r.run} /></div></td>
                       </tr>
                     )}
                   </Fragment>

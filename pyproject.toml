@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-hpc"
-version = "1.68.1"
+version = "1.68.2"
 description = "A lightweight HPC monitoring and predictive analytics tool"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -75,9 +75,9 @@ alerts = [
     # No extra deps - uses stdlib (smtplib, urllib)
 ]
 
-# Full installation
+# Full installation (1.68.2: named nomad-hpc; "nomad" is another project on PyPI)
 all = [
-    "nomad[ml,dashboard]",
+    "nomad-hpc[ml,dashboard,report,console]",
 ]
 
 # The Console, the web interface (1.68.0): nomad console serve
@@ -91,8 +91,11 @@ console = [
     "ldap3>=2.9",
 ]
 
-# Development
+# Development: what the whole test suite needs (1.68.2: the Console's
+# packages, and scikit-learn for the tests of nomad train and TESSERA's bridge)
 dev = [
+    "nomad-hpc[console]",
+    "scikit-learn>=1.0",
     "pytest>=7.0",
     "httpx>=0.28",
     "pytest-cov>=4.0",

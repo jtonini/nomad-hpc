@@ -23,13 +23,18 @@ const TONES = {
   late: 'bg-orange-500/15 text-orange-800 dark:text-orange-200',
   ok: 'bg-muted text-foreground',
 }
+// On a phone (fix 157), only the job, its state and the arrow: the other
+// columns would make the list, and a job opened under it, wider than the
+// screen. What they say is in a line under the job's number.
+const SIDE = 'hidden sm:table-cell'
+
 // What a running job uses now (fix 87): cores busy above, memory at its
 // peak so far below, from nomad 1.32's job_live; "—" where it isn't read.
 function LiveCell({ j }) {
   const f = isRunning(j) ? liveFit(j.live, j) : null
-  if (!f) return <td className="px-3 py-1.5 text-muted-foreground" title={isRunning(j) && !j.live ? 'Not read at this cluster (nomad 1.32\'s job_live collector)' : undefined}>—</td>
+  if (!f) return <td className={cn(SIDE, 'px-3 py-1.5 text-muted-foreground')} title={isRunning(j) && !j.live ? 'Not read at this cluster (nomad 1.32\'s job_live collector)' : undefined}>—</td>
   return (
-    <td className="px-3 py-1 whitespace-nowrap leading-tight">
+    <td className={cn(SIDE, 'px-3 py-1 whitespace-nowrap leading-tight')}>
       <div className={cn(f.cores?.tone && TONE[f.cores.tone])} title={f.cores?.title}>{f.cores ? `${f.cores.text} cores` : '—'}</div>
       <div className={cn(f.mem?.tone ? TONE[f.mem.tone] : 'text-muted-foreground')} title={f.mem?.title}>{f.mem ? f.mem.text : '—'}</div>
     </td>
@@ -86,6 +91,9 @@ export function JobsNow({ user = null, show = 10, onPick = null, title = null, e
   // In use now (fix 87): once a cluster here sends it (nomad 1.32's job_live)
   const live = jobs.some((j) => j.live)
   const now = new Date()
+  // The phone's line under a job's number: whose, how long, where.
+  const phoneLine = (j) => [many && j.user_name, timeNow(j, now),
+                            j.site && (j.partition ? `${j.site} · ${j.partition}` : j.site)].filter(Boolean).join(' · ')
   const go = (e, j) => {
     if (e.target.closest('a, button')) return
     if (String(window.getSelection?.() || '').trim()) return
@@ -117,18 +125,19 @@ export function JobsNow({ user = null, show = 10, onPick = null, title = null, e
       {!jobs.length ? (
         <p className="text-xs text-muted-foreground">{empty}</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[640px] text-xs">
+        // relative: the screen-reader words in the table stay within its box (not the page's width)
+        <div className="relative overflow-x-auto rounded-lg border border-border">
+          <table className="w-full text-xs sm:min-w-[640px]">
             <thead className="bg-muted/40 text-left text-muted-foreground">
               <tr>
                 <th className="px-3 py-1.5 font-medium">Job</th>
-                {many && <th className="px-3 py-1.5 font-medium">User</th>}
-                <th className="px-3 py-1.5 font-medium">Where</th>
+                {many && <th className={cn(SIDE, 'px-3 py-1.5 font-medium')}>User</th>}
+                <th className={cn(SIDE, 'px-3 py-1.5 font-medium')}>Where</th>
                 <th className="px-3 py-1.5 font-medium">State</th>
-                <th className="px-3 py-1.5 font-medium">Time</th>
-                <th className="px-3 py-1.5 font-medium">Asked for</th>
+                <th className={cn(SIDE, 'px-3 py-1.5 font-medium')}>Time</th>
+                <th className={cn(SIDE, 'px-3 py-1.5 font-medium')}>Asked for</th>
                 {live && (
-                  <th className="px-3 py-1.5 font-medium">
+                  <th className={cn(SIDE, 'px-3 py-1.5 font-medium')}>
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">In use now
                       <InfoTip label="What In use now means">
                         What each running job uses of what it asked for, from Slurm&apos;s own accounting of
@@ -150,26 +159,28 @@ export function JobsNow({ user = null, show = 10, onPick = null, title = null, e
                     aria-expanded={detail ? opened(j) : undefined}
                     className={cn('cursor-pointer border-t border-border align-top scroll-mt-2',
                                   opened(j) ? 'bg-brand-500/10' : 'hover:bg-muted/30')}>
-                  <td className="px-3 py-1.5">
+                  <td className="px-3 py-1.5 max-sm:[overflow-wrap:anywhere]">
                     <Link to={jobLink(j, { me, mine: (j.user_name || user) === me })} onClick={(e) => { if (onPick) { e.preventDefault(); onPick(j, e) } }}
                           className="font-mono font-medium hover:underline">{j.job_id}</Link>
                     {j.job_name && <span className="ml-2 text-muted-foreground">{j.job_name}</span>}
+                    <div className="text-[11px] text-muted-foreground sm:hidden">{phoneLine(j)}</div>
                   </td>
-                  {many && <td className="px-3 py-1.5 font-mono">{j.user_name || '—'}</td>}
-                  <td className="px-3 py-1.5">
+                  {many && <td className={cn(SIDE, 'px-3 py-1.5 font-mono')}>{j.user_name || '—'}</td>}
+                  <td className={cn(SIDE, 'px-3 py-1.5')}>
                     {j.site ? <MachineName name={j.site} /> : '—'}{j.partition ? <span className="text-muted-foreground"> · {j.partition}</span> : ''}
                     {nodesOf(j) && <div className="max-w-[14rem] truncate font-mono text-[11px] text-muted-foreground" title={`On ${nodesOf(j)}`}>{nodesOf(j)}</div>}
                   </td>
                   <td className="px-3 py-1.5"><Chip tone={isRunning(j) ? 'run' : 'wait'}>{isRunning(j) ? 'Running' : 'Waiting'}</Chip></td>
-                  <td className="px-3 py-1.5 text-muted-foreground">{timeNow(j, now)}</td>
-                  <td className="px-3 py-1.5 text-muted-foreground">{asked(j) || '—'}</td>
+                  <td className={cn(SIDE, 'px-3 py-1.5 text-muted-foreground')}>{timeNow(j, now)}</td>
+                  <td className={cn(SIDE, 'px-3 py-1.5 text-muted-foreground')}>{asked(j) || '—'}</td>
                   {live && <LiveCell j={j} />}
                   <td className="px-2 py-1.5"><ChevronRight className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', opened(j) && 'rotate-90')} aria-hidden="true" /></td>
                 </tr>
                 {opened(j) && (
                   <tr className="border-t border-border">
                     <td colSpan={6 + (many ? 1 : 0) + (live ? 1 : 0)} className="p-0 text-sm [overflow-wrap:anywhere]">
-                      {detail(j)}
+                      {/* On a phone, as wide as the list and no wider: something wide in it scrolls in its own box (fix 157). */}
+                      <div className="max-sm:w-0 max-sm:min-w-full">{detail(j)}</div>
                     </td>
                   </tr>
                 )}

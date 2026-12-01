@@ -938,12 +938,15 @@ function JobsThere({ site, tick, focus }) {
       {busy && !a ? <Waiting what={`Asking ${site}`} /> : a && !a.ok ? <Problem>{a.error}</Problem> : !jobs.length ? (
         <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Nothing running or waiting on {site}.</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[640px] text-sm">
+        // On a phone (fix 157): the job, its state and Cancel, with its time and
+        // where under its number, so that the list and a job opened under it
+        // fit the screen. relative: the screen-reader words stay in the box.
+        <div className="relative overflow-x-auto rounded-lg border border-border">
+          <table className="w-full text-sm sm:min-w-[640px]">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">Job</th><th className="px-3 py-2 font-medium">State</th>
-                <th className="px-3 py-2 font-medium">Time / limit</th><th className="px-3 py-2 font-medium">Where</th>
+                <th className="hidden px-3 py-2 font-medium sm:table-cell">Time / limit</th><th className="hidden px-3 py-2 font-medium sm:table-cell">Where</th>
                 <th className="px-3 py-2"><span className="sr-only">Cancel</span></th>
               </tr>
             </thead>
@@ -952,12 +955,12 @@ function JobsThere({ site, tick, focus }) {
                 <Fragment key={j.job}>
                   <tr onClick={(e) => JOB.test(j.job) && toggle(e, j.job)}
                       className={cn('border-t border-border align-top', JOB.test(j.job) && 'cursor-pointer hover:bg-muted/30')}>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2 max-sm:[overflow-wrap:anywhere]">
                       {JOB.test(j.job) ? (
                         <button type="button" data-row aria-expanded={opened === j.job} className="flex items-center gap-1 text-left">
-                          {opened === j.job ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
-                          <span className="font-mono font-medium">{j.job}</span>
-                          <span className="text-muted-foreground">{j.name}</span>
+                          {opened === j.job ? <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          <span className="shrink-0 font-mono font-medium">{j.job}</span>
+                          <span className="min-w-0 text-muted-foreground">{j.name}</span>
                           <span className="sr-only">: its details</span>
                         </button>
                       ) : (
@@ -966,10 +969,11 @@ function JobsThere({ site, tick, focus }) {
                           <span className="font-mono font-medium">{j.job}</span> <span className="text-muted-foreground">{j.name}</span>
                         </span>
                       )}
+                      <div className="text-xs text-muted-foreground sm:hidden">{[`${j.time} / ${j.limit}`, j.where].filter(Boolean).join(' · ')}</div>
                     </td>
                     <td className="px-3 py-2">{j.state}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{j.time} / {j.limit}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{j.where}</td>
+                    <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{j.time} / {j.limit}</td>
+                    <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{j.where}</td>
                     <td className="px-3 py-2 text-right">
                       {JOB.test(j.job) && (
                         <button type="button" onClick={() => cancel(j.job)} disabled={said?.busy}
@@ -979,7 +983,8 @@ function JobsThere({ site, tick, focus }) {
                   </tr>
                   {opened === j.job && (
                     <tr className="border-t border-border bg-muted/10">
-                      <td colSpan={5} className="px-3 py-2"><JobDetail site={site} job={j.job} /></td>
+                      {/* On a phone, as wide as the list and no wider: its steps' table scrolls in its own box (fix 157). */}
+                      <td colSpan={5} className="px-3 py-2"><div className="max-sm:w-0 max-sm:min-w-full"><JobDetail site={site} job={j.job} /></div></td>
                     </tr>
                   )}
                 </Fragment>

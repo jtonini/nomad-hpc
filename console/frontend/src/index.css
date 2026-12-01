@@ -162,8 +162,17 @@ input, select, textarea {
    without !important.) */
 @media (max-width: 767px) {
   main .grid > * { min-width: 0; }
-  main div:has(> table) { overflow-x: auto !important; }
+  /* relative: words for screen readers in a table (position: absolute) stay
+     within its box; else they made the whole page wider than the screen,
+     and it slid sideways (fix 157). */
+  main div:has(> table) { overflow-x: auto !important; position: relative; }
   /* Figures don't break across lines ("8.8 / TB"); the first column, usually
      a name or a sentence, still wraps. */
   main td:not(:first-child), main th:not(:first-child) { white-space: nowrap; }
+  /* An iPhone zooms in on a text box whose letters are under 16px when it is
+     tapped, and stays zoomed after (signing in left the whole Console too big,
+     sliding sideways): 16px in text boxes on phones, everywhere (fix 156).
+     Zooming by hand still works. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select, textarea { font-size: 16px !important; }
 }

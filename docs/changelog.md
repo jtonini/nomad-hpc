@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.68.2 (December 2026)
+
+- **The Console on a phone.** An address the Console has no page for (an old
+  link, or one a browser reloads after a sign-in elsewhere) opens one's start
+  page instead of an empty one. Text boxes are 16 px on phones, so an iPhone
+  no longer zooms in when one is tapped and stays zoomed. The lists of jobs
+  running and waiting (My jobs, a lab's jobs, Jobs, and the two lists on
+  Submit a job) show the job, its state and its button on a phone, with how
+  long and where on a line under its number; a job opened under its row is
+  as wide as the screen, and anything wide in it scrolls in its own box.
+  Words for screen readers in a table no longer make a page wider than the
+  screen. Computers see every column, as before.
+- **The tests.** `pip install -e ".[dev]"` now brings what the whole test
+  suite needs: the Console's packages and scikit-learn (for the tests of
+  `nomad train` and TESSERA's bridge), so GitHub's checks run them too.
+- **`nomad-hpc[all]`** names this package (it named "nomad", another project
+  on PyPI), and brings the PDF reports and the Console as well.
+
 ## v1.68.1 (December 2026)
 
 - **`zpool status` read right.** A finished scrub's date was cut from the

@@ -196,6 +196,10 @@ function Shell({ user }) {
             <Route path="/actions" element={<AdminOnly><ActionsPage /></AdminOnly>} />
             {/* The corridor display (fix 99): its preview and how it is set up; the screen itself is /display. */}
             <Route path="/corridor" element={<AdminOnly><CorridorPage /></AdminOnly>} />
+            {/* Any other address (an old link, or the one a page for visitors off
+                the campus network was served at, reloaded once on the VPN):
+                one's start page, not an empty one (fix 155). */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>
           </PageBoundary>
