@@ -79,14 +79,19 @@ def test_the_probe_finds_what_it_should(proc):
     assert "outside.example.org" not in json.dumps(found) and "pool.example" not in json.dumps(found)
 
 
-def test_the_probe_reads_listening_sockets_by_owner(proc):
+def test_the_probe_reads_listening_sockets_by_owner(proc, monkeypatch):
     ls = probe.listeners(str(proc), 1000)
     by = {(s["port"], s["scope"]): s["program"] for s in ls}
-    # root reads every process's fds; another account only its own
-    want_prog = "python3" if os.getuid() == 0 else ""
-    assert by == {(8888, "network"): want_prog, (9090, "loopback"): "", (8080, "loopback"): ""}
+    # the jupyter process here is this account's own (it made the folder): read, as root or not
+    assert by == {(8888, "network"): "python3", (9090, "loopback"): "", (8080, "loopback"): ""}
     assert not any(s["ephemeral"] for s in ls)
     assert probe.listeners(str(proc), 2000) == []                    # below min_uid: not people
+    # another account's process: its fds are root's to read, so an account not
+    # root leaves its program out (1.68.3: the test had wanted that of its own)
+    other = 4242 if os.stat(proc / "115").st_uid != 4242 else 4243
+    monkeypatch.setattr(probe.os, "getuid", lambda: other)
+    by = {(s["port"], s["scope"]): s["program"] for s in probe.listeners(str(proc), 1000)}
+    assert by == {(8888, "network"): "", (9090, "loopback"): "", (8080, "loopback"): ""}
 
 
 def test_hidepid_is_told(proc):

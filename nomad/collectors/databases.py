@@ -166,9 +166,10 @@ class DatabasesCollector(BaseCollector):
             try:
                 if Path(r["path"]).resolve() == Path(self.db_path).resolve():
                     conn.commit()
-                    # stepped to the end: each step gives back one page
-                    conn.execute("PRAGMA incremental_vacuum").fetchall()
-                    conn.commit()
+                    # run to its end (each step gives back one page): executescript
+                    # steps it to the end everywhere; execute + fetchall stopped
+                    # after one page on Python 3.11 (1.68.3)
+                    conn.executescript("PRAGMA incremental_vacuum;")
                     before, after = r["bytes"], Path(r["path"]).stat().st_size
                 else:
                     before, after = H.incremental(Path(r["path"]))

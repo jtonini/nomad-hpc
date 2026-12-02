@@ -28,8 +28,10 @@ owner = "rjones"
 
 
 def _db(path):
-    # A PI's window ends at the last midnight (nomad 1.30.0): the jobs are before it.
-    now = datetime.combine(datetime.now().date(), datetime.min.time())
+    # A PI's window ends at the last midnight (nomad 1.30.0) SETTLE_HOURS ago
+    # (in the first hours of a day, the one before): the jobs are before it.
+    from nomad.facts.share import SETTLE_HOURS
+    now = datetime.combine((datetime.now() - timedelta(hours=SETTLE_HOURS)).date(), datetime.min.time())
     c = sqlite3.connect(path)
     c.executescript("""
     CREATE TABLE node_state (timestamp TEXT, node_name TEXT, state TEXT, cpus_total INTEGER,

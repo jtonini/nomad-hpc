@@ -8,8 +8,10 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -24,25 +26,29 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def gates(monkeypatch, tmp_path):
     """Two machines, each a folder here, asked as the gate is asked (the
-    gate's own code, in this process, as whoever runs the tests)."""
+    gate's own code, in this process, as whoever runs the tests). One call
+    at a time: each swaps this process's stdin and stdout, which the
+    Runner's threads share (1.68.3: two at once mixed their answers)."""
     monkeypatch.setattr(gate, "MIN_UID", 0)
     monkeypatch.setattr(gate, "_home", lambda: str(tmp_path))
     a, b = tmp_path / "one", tmp_path / "two"
     a.mkdir()
     b.mkdir()
     asked = []
+    one_at_a_time = threading.Lock()
 
     def machine(name):
         def call(op, data=None, **options):
             if data is not None:
                 options["piece_sha256"] = gate._sha(data)          # as remote.call adds it
             words = remote.request(op, None, **options)
-            if data is not None:
-                monkeypatch.setattr(gate.sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                gate.run(words, str(tmp_path / "bin" / "nomad-gate"))
-            asked.append((name, op, options.get("offset")))
+            with one_at_a_time:
+                if data is not None:
+                    monkeypatch.setattr(gate.sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    gate.run(words, str(tmp_path / "bin" / "nomad-gate"))
+                asked.append((name, op, options.get("offset")))
             return json.loads(out.getvalue().strip().splitlines()[-1])
         return call
     return machine("one"), machine("two"), a, b, asked
@@ -414,7 +420,7 @@ def test_the_gate_imports_with_nothing_but_the_standard_library():
 
 def test_the_gate_alone_lets_the_hub_key_in_itself(tmp_path, monkeypatch, capsys):
     """No bin/nomad on a machine with the gate alone: nomad-gate install-key does it."""
-    if subprocess.run(["which", "ssh-keygen"], capture_output=True).returncode:
+    if not shutil.which("ssh-keygen"):                       # (not `which`: Rocky's containers lack it)
         pytest.skip("no ssh-keygen here")
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "nomad-gate", "-f", str(tmp_path / "k")],
                    check=True)

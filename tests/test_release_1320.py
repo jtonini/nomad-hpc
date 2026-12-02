@@ -189,7 +189,10 @@ def test_nothing_running_clears_the_table(tmp_path, tools):
 
 
 def test_the_example_toml_has_todays_settings():
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:                    # Python 3.10: nomad reads TOML with toml
+        import toml as tomllib
     from pathlib import Path
     text = (Path(__file__).resolve().parent.parent / "nomad.toml.example").read_text()
     d = tomllib.loads(text)

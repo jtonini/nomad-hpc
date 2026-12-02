@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.68.3 (December 2026)
+
+- **The weekly incremental vacuum gives back all the free room.** On Python
+  3.11 it gave back one page of a database's free pages a week, not all of
+  them (the way it was run stopped after its first step there). It now runs
+  to its end on every Python.
+- **nomad finds itself without the `which` command**, which some systems
+  (Rocky's containers among them) don't have.
+- **The tests pass on GitHub's checks.** Some had taken for granted that they
+  ran as root, at a time of day well past midnight, with the Console's
+  activity log already made in the home folder, or one copy at a time; each
+  now holds as root or not, at any hour, in a fresh account.
+
 ## v1.68.2 (December 2026)
 
 - **The Console on a phone.** An address the Console has no page for (an old

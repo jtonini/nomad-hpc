@@ -359,6 +359,12 @@ def open_tmp():
     sh.rmtree(d, ignore_errors=True)
 
 
+# Both give files to other accounts (chown): root only. (GitHub's Rocky check
+# runs as root; its Ubuntu ones don't, 1.68.3.)
+NEEDS_ROOT = pytest.mark.skipif(os.geteuid() != 0, reason="gives files to other accounts: root only")
+
+
+@NEEDS_ROOT
 def test_install_problem(open_tmp, monkeypatch):
     tmp_path = open_tmp
     import nomad
@@ -366,6 +372,10 @@ def test_install_problem(open_tmp, monkeypatch):
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("")
     (lib / "six.py").write_text("")
+    # a Python of its own here: the one running the tests may live where others
+    # can write (GitHub's are under /opt/hostedtoolcache, and /opt is 777 there)
+    (tmp_path / "python3").write_text("")
+    monkeypatch.setattr(drain.sys, "executable", str(tmp_path / "python3"))
     monkeypatch.setattr(nomad, "__file__", str(pkg / "__init__.py"))
     monkeypatch.setattr(drain.sys, "path", [str(lib), str(tmp_path / "missing" / "py.zip")])
     monkeypatch.chdir(tmp_path)
@@ -387,6 +397,7 @@ def test_install_problem(open_tmp, monkeypatch):
     assert "missing can be changed by others" in drain.install_problem()
 
 
+@NEEDS_ROOT
 def test_a_folder_only_its_owner_passes_shields_what_is_below(open_tmp, monkeypatch):
     """1.31.1: hpc2's ~/.local (700) over ~/.local/lib (775, group localuser: monitor's primary group,
     with five other members): no one else reaches it, whatever its mode."""

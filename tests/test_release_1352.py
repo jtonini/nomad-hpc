@@ -56,7 +56,10 @@ def test_the_floor_is_a_setting(monkeypatch):
 def test_a_columbus_practice_run():
     """COLUMBUS's own water example (LGPL-3): the whole folder is the input, as the
     Columbus template takes it, and the script runs runc in the copy."""
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:                    # Python 3.10: nomad reads TOML with toml
+        import toml as tomllib
 
     from nomad.demos import kits as K
     from nomad.submit import templates as TT

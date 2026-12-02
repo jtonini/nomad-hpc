@@ -5168,16 +5168,9 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
             "  Add a cron entry to run `nomad sync` automatically?",
             default=True)
         if install_cron and not dry_run:
+            import shutil as _sh2
             import subprocess as _sp2
-            try:
-                _which = _sp2.run(['which', 'nomad'],
-                                  capture_output=True,
-                                  text=True, timeout=5)
-                nomad_bin = (_which.stdout.strip()
-                             if _which.returncode == 0
-                             else 'nomad')
-            except Exception:
-                nomad_bin = 'nomad'
+            nomad_bin = _sh2.which('nomad') or 'nomad'      # (not `which`: some systems lack it)
 
             cron_line = (
                 f"*/{hub_interval} * * * * "

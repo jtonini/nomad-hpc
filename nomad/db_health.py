@@ -538,8 +538,9 @@ def incremental(path: Path, conn_timeout: float = 60) -> tuple[int, int]:
     try:
         if c.execute("PRAGMA auto_vacuum").fetchone()[0] != 2:
             return before, before
-        c.execute("PRAGMA incremental_vacuum").fetchall()      # stepped to the end: a page a step
-        c.commit()
+        # run to its end, a page a step: executescript steps it to the end
+        # everywhere (execute + fetchall stopped after one page on Python 3.11, 1.68.3)
+        c.executescript("PRAGMA incremental_vacuum;")
     finally:
         c.close()
     return before, Path(path).stat().st_size

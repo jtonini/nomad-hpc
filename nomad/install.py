@@ -23,10 +23,10 @@ from pathlib import Path
 
 def get_nomad_bin_path() -> str:
     """Find the installed nomad binary path."""
-    # Check if nomad is in PATH
-    result = subprocess.run(['which', 'nomad'], capture_output=True, text=True)
-    if result.returncode == 0:
-        return result.stdout.strip()
+    # Check if nomad is in PATH (not with `which`: some systems lack it, 1.68.3)
+    found = shutil.which('nomad')
+    if found:
+        return found
 
     # Check common locations
     candidates = [

@@ -421,7 +421,9 @@ exec {GNU_STAT} "$@"
     out = tmp_path / "out"
     _run(tmp_path, "-d", str(out), "usage", str(home), env={"PATH": f"{d}{os.pathsep}{os.environ['PATH']}"})
     (p,) = storage.parse((out / "usage.txt").read_text()).paths
-    assert not p.accounting and "accounting are off" in p.note
+    # xfs_quota says nothing: as root, accounting is off; else it needs root (1.68.3: as either)
+    assert not p.accounting
+    assert ("accounting are off" if os.getuid() == 0 else "needs root here") in p.note
 
 
 def test_a_filesystem_without_accounting_says_so(tmp_path):
