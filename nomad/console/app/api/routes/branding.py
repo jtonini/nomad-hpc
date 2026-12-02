@@ -99,6 +99,9 @@ def settings() -> dict:
         # Sizes of disk space and files (fix 136): [console] size_units, "decimal" (TB, GB: 1000s, as
         # disks are sold; the default) or "binary" (TiB, GiB: 1024s, as du -h); a person may switch.
         "size_units": console.get("size_units") if console.get("size_units") in ("decimal", "binary") else "decimal",
+        # Where staff start (nomad 1.68.4): [console] staff_start, "overview" (the clusters; the
+        # default) or "home" (their own work, as everyone else). Everyone else starts on Home.
+        "staff_start": "home" if console.get("staff_start") == "home" else "overview",
         # The site's words (fix 152): what a username is called, and who looks after the Console.
         "username_word": _text(section.get("username_word"))[:MAX_WORD] or "username",
         "staff": (_text(section.get("staff"))[:MAX_WORD]
@@ -180,7 +183,7 @@ async def branding():
             "unit": s["units"][0] if s["units"] else "", "units": s["units"],
             "logo": read_logo(s["logo"]) is not None,
             "logo_dark": read_logo(s["logo_dark"]) is not None,
-            "about": s["about"], "size_units": s["size_units"],
+            "about": s["about"], "size_units": s["size_units"], "staff_start": s["staff_start"],
             "words": {"username": s["username_word"], "staff": s["staff"]}}
 
 

@@ -595,6 +595,11 @@ from = "hpc@your-institution.edu"   # must be an address the server accepts;
 # [console]
 # size_units = "decimal"
 
+# Where staff start in the Console: "overview", the clusters (the default), or
+# "home", their own work, as everyone else does. Overview stays in the menu.
+# [console]
+# staff_start = "overview"
+
 # ─── Console access ──────────────────────────────────────────────
 # Who may see what in the Console, on the machine that runs it. Anyone not
 # named who signs in is a viewer: their own work. Check with

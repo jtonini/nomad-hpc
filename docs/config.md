@@ -137,6 +137,15 @@ A lab whose PI runs NØMAÐ might say `team = "the Smith lab"`,
 `staff = "the lab's administrators"` and leave `username_word` as it is.
 `nomad init` asks for these when it sets up a lab.
 
+Staff open the Console on Overview, the clusters; everyone else on Home, their
+own work. A site whose staff would rather start on Home too says so (Overview
+stays in the menu):
+
+```toml
+[console]
+staff_start = "home"                 # default "overview"
+```
+
 ## Console access
 
 Who may see what in the Console is set in `nomad.toml` on the machine that

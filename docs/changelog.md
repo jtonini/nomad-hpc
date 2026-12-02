@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.68.4 (December 2026)
+
+- **Where staff start in the Console** is the site's choice:
+  `[console] staff_start = "home"` opens on Home, their own work, as everyone
+  else does; `"overview"`, the clusters, stays the default. Overview stays in
+  the menu. The Console reads it on every page (no restart).
+- **GitHub's checks and the release** run on the versions of GitHub's own
+  steps made for Node 24 (Node 20 is gone from GitHub's machines), and build
+  the Console's pages with Node 22.
+
 ## v1.68.3 (December 2026)
 
 - **The weekly incremental vacuum gives back all the free room.** On Python

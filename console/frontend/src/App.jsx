@@ -13,6 +13,8 @@ import { PageBoundary, page } from '@/components/common/PageBoundary'
 import { forgetAnswers } from '@/hooks/useApi'
 import { IdleWarning } from '@/components/layout/IdleWarning'
 import { noteSession } from '@/lib/sessionKeeper'
+import { askSite } from '@/hooks/siteSettings'
+import { startKnown, startPath } from '@/lib/startPage'
 
 // Each page's code is fetched the first time it is opened, so signing in
 // downloads the menu and the first page rather than every page and chart.
@@ -122,6 +124,18 @@ export default function App() {
 
 // On a phone the menu slides over the page from a button in the header and
 // closes on every page change; from md (768 px) up it stays beside the page.
+// The Console's own address (/): Home for everyone but staff; staff where the
+// site says ([console] staff_start, nomad 1.68.4), asked of /api/branding first.
+function StartPage({ user }) {
+  const staff = isStaff(user)
+  const [known, setKnown] = useState(!staff || startKnown())
+  useEffect(() => {
+    if (!known) askSite().then(() => setKnown(true))
+  }, [known])
+  if (!known) return null                    // a moment, while the site's settings come
+  return <Navigate to={startPath(staff)} replace />
+}
+
 function Shell({ user }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
@@ -143,7 +157,7 @@ function Shell({ user }) {
           <Suspense fallback={<PageLoading />}>
           <Routes>
             {/* Researchers land on their own work; staff on the cluster. */}
-            <Route path="/" element={<Navigate to={isStaff(user) ? '/dashboard' : '/home'} replace />} />
+            <Route path="/" element={<StartPage user={user} />} />
             <Route path="/sso-complete" element={<Navigate to="/" replace />} />
             {/* Your jobs now and lately, and what is worth a look (fix 54). */}
             <Route path="/home" element={<HomePage />} />
