@@ -19,6 +19,8 @@ import { startKnown, startPath } from '@/lib/startPage'
 // Each page's code is fetched the first time it is opened, so signing in
 // downloads the menu and the first page rather than every page and chart.
 const DashboardPage = page(() => import('@/pages/DashboardPage'), 'DashboardPage')
+// Admin > Shell (nomad 1.69.0): its own chunk, with the terminal (xterm.js) in it.
+const ShellPage = page(() => import('@/pages/ShellPage'), 'ShellPage')
 const HomePage = page(() => import('@/pages/HomePage'), 'HomePage')
 const SubmitPage = page(() => import('@/pages/SubmitPage'), 'SubmitPage')
 const MyStoragePage = page(() => import('@/pages/MyStoragePage'), 'MyStoragePage')
@@ -210,6 +212,8 @@ function Shell({ user }) {
             <Route path="/actions" element={<AdminOnly><ActionsPage /></AdminOnly>} />
             {/* The corridor display (fix 99): its preview and how it is set up; the screen itself is /display. */}
             <Route path="/corridor" element={<AdminOnly><CorridorPage /></AdminOnly>} />
+            {/* A terminal on a machine as its admin account (nomad 1.69.0): admins, where [console.shell] turns it on. */}
+            <Route path="/shell" element={<AdminOnly><ShellPage /></AdminOnly>} />
             {/* Any other address (an old link, or the one a page for visitors off
                 the campus network was served at, reloaded once on the VPN):
                 one's start page, not an empty one (fix 155). */}

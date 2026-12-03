@@ -146,6 +146,20 @@ stays in the menu):
 staff_start = "home"                 # default "overview"
 ```
 
+Administrators may open a terminal on the machines they look after, as each
+one's admin account, from **Admin > Shell** (1.69.0), once it is turned on
+([A shell in the Console](console-shell.md) says how it stays safe, and what
+goes on each machine):
+
+```toml
+[console.shell]
+enabled = true                       # default false
+machines = { hub = "admin@hub", hpc3 = "root@hpc3 via admin@labhead1" }
+# alert_to = "hpc@example.edu"       # wrong passwords (default: [alerts.email] recipients, else [support] email)
+# idle_minutes = 15
+# max_hours = 4
+```
+
 ## Console access
 
 Who may see what in the Console is set in `nomad.toml` on the machine that

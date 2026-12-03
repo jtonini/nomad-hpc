@@ -187,6 +187,27 @@ app.include_router(notices.router, prefix="/api/notices", tags=["notices"], depe
 from nomad.console.app.api.routes import display  # noqa: E402
 app.include_router(display.router, prefix="/api/display", tags=["display"])
 
+# Admin > Shell (nomad 1.69.0): a terminal on a machine as its admin account, for
+# administrators, off unless [console.shell] enabled. The terminal's connection
+# (a WebSocket) can't carry the sign-in header: it checks the session itself.
+from nomad.console.app.api.routes import shell as shell_routes  # noqa: E402
+app.include_router(shell_routes.router, prefix="/api/admin/shell", tags=["shell"],
+                   dependencies=[Depends(require_admin)])
+app.include_router(shell_routes.ws_router, prefix="/api/admin/shell", tags=["shell"])
+
+
+def _on_shutdown(handler):
+    for register in (lambda: app.router.on_shutdown.append(handler),
+                     lambda: app.add_event_handler("shutdown", handler)):
+        try:
+            register()
+            return
+        except Exception:
+            continue
+
+
+_on_shutdown(shell_routes.shutdown)
+
 # ── Serve the built frontend (production single-process) ─────────────────────
 # In production the backend serves the built React app from the package's
 # web folder (nomad/console/web: `npm run build` in console/frontend writes it,

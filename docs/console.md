@@ -247,6 +247,8 @@ the same machine holds the certificate and passes requests on. With Apache:
     SSLCertificateKeyFile /etc/pki/tls/private/nomad.example.edu.key
 
     ProxyPreserveHost On
+    # Admin > Shell's terminal, a WebSocket (only if [console.shell] is on)
+    ProxyPass        /api/admin/shell/ws ws://127.0.0.1:8000/api/admin/shell/ws
     ProxyPass        / http://127.0.0.1:8000/
     ProxyPassReverse / http://127.0.0.1:8000/
     RequestHeader set X-Forwarded-Proto "https"

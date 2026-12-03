@@ -986,6 +986,9 @@ async def delete_user(username: str, user: dict = Depends(get_current_user)):
         await log_action(user=user.get("sub"), action="user_delete", target=username)
     except Exception:
         pass
+    # Their key for Admin > Shell, and their shell if one is open (nomad 1.69.0).
+    from nomad.console.app.api.routes import shell as shell_routes
+    await shell_routes.account_deleted(username)
 
     out = {"status": "deleted", "username": username}
     if file_role:
@@ -1028,10 +1031,16 @@ async def change_password(req: ChangePasswordRequest, user: dict = Depends(get_c
     now = int(time.time())
     users[username]["sessions_gen"] = _gen(users[username]) + 1
     _save_users(users)
+    # The key for Admin > Shell (nomad 1.69.0) is locked with this password:
+    # it is locked with the new one now, while the Console has both.
+    from nomad.console.app.api.routes import shell as shell_routes
+    shell_key = await asyncio.to_thread(shell_routes.password_changed, username, req.old_password,
+                                        req.new_password)
     from nomad.console.app.services import roles
     claims = {"sub": username, "role": roles.effective(username, users[username])[0],
               "via": "local", **_new_session(now, users[username])}
-    await _sso_audit(username, "password_changed", {"other_sessions": "ended"})
+    await _sso_audit(username, "password_changed", {"other_sessions": "ended",
+                                                    **({"shell_key": shell_key} if shell_key else {})})
     return {"status": "password_changed", "token": _session_token(claims), "session": _session_info(claims)}
 
 

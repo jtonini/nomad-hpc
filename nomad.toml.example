@@ -792,6 +792,20 @@ institution = "Your Institution"     # shown in reports and system information
 # share = 50               # percent of a machine's cores and memory nomad's jobs hold together
 # most_hours = 72          # the longest time a job may ask for
 
+# A shell in the Console, for administrators (1.69.0, docs/console-shell.md):
+# a terminal on each machine below, as its admin account. Each administrator's
+# key is locked with their Console password, which every shell asks again;
+# each wrong one is emailed to staff (no names), and three in a row rest the
+# page for 15 minutes. Each machine's admin account needs the key's line in its
+# authorized_keys (from the hub only), and the hub its host key in
+# ~/.nomad/shell_known_hosts of the Console's account.
+# [console.shell]
+# enabled = false
+# machines = { hub = "admin@hub", hpc1 = "hpcadmin@hpc1", hpc3 = "root@hpc3 via admin@labhead1" }
+# alert_to = "hpc@example.edu"   # default: [alerts.email] recipients, else [support] email
+# idle_minutes = 15              # ends when nothing is typed this long
+# max_hours = 4                  # ends after this long, whatever happens
+
 # ─── Issue reporting ─────────────────────────────────────────────
 # Bug reports and feature requests to the NØMAÐ project on GitHub
 # (`nomad issue`, and the Console's Report Issue page for administrators).

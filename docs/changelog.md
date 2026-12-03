@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.69.0 (December 2026)
+
+- **A shell in the Console, for administrators** (Admin > Shell): a terminal
+  in the browser on the machines `[console.shell] machines` names, as each
+  one's admin account, directly or through another machine (`root@hpc3 via
+  admin@labhead1`). Off unless `enabled = true`. Each administrator sets up a
+  key of their own for it once, kept on the hub locked with their Console
+  password; every shell asks the password again, and the key, unlocked in
+  memory for that one login, is offered to ssh by a one-key agent of the
+  Console's own (never on a command line, in the environment, on disk or in a
+  log). Each machine's admin account takes the key only from the hub, with no
+  forwarding; host keys are checked strictly against a file of the hub's own.
+  Each wrong password is emailed to staff (no names); three in a row rest the
+  page for 15 minutes. Administrators only, never while viewing as someone;
+  one shell each; it ends when closed, after 15 minutes with nothing typed,
+  after 4 hours, at sign-out and when the Console restarts. The audit log
+  notes who opened each shell, where, when and how it ended; what is typed is
+  never recorded. On a phone, a row of the keys its keyboard lacks. The page
+  says, for each machine, whether it takes your key, without your password.
+  Behind Apache, the terminal needs one `ProxyPass` line
+  ([A shell in the Console](console-shell.md)). The Console's packages now
+  include `cryptography`.
+
 ## v1.68.4 (December 2026)
 
 - **Where staff start in the Console** is the site's choice:

@@ -15,7 +15,7 @@ import {
   Building2, Cpu, MonitorPlay, Network, Bell, Route, Lightbulb, FileBarChart,
   UsersRound, BrainCircuit, ClipboardCheck, SquareTerminal, Activity, Cloud,
   BookOpen, Bug, Library, Settings, Monitor, ShieldAlert, Send, PieChart, Tv, FileText, ScrollText, LifeBuoy,
-  FolderOpen, KeyRound,
+  FolderOpen, KeyRound, Terminal,
 } from 'lucide-react'
 
 const STAFF = ['admin', 'operator']
@@ -147,6 +147,9 @@ export function menuFor(ctx) {
     if (admin) work.push({ label: 'Actions', to: '/actions', icon: SquareTerminal })
     // The hallway screen's preview and setup (fix 99).
     if (admin) work.push({ label: 'Corridor display', to: '/corridor', icon: Tv, words: 'screen hallway tv kiosk' })
+    // A terminal on a machine as its admin account (nomad 1.69.0), where [console.shell] turns it on.
+    if (admin && ctx.shell) work.push({ label: 'Shell', to: '/shell', icon: Terminal,
+      words: 'terminal ssh command line login root sudo' })
     work.push({ label: 'Audit log', to: '/activity', icon: Activity })
     sections.push({ title: 'Admin', items: work })
 

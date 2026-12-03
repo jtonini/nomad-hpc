@@ -6,7 +6,7 @@
 // answer is asked again after an answer on the courses page.
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { currentUser, isStaff, roleOf } from '@/lib/session'
+import { currentUser, isAdmin, isStaff, roleOf } from '@/lib/session'
 import { menuFor, placeTracker } from '@/lib/nav'
 
 const json = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null)
@@ -38,7 +38,9 @@ function ask() {
       json('/api/help/config'),
       // Whether My files is open to them, on some cluster (fix 135: [console.files]).
       json('/api/files/config'),
-    ]).then(([scope, course, cloud, open, policies, help, files]) => ({
+      // Admin > Shell, where [console.shell] turns it on (nomad 1.69.0): administrators only.
+      isAdmin() ? json('/api/admin/shell') : null,
+    ]).then(([scope, course, cloud, open, policies, help, files, shell]) => ({
       // Every lab they see as its PI does; of those, the ones they lead and
       // the ones they are a research assistant of (fix 59).
       labs: staff ? [] : (scope?.labs || []),
@@ -56,6 +58,7 @@ function ask() {
       policies: staff ? null : (policies?.policies?.length || 0),
       team: (help && help.available !== false && help.team) || null,
       files: Boolean(files?.available && files.may && files.clusters?.length),
+      shell: Boolean(shell?.enabled),
     }))
   }
   return asked
@@ -85,9 +88,9 @@ export function useMenu() {
     role, me, hasLab: facts.labs.length > 0, leadsLab: facts.led.length > 0,
     hasCourse: facts.hasCourse, hasCloud: facts.hasCloud, submit: facts.submit,
     labWorkstations: facts.labWorkstations, labStorage: facts.labStorage, policies: facts.policies,
-    team: facts.team, files: facts.files,
+    team: facts.team, files: facts.files, shell: facts.shell,
   }), [role, me, facts.labs.length, facts.led.length, facts.hasCourse, facts.hasCloud, facts.submit,
-      facts.labWorkstations, facts.labStorage, facts.policies, facts.team, facts.files])
+      facts.labWorkstations, facts.labStorage, facts.policies, facts.team, facts.files, facts.shell])
   return { sections, facts }
 }
 

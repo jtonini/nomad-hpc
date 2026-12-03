@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-hpc"
-version = "1.68.4"
+version = "1.69.0"
 description = "A lightweight HPC monitoring and predictive analytics tool"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -89,6 +89,8 @@ console = [
     "aiosqlite>=0.20",
     "python-multipart>=0.0.12",
     "ldap3>=2.9",
+    # Admin > Shell (1.69.0): each administrator's key, locked with their password
+    "cryptography>=41",
 ]
 
 # Development: what the whole test suite needs (1.68.2: the Console's

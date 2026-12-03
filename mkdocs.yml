@@ -63,6 +63,7 @@ nav:
   - Operations:
     - Alerts: alerts.md
     - Actions: actions.md
+    - Admin Shell: console-shell.md
     - Infrastructure: infrastructure.md
     - Diagnostics: diagnostics.md
     - GPU Monitoring: gpu.md

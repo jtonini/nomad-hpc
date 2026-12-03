@@ -145,6 +145,8 @@ POLICY = [
     (ANY, r"^/api/actions(/|$)", ADMIN),
     # The condo reports' settings (report.toml), previews and review sends.
     (ANY, r"^/api/condos(/|$)", ADMIN),
+    # Admin > Shell (nomad 1.69.0): a terminal on a machine as its admin account.
+    (ANY, r"^/api/admin/shell(/|$)", ADMIN),
     # Storage use (fix 49): the caller's own, and their labs' members' (a
     # viewer leading no lab gets nothing; user_name must be theirs or a
     # member's). Diagnostics > Storage's storage-use routes fall under the
@@ -233,6 +235,12 @@ POLICY = [
 ]
 
 LEVEL = {OPEN: 0, LOGIN: 1, OPERATOR: 2, ADMIN: 3, KEY: 4}
+# WebSocket routes, which the schema doesn't list: each must be named here,
+# and part 5 checks each refuses a connection from another site's page, and
+# every caller but an administrator with the one-time ticket their password
+# gave.
+WS_POLICY = {"/api/admin/shell/ws": ADMIN}
+
 RANK = {None: 0, "viewer": 1, "operator": 2, "admin": 3}
 TEMP = {"viewer": "scopecheck-viewer", "operator": "scopecheck-operator"}
 PROBE = "scopecheck-probe"
@@ -349,6 +357,89 @@ def load_routes(backend):
     return sorted(routes, key=lambda x: (x[1], x[0])), spec, hidden, cross_checked
 
 
+def load_ws_routes():
+    """Every WebSocket route's full path, from the application itself."""
+    from starlette.routing import WebSocketRoute
+    from nomad.console.app.main import app
+    out = set()
+
+    def walk(routes, prefix=""):
+        for r in routes:
+            if isinstance(r, WebSocketRoute):
+                out.add(prefix + r.path)
+            sub = getattr(r, "original_router", None)            # newer FastAPI: included routers nest
+            if sub is not None:
+                walk(sub.routes, prefix + (getattr(getattr(r, "include_context", None), "prefix", "") or ""))
+    walk(app.routes)
+    return sorted(out)
+
+
+def ws_try(host, port, path, origin, hello=None):
+    """A WebSocket handshake (standard library only): (the handshake's HTTP
+    status, the first message the Console sends after ``hello``, or None)."""
+    import base64
+    import os
+    import socket
+    s = socket.create_connection((host, port), timeout=30)
+    try:
+        key = base64.b64encode(os.urandom(16)).decode()
+        lines = [f"GET {path} HTTP/1.1", f"Host: {host}:{port}", "Upgrade: websocket", "Connection: Upgrade",
+                 f"Sec-WebSocket-Key: {key}", "Sec-WebSocket-Version: 13"]
+        if origin:
+            lines.append(f"Origin: {origin}")
+        s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        try:
+            status = int(buf.split(b" ", 2)[1])
+        except (IndexError, ValueError):
+            return 0, None
+        buf = buf.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in buf else b""
+        if status != 101 or hello is None:
+            return status, None
+        payload = json.dumps(hello).encode()
+        mask = os.urandom(4)
+        frame = bytearray([0x81])
+        if len(payload) < 126:
+            frame.append(0x80 | len(payload))
+        else:
+            frame.append(0x80 | 126)
+            frame += len(payload).to_bytes(2, "big")
+        frame += mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        s.sendall(bytes(frame))
+
+        def need(n):
+            nonlocal buf
+            while len(buf) < n:
+                chunk = s.recv(4096)
+                if not chunk:
+                    raise EOFError
+                buf += chunk
+            got, buf = buf[:n], buf[n:]
+            return got
+        try:
+            b1, b2 = need(2)
+            n = b2 & 0x7F
+            if n == 126:
+                n = int.from_bytes(need(2), "big")
+            elif n == 127:
+                n = int.from_bytes(need(8), "big")
+            data = need(n)
+        except (EOFError, OSError):
+            return status, None
+        if b1 & 0x0F == 1:
+            return status, data.decode(errors="replace")
+        if b1 & 0x0F == 8:
+            return status, f"(closed {int.from_bytes(data[:2], 'big') if len(data) >= 2 else ''})"
+        return status, "(binary)"
+    finally:
+        s.close()
+
+
 def example(schema, spec, name=""):
     """A minimal value that satisfies a JSON schema, for probe bodies."""
     if "$ref" in schema:
@@ -461,6 +552,10 @@ def main():
         fail(f"{m} {p} has no stated policy -- decide who may use it and add it to POLICY")
     for m, p in hidden:
         fail(f"{m} {p} is hidden from the schema, so this check cannot see it -- include it or justify it")
+    ws_routes = load_ws_routes()
+    for p in ws_routes:
+        if p not in WS_POLICY:
+            fail(f"WebSocket {p} has no stated policy -- decide who may use it and add it to WS_POLICY")
     if not cross_checked:
         warn("this FastAPI version nests routes, so routes hidden from the schema could not be cross-checked")
 
@@ -912,6 +1007,29 @@ def main():
                                 body={"group": g, "teaches": None})
             if code not in (400, 403, 503):
                 fail(f"a viewer could answer for a course group they aren't a faculty member of ({code})")
+
+        # 5. WebSocket routes (the terminal of Admin > Shell): another site's
+        # page is refused at the handshake; on the Console's own, nobody but an
+        # administrator with the ticket their password gave gets a terminal.
+        print(f"\n5. WebSocket routes: {len(ws_routes)}")
+        own = f"http://{c.host}:{c.port}"
+        for p in ws_routes:
+            code, _ = ws_try(c.host, c.port, p, "https://scopecheck-probe.invalid")
+            if code == 101:
+                fail(f"WebSocket {p} accepted a connection from another site's page")
+            code, _ = ws_try(c.host, c.port, p, None)
+            if code == 101:
+                fail(f"WebSocket {p} accepted a connection that named no page")
+            for who in (None, "viewer", "operator", "admin"):
+                code, said = ws_try(c.host, c.port, p, own, {"token": tokens[who] or "", "ticket": PROBE})
+                if code != 101:
+                    warn(f"WebSocket {p} refused the Console's own page ({code}): is it behind a web server "
+                         "that doesn't pass WebSockets on?")
+                    break
+                if said is None or "refused" not in said and not said.startswith("(closed"):
+                    fail(f"WebSocket {p} took {'nobody' if who is None else 'a ' + who} with a made-up ticket")
+            if args.verbose:
+                print(f"  ok   WebSocket {p}")
 
     finally:
         cleanup()
