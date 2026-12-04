@@ -549,13 +549,15 @@ class StorageCollector(BaseCollector):
         seen = set()
         for path in self._paths:
             try:
-                parts = run_command(f"df -B1 -P '{path}' | tail -1", hostname).split()
+                # -kP: POSIX df's, which a storage box's BusyBox has too
+                # (-B1 is GNU's alone).
+                parts = run_command(f"df -kP '{path}' | tail -1", hostname).split()
                 # Two paths on one filesystem count once (df's first column).
                 if len(parts) >= 4 and parts[0] not in seen:
                     seen.add(parts[0])
-                    stats.total_bytes += int(parts[1])
-                    stats.used_bytes += int(parts[2])
-                    stats.free_bytes += int(parts[3])
+                    stats.total_bytes += int(parts[1]) * 1024
+                    stats.used_bytes += int(parts[2]) * 1024
+                    stats.free_bytes += int(parts[3]) * 1024
             except (CollectionError, ValueError):
                 continue
         if stats.total_bytes:

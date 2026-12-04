@@ -10,6 +10,58 @@ This guide walks through each step of the wizard with explanations and recommend
 
 ---
 
+## Before the questions: what NØMAÐ finds by itself
+
+The wizard looks around first, so that most questions come with an answer
+already: Enter keeps it. To see only what it finds, with nothing written:
+
+```bash
+nomad init --look             # what it finds, and what each finding would set
+nomad init --look --counts    # numbers instead of people's, groups' and accounts' names
+nomad init --look --json      # the same, as data
+nomad init --look --no-machines   # this machine only
+```
+
+**On this machine:** its names, Linux, cores, memory and GPUs; whether cron
+and user services may run; a free port for the Console; Slurm (the
+cluster's name, partitions, accounting, what `PrivateData` hides, your Slurm
+accounts); storage attached here (local filesystems of 20 GB or more) and the
+servers behind network drives; ZFS pools; groups that list people; a mail
+server running here; the campus directory and Kerberos realm named in
+`/etc/openldap/ldap.conf` and `/etc/krb5.conf`; Jupyter and RStudio servers.
+
+**The machines your account knows:** the hosts in `~/.ssh/config`, the
+names in `~/.ssh/known_hosts`, and the servers behind network drives. Each is
+tried with your key alone, and only if its host key is known already, so
+nothing is ever typed, asked or added to `known_hosts`. One that lets the key
+in is asked what kind of machine it is:
+
+| It says | Meaning |
+|---|---|
+| a Linux workstation | its cores, memory and GPUs, read as any lab machine |
+| a storage server: TrueNAS (ZFS), ZFS | its pools' health and space |
+| a storage server: Synology, QNAP | its volumes' space; its disks' health isn't read yet |
+| a cluster's login node | Slurm's cluster name, your accounts there and their partitions (a condo) |
+| a Mac, another kind | listed, not read yet |
+| no key sign-in yet | `ssh-copy-id NAME` once, and it is read like the others |
+| never signed in to from here | sign in to it once by hand (`ssh NAME`), checking its host key |
+| its host key changed | nothing is sent to it until you find out why |
+
+It never scans the network, and it never opens a file that can hold a
+password (`sssd.conf`, `/etc/ldap.conf`).
+
+**People:** a lab's name from your full name ("Pat Smith": Smith Lab), and,
+on a cluster where you are in a small Slurm account, people with the same
+full name under another username there, offered as one person
+([One person, several usernames](config.md#one-person-several-usernames)).
+
+What it found also comes at the end of a cluster's setup as **Also found
+here**: Slurm hiding other people's jobs (for `[console] private_queues` on
+the hub), the Kerberos realm the Console can check campus passwords with, the
+campus directory for `[directory]`.
+
+---
+
 ## First: what are you setting up?
 
 ```
@@ -101,6 +153,9 @@ For each cluster, the wizard asks for a name and type.
 ```
 Cluster name [cluster-1]: hpc1
 ```
+
+On a cluster's own login node, the default is Slurm's own name for it
+(`ClusterName`).
 
 Choose a short, descriptive name. It is the site's name everywhere: in the Console, in alerts, and in the combined database's `source_site` when using `nomad sync`. Use lowercase with no spaces.
 
@@ -229,7 +284,9 @@ Your email address (press Enter to skip): admin@example.com
 
 Providing an email address enables the alert pipeline. Alerts are always stored in the database and visible in the Console regardless of email configuration.
 
-For email delivery, NØMAÐ uses the system `mail` command if available. No SMTP server configuration is required. You can set up a daily report via cron:
+Where a mail server runs on this machine (port 25), `[mail]` goes through it
+(`host = "localhost"`, `starttls = "off"`). Otherwise the file has a `[mail]`
+to fill in with your mail server's name. You can also set up a daily report via cron:
 
 ```bash
 0 8 * * * /path/to/nomad insights brief | mail -s "NØMAÐ Daily Report" admin@example.com

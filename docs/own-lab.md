@@ -35,7 +35,12 @@ python3 -m venv ~/nomad-env
 ```
 
 The wizard's first question is what you are setting up. Answer **2, My own
-lab**. It then asks:
+lab**. It looks around first (read only: [what it finds by
+itself](setup-wizard.md#before-the-questions-what-nomad-finds-by-itself)),
+so most questions come with an answer already, and Enter keeps it: the
+lab's name from yours, the machines your key signs in to, the storage
+servers among them, your account on a cluster, a mail server on this
+machine, a free port. It then asks:
 
 1. **The lab's name**, as people should see it ("Smith Lab"), and your
    username on the lab's machines.
@@ -44,13 +49,17 @@ lab**. It then asks:
    (`[collectors.groups.lists]`) and can be changed there.
 3. **The lab's other machines**, by the names this machine reaches them. It
    tries a key sign-in to each and says which still need `ssh-copy-id`.
-4. **The lab's storage:** a storage server read over ssh (its pools' health
-   and space), and storage attached to this machine (how full, and alerts
-   when it fills).
+4. **The lab's storage:** a storage server read over ssh (a ZFS one, TrueNAS
+   or plain: its pools' health and space; a Synology or QNAP: its volumes'
+   space), and storage attached to this machine (how full, and alerts when
+   it fills).
 5. **A condo node**, if the lab has one: the cluster's login node, the lab's
-   Slurm account and the condo's partition.
-6. **Alerts by email**, through a mail server this machine may send through.
-   Without one, alerts show in the Console only.
+   Slurm account and the condo's partition. People in that account with the
+   same full name as someone in the lab, under another username, are offered
+   as one person (`[usernames]`, below).
+6. **Alerts by email**, through a mail server this machine may send through
+   (one running on it is found). Without one, alerts show in the Console
+   only.
 7. **The Console's port** (8000 unless it is taken).
 
 Then it writes `~/.config/nomad/nomad.toml`, adds the collection to your

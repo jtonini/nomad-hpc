@@ -3273,8 +3273,17 @@ def learn(ctx, db, strategy, threshold, interval, epochs, force, daemon,
 @click.option('--no-prolog', is_flag=True, help='Skip SLURM prolog hook')
 @click.option('--dry-run', is_flag=True, help='Show config without writing')
 @click.option('--show', is_flag=True, help='Display current config and exit')
+@click.option('--look', 'look_only', is_flag=True,
+              help='Only show what NØMAÐ finds here and on the machines this account '
+                   'signs in to (read only)')
+@click.option('--json', 'as_json', is_flag=True, help='With --look: as JSON')
+@click.option('--counts', is_flag=True,
+              help="With --look: numbers instead of people's, groups' and accounts' names")
+@click.option('--no-machines', is_flag=True,
+              help='With --look: this machine only, no other machine tried')
 @click.pass_context
-def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
+def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_only, as_json,
+         counts, no_machines):
     """Initialize NØMAÐ with an interactive setup wizard.
 
     \b
@@ -3303,6 +3312,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
       nomad init --quick            Auto-detect everything
       nomad init --force            Overwrite existing config
       nomad init --show             Display current config
+      nomad init --look             What NØMAÐ finds by itself (read only)
       nomad init --dry-run          Preview without writing
       sudo nomad init --system      System-wide installation
     """
@@ -3337,6 +3347,21 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
                 f"  No config found at {config_file}", fg="yellow"))
             click.echo("  Run 'nomad init' to create one.")
             click.echo()
+        return
+
+    # ── What NØMAÐ finds by itself (1.71.0): read only ────────────────
+    if look_only:
+        from nomad.setup import look as LK
+        say = (lambda t: click.echo(t, err=True)) if as_json else click.echo
+        found = LK.find(machines=not no_machines, progress=lambda t: say(f"  {t}"))
+        if as_json:
+            data = LK.to_dict(found)
+            if counts:
+                data = LK.counted(data)
+            click.echo(json.dumps(data, indent=2, ensure_ascii=False))
+        else:
+            for line in LK.report(found, counts=counts):
+                click.echo(line)
         return
 
     # Check existing config
@@ -3893,12 +3918,31 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
     dash_port = (saved.get('dash_port', 8050)
                  if (saved and resume) else 8050)
     condo_plan = None              # the condo step's answers (interactive only)
+    # What NØMAÐ finds here by itself (1.71.0): the cluster's name, a mail
+    # server, the campus sign-in; for defaults and the hints at the end.
+    try:
+        from nomad.setup import look as LK
+        found_here = LK.look_here()
+    except Exception:
+        LK, found_here = None, None
+    slurm_name = (found_here.slurm.cluster if found_here and found_here.slurm else "") or ""
+
+    def show_hints():
+        """What was found here that the settings may want, in words."""
+        hints = LK.cluster_hints(found_here) if LK and found_here else []
+        if hints:
+            import textwrap as _tw
+            click.echo(click.style("  Also found here:", bold=True))
+            click.echo()
+            for h in hints:
+                click.echo(_tw.fill(h, 72, initial_indent="    • ", subsequent_indent="      "))
+            click.echo()
 
     if quick:
         # ── Quick mode: auto-detect everything ───────────────────────
         click.echo("  Quick mode: auto-detecting your environment...")
         click.echo()
-        hostname = run_cmd("hostname -s") or "my-cluster"
+        hostname = slurm_name or run_cmd("hostname -s") or "my-cluster"
         partitions = detect_partitions()
         gpu_nodes = detect_gpu_nodes()
         filesystems = detect_filesystems()
@@ -4231,7 +4275,8 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
             click.echo()
 
             # Cluster name — always generic default
-            default_name = f"cluster-{i + 1}"
+            default_name = (slurm_name if slurm_name and not is_remote and i == 0
+                            else f"cluster-{i + 1}")      # Slurm's own name, when found
             name = click.prompt(
                 "  Cluster name", default=default_name)
 
@@ -4973,7 +5018,20 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
         lines.append("memory_hog_mb = 8192")
         lines.append("")
 
-    if admin_email:
+    if admin_email and found_here and found_here.mail:
+        lines.append("[mail]")
+        lines.append("# A mail server runs on this machine (found by nomad init):"
+                     " alerts go through it.")
+        lines.append('host = "localhost"')
+        lines.append("port = 25")
+        lines.append('starttls = "off"')
+        lines.append(f'from = "{found_here.user}@{found_here.fqdn}"')
+        lines.append("")
+        lines.append("[alerts.email]")
+        lines.append("enabled = true")
+        lines.append(f'recipients = ["{admin_email}"]')
+        lines.append("")
+    elif admin_email:
         lines.append("[mail]")
         lines.append(
             "# Update these with your mail server's details"
@@ -5235,6 +5293,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
             _init_condo_write(config_file, condo_plan, True)
         click.echo("  Run without --dry-run to save.")
         click.echo()
+        show_hints()
         return
 
     config_file.write_text(config_content)
@@ -5283,6 +5342,8 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show):
     if features:
         click.echo(f"  Enabled: {', '.join(features)}")
         click.echo()
+
+    show_hints()
 
     click.echo(click.style("  What to do next:", bold=True))
     click.echo()

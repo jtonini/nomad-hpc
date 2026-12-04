@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.71.0 (December 2026)
+
+- **What NØMAÐ finds by itself** (`nomad init --look`, and the wizards):
+  before asking anything, `nomad init` looks around, read only. Here: its
+  names, cores, memory, GPUs, Slurm (the cluster's name, accounting,
+  `PrivateData`, your accounts), storage attached here and the servers
+  behind network drives, groups that list people, a mail server running
+  here, cron and user services, a free port, the Kerberos realm and
+  directory that `krb5.conf` and `ldap.conf` name. The machines your account
+  knows (`~/.ssh/config`, `known_hosts`, network drives' servers), tried with
+  your key alone and only where their host key is known already: a Linux
+  workstation, a storage server (TrueNAS or ZFS, Synology, QNAP), a cluster's
+  login node with your Slurm accounts, a Mac (not read yet). People: a lab's
+  name from your full name, and people with the same full name under another
+  username on that cluster, offered for `[usernames]`. `--counts` says
+  numbers instead of names; `--json` gives it as data. "My own lab" now
+  starts every question from it (Enter keeps what was found); a cluster's
+  setup takes Slurm's own name for it, a mail server running here, and ends
+  with what else was found (Slurm hiding jobs, the campus sign-in)
+  ([Setup Wizard](setup-wizard.md#before-the-questions-what-nomad-finds-by-itself)).
+- **A storage server without ZFS** (a Synology, a QNAP) is read by its
+  volumes' space, with POSIX `df -kP` so BusyBox's df answers too.
+
 ## v1.70.0 (December 2026)
 
 - **One person, several usernames** (`[usernames]` in nomad.toml): someone

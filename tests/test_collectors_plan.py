@@ -257,7 +257,7 @@ def test_storage_never_reports_a_servers_root_disk(db, monkeypatch):
         def done(rc, out, err=""):
             return subprocess.CompletedProcess(
                 argv, rc, (f"{OUTPUT_MARK}\n{out}" if remote else out), err)
-        if cmd.startswith("df -B1 -P '/export/home'"):
+        if cmd.startswith("df -kP '/export/home'"):
             return done(0, "/dev/x 1000 600 400 60% /export/home")
         if cmd == "true":
             return done(0, "")
@@ -267,7 +267,7 @@ def test_storage_never_reports_a_servers_root_disk(db, monkeypatch):
         {"hostname": "nfs1", "type": "nfs"},
         {"hostname": "nfs2", "type": "nfs", "paths": ["/export/home"]},
     ]}, db).run()
-    assert not [c for c in seen if c.startswith("df -B1 /")]
+    assert not [c for c in seen if c.startswith("df -kP /")]
     conn = sqlite3.connect(db)
     rows = dict(conn.execute("SELECT hostname, usage_pct FROM storage_state").fetchall())
     conn.close()
@@ -401,7 +401,7 @@ def test_two_paths_on_one_filesystem_count_once(db, monkeypatch):
     def fake_run(argv, shell=False, **k):
         cmd = argv if isinstance(argv, str) else argv[-1]
         cmd = cmd[len(mark):] if cmd.startswith(mark) else cmd
-        if cmd.startswith("df -B1 -P"):
+        if cmd.startswith("df -kP"):
             return subprocess.CompletedProcess(
                 argv, 0, f"{OUTPUT_MARK}\n/dev/md0 1000 600 400 60% /export", "")
         if cmd == "true":
@@ -411,7 +411,7 @@ def test_two_paths_on_one_filesystem_count_once(db, monkeypatch):
     st.StorageCollector({"storage_devices": [
         {"hostname": "nfs2", "type": "nfs", "paths": ["/export", "/export/home"]}]}, db).run()
     conn = sqlite3.connect(db)
-    assert conn.execute("SELECT total_bytes FROM storage_state").fetchone() == (1000,)
+    assert conn.execute("SELECT total_bytes FROM storage_state").fetchone() == (1000 * 1024,)
     conn.close()
 
 

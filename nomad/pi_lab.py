@@ -54,17 +54,20 @@ class Lab:
     people: list = field(default_factory=list)   # everyone to invite (the PI apart)
     machines: list = field(default_factory=list)  # the lab's other machines
     ssh_user: str = ""                          # how this machine signs in to them
-    nas: list = field(default_factory=list)      # storage servers (ZFS), read over ssh
+    nas: list = field(default_factory=list)      # storage servers, read over ssh
+    nas_kinds: dict = field(default_factory=dict)  # {server: [type, [paths]]} found (1.71.0); else ZFS
     attached: list = field(default_factory=list)  # folders on storage attached to this machine
     email: str = ""                             # alerts by email, to the PI
     mail_host: str = ""
     mail_port: int = 587
     mail_from: str = ""
+    mail_starttls: str = "required"             # "off" for a mail server on this machine
     port: int = DEFAULT_PORT                    # the Console's
     condo_host: str = ""                        # USER@login node, or ""
     condo_account: str = ""
     condo_partition: str = ""
     gpu: bool = False
+    usernames: list = field(default_factory=list)  # [(here, the cluster, there)] offered for [usernames]
 
 
 class Look:
@@ -126,6 +129,13 @@ class Look:
     def has_gpu(self) -> bool:
         return shutil.which("nvidia-smi") is not None
 
+    def found(self, echo=None):
+        """What nomad finds by itself (nomad.setup.look), once."""
+        if not hasattr(self, "_found"):
+            from nomad.setup import look as LK
+            self._found = LK.find(progress=(lambda t: echo(f"  {t}")) if echo else None)
+        return self._found
+
 
 def slug(name: str) -> str:
     """A group's name from the lab's: "Smith Lab" -> "smith-lab"."""
@@ -146,8 +156,23 @@ def _names(text: str, what: str, rx=_NAME) -> tuple[list, list]:
 
 # ── The questions ────────────────────────────────────────────────────
 
+def _found(look, echo):
+    """What nomad found by itself, or None (a Look without it, as in tests)."""
+    get = getattr(look, "found", None)
+    if get is None:
+        return None
+    try:
+        return get(echo)
+    except Exception as e:                      # finding is a help, never a stop
+        echo(f"  (looking around didn't work: {str(e)[:80]}; asking instead)")
+        return None
+
+
 def ask(prompt, confirm, echo, look: Look, saved: dict | None = None) -> Lab:
-    """The lab, as the PI describes it. prompt/confirm/echo as click's."""
+    """The lab, as the PI describes it. prompt/confirm/echo as click's. Each
+    question starts from what nomad found by itself (1.71.0), when the Look
+    can find (``found``): mostly, Enter keeps it."""
+    from nomad.setup import look as LK
     head = lambda t: (echo(""), echo(f"  ━━ {t} ━━"), echo(""))  # noqa: E731
     me = look.whoami()
     here = look.hostname()
@@ -156,11 +181,18 @@ def ask(prompt, confirm, echo, look: Look, saved: dict | None = None) -> Lab:
     echo("  and storage every 5 minutes and serves the Console for the lab. Leave")
     echo("  this machine on: readings stop while it is off. Nothing is installed")
     echo("  on the other machines, and nothing here needs root.")
+    echo("")
+    echo("  First, a look around (read only): this machine, and the machines your")
+    echo("  ssh settings name, tried with your key alone.")
+    found = _found(look, echo)
+    d = LK.wizard_defaults(found)
 
     head("1. The lab")
     name = ""
     while not name.strip():
-        name = prompt("  The lab's name, as people should see it (e.g. Smith Lab)")
+        name = (prompt("  The lab's name, as people should see it", default=d["lab_name"])
+                if d.get("lab_name") else
+                prompt("  The lab's name, as people should see it (e.g. Smith Lab)"))
     name = " ".join(name.split())[:60]
     pi = ""
     while not _NAME.match(pi):
@@ -193,79 +225,140 @@ def ask(prompt, confirm, echo, look: Look, saved: dict | None = None) -> Lab:
         members = [pi] + members                # the PI is in their own lab too
 
     head("3. The lab's other machines")
-    echo(f"  This machine ({here}) is one of them already. The others, by the names this")
-    echo("  machine reaches them over ssh, separated by spaces (Enter for none):")
+    echo(f"  This machine ({here}) is one of them already.")
+    if d.get("machines"):
+        echo("  Found, Linux machines your key signs in to:")
+        for m in found.machines:
+            if m.name in d["machines"]:
+                echo(f"    ✓ {m.name}: {LK.describe(m)}")
+    for m in d.get("other", []):
+        if m.kind != "storage" and not (m.kind == "login"):
+            echo(f"    · {m.name}: {LK.describe(m)}")
+    echo("  The lab's machines, by the names this machine reaches them over ssh,")
+    echo("  separated by spaces" + (" (Enter keeps the ones found; none: -)" if d.get("machines")
+                                    else " (Enter for none)") + ":")
     while True:
-        machines, bad = _names(prompt("  Machines", default="", show_default=False), "machine", _HOST)
+        said = prompt("  Machines", default=" ".join(d.get("machines", [])),
+                      show_default=bool(d.get("machines")))
+        machines, bad = ([], []) if said.strip() == "-" else _names(said, "machine", _HOST)
         if not bad:
             break
         echo(f"  Not machine names: {', '.join(bad)}")
     machines = [m for m in machines if m.split(".")[0] != here.split(".")[0]]
     ssh_user = ""
+    typed = [m for m in machines if m not in d.get("machines", [])]
     if machines:
-        ssh_user = prompt("  The username this machine signs in to them with", default=me).strip()
-        for host in machines:
+        ssh_user = d.get("ssh_user") or me
+        if typed:
+            ssh_user = prompt("  The username this machine signs in to them with",
+                              default=ssh_user).strip()
+        for host in typed:
             ok = look.ssh_ok(ssh_user, host)
             echo(f"    {host}: " + ("✓ a key signs in" if ok else
                                     f"✗ no key sign-in yet: run  ssh-copy-id {ssh_user}@{host}"))
 
     head("4. The lab's storage")
+    nas_kinds = {}
+    if d.get("nas"):
+        echo("  Found, storage servers your key signs in to:")
+        for m in found.machines:
+            if m.name in d["nas"]:
+                echo(f"    ✓ {m.name}: {LK.describe(m)}")
     while True:
-        nas, bad = _names(prompt("  A storage server (NAS) the lab uses, read over ssh (Enter for none)",
-                                 default="", show_default=False), "server", _HOST)
+        said = prompt("  The lab's storage servers (NAS), read over ssh "
+                      + ("(Enter keeps these; none: -)" if d.get("nas") else "(Enter for none)"),
+                      default=" ".join(d.get("nas", [])), show_default=bool(d.get("nas")))
+        nas, bad = ([], []) if said.strip() == "-" else _names(said, "server", _HOST)
         if not bad:
             break
         echo(f"  Not machine names: {', '.join(bad)}")
     for host in nas:
+        if host in d.get("nas_kinds", {}):
+            kind, paths = d["nas_kinds"][host]
+            nas_kinds[host] = [kind, list(paths)]
+            continue
         ok = look.ssh_ok(ssh_user or me, host)
         echo(f"    {host}: " + ("✓ a key signs in" if ok else
                                 f"✗ no key sign-in yet: run  ssh-copy-id {ssh_user or me}@{host}"))
-    found = look.mounts()
-    attached_default = " ".join(found)
+    found_mounts = ([m.path for m in found.here.mounts if not m.network] if found
+                    else look.mounts())     # found: local filesystems of 20 GB or more
+    attached_default = " ".join(found_mounts)
     echo("  Storage attached to this machine is read here directly: how full it is,")
     echo("  and alerts when it fills.")
-    said = prompt("  Its folders (Enter for these, or none)" if found else "  Its folders (Enter for none)",
-                  default=attached_default, show_default=bool(found))
+    said = prompt("  Its folders (Enter for these, or none)" if found_mounts else
+                  "  Its folders (Enter for none)",
+                  default=attached_default, show_default=bool(found_mounts))
     attached = [] if said.strip().lower() in ("none", "-") else [
         p for p in _words(said) if p.startswith("/") and re.match(r"^/[A-Za-z0-9._/-]*$", p)]
 
     head("5. A condo node")
     condo_host = condo_account = condo_partition = ""
-    if confirm("  Does the lab have a node of its own on a cluster (a condo)?", default=False):
+    if d.get("condo_host"):
+        echo(f"  Found: {d['condo_host']} is a cluster's login node your key signs in to,")
+        echo("  where you have a Slurm account.")
+    if confirm("  Does the lab have a node of its own on a cluster (a condo)?",
+               default=bool(d.get("condo_host"))):
         echo("  NØMAÐ checks what your account sees there before anything is set up:")
         while not _USER_HOST.match(condo_host):
-            condo_host = prompt("  The cluster's login node, as you sign in to it (USER@HOST)").strip()
+            condo_host = (prompt("  The cluster's login node, as you sign in to it (USER@HOST)",
+                                 default=d["condo_host"]) if d.get("condo_host") else
+                          prompt("  The cluster's login node, as you sign in to it (USER@HOST)")).strip()
         condo_account = prompt("  The lab's Slurm account there (Enter if you don't know)",
-                               default="", show_default=False).strip()
+                               default=d.get("condo_account", ""),
+                               show_default=bool(d.get("condo_account"))).strip()
         if condo_account and not _NAME.match(condo_account):
             condo_account = ""
         condo_partition = prompt("  The condo's partition (Enter if you don't know)",
-                                 default="", show_default=False).strip()
+                                 default=d.get("condo_partition", ""),
+                                 show_default=bool(d.get("condo_partition"))).strip()
         if condo_partition and not _NAME.match(condo_partition):
             condo_partition = ""
+
+    usernames = []
+    if found and condo_host:
+        lab_people = set(people) | {pi} | set(members)
+        names = {u: n for u, n in found.here.names.items() if u in lab_people}
+        host = condo_host.split("@")[-1]
+        offered = [x for x in LK.matches(names, found.machines) if x[1] == host]
+        if offered:
+            login = next(m for m in found.machines if m.name == host)
+            site = (login.slurm.cluster if login.slurm and login.slurm.cluster
+                    else host.split(".")[0])
+            echo("  On the cluster, the same full name under another username:")
+            for u, _where, there, _n in offered:
+                echo(f"    {u} here is {there} there")
+            if confirm("  The same people? (they are then one person in the Console)", default=True):
+                usernames = [(u, site, there) for u, _w, there, _n in offered]
 
     head("6. Alerts")
     echo("  The Console shows every alert. By email too, through a mail server this")
     echo("  machine may send through (your department's, say).")
+    mail = d.get("mail") or {}
+    if mail:
+        echo("  Found: a mail server runs on this machine (port 25): alerts can go through it.")
     email = prompt("  Your email address (Enter: the Console only)", default="", show_default=False).strip()
-    mail_host, mail_port, mail_from = "", 587, ""
+    mail_host, mail_port, mail_from, starttls = "", 587, "", "required"
     if email and "@" in email:
-        mail_host = prompt("  The mail server (Enter: none, the Console only)", default="",
-                           show_default=False).strip()
+        mail_host = prompt("  The mail server (Enter: none, the Console only)",
+                           default=mail.get("host", ""), show_default=bool(mail)).strip()
         if mail_host:
-            mail_port = prompt("  Its port", type=int, default=587)
+            local = mail_host in ("localhost", "127.0.0.1")
+            mail_port = prompt("  Its port", type=int, default=mail.get("port", 25) if local else 587)
+            starttls = "off" if local else "required"
             mail_from = prompt("  The address alerts come from", default=email).strip()
     else:
         email = ""
 
     head("7. The Console")
     echo("  It listens on this machine only. People open it through ssh (shown at the end).")
-    port = prompt("  Its port", type=int, default=DEFAULT_PORT)
+    port = prompt("  Its port", type=int, default=d.get("port") or DEFAULT_PORT)
 
     return Lab(name=name, group=group, pi=pi, members=members, people=people, machines=machines,
-               ssh_user=ssh_user, nas=nas, attached=attached, email=email, mail_host=mail_host,
-               mail_port=int(mail_port), mail_from=mail_from, port=int(port), condo_host=condo_host,
-               condo_account=condo_account, condo_partition=condo_partition, gpu=look.has_gpu())
+               ssh_user=ssh_user, nas=nas, nas_kinds=nas_kinds, attached=attached, email=email,
+               mail_host=mail_host, mail_port=int(mail_port), mail_from=mail_from,
+               mail_starttls=starttls, port=int(port), condo_host=condo_host,
+               condo_account=condo_account, condo_partition=condo_partition, gpu=look.has_gpu(),
+               usernames=usernames)
 
 
 # ── The file ─────────────────────────────────────────────────────────
@@ -350,7 +443,7 @@ def base_text(lab: Lab, data_dir: Path, now: datetime | None = None) -> str:
             "[mail]",
             f"host = {_q(lab.mail_host)}",
             f"port = {lab.mail_port}",
-            'starttls = "required"',
+            f"starttls = {_q(lab.mail_starttls)}",
             f"from = {_q(lab.mail_from or lab.email)}",
             '# username = ""        # only if the server needs a login',
             '# password_file = ""   # a file holding its password (chmod 600)',
@@ -390,7 +483,8 @@ def config_text(lab: Lab, data_dir: Path, path: Path, here: str, now: datetime |
     for host in [here] + lab.machines:          # this one as it names itself: read here, no ssh
         said += L.add_machine(edit, lab.group, host)
     for host in lab.nas:
-        said += L.add_nas(edit, lab.group, host)
+        kind, paths = (lab.nas_kinds.get(host) or ["zfs", []])[:2]
+        said += L.add_nas(edit, lab.group, host, kind, paths or None)
     said += L.set_lead(edit, lab.group, lab.pi)
     said += set_role(edit, lab.pi, "admin")
     data = loads(edit.text)                     # it must read back
@@ -498,6 +592,13 @@ def closing(lab: Lab, links: list, echo, here: str, me: str) -> None:
             cmd += f" --partition {lab.condo_partition}"
         echo(f"      {cmd}")
         echo("  It says which way the condo's data can reach the lab.")
+        if lab.usernames:
+            site = lab.usernames[0][1]
+            echo(f"  Once the condo is one of the lab's sites, named {site} in [[hub.sites]],")
+            echo("  these are one person each: add to nomad.toml")
+            echo("      [usernames]")
+            for here_name, where, there in lab.usernames:
+                echo(f'      {here_name} = {{ {where} = "{there}" }}')
     echo("")
     echo("  Then:  nomad syscheck   (is everything readable)   ·   nomad lab show   (the lab)")
     echo("")
