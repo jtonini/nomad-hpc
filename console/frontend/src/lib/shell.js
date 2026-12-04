@@ -90,3 +90,24 @@ export function detailOf(body, status) {
   if (d && typeof d === 'object' && typeof d.text === 'string') return { text: d.text, code: d.code }
   return { text: `The Console answered ${status}.` }
 }
+
+// Scrolling with a finger (nomad 1.69.1): xterm.js has no touch scrolling on
+// phones, so the page does it. How many lines a swipe of dy pixels moves, with
+// what is left over kept for the next move. A finger moving down (dy > 0)
+// pulls earlier lines into view.
+export function swipeLines(carry, dy, cellHeight) {
+  if (!(cellHeight > 0) || !Number.isFinite(dy)) return { lines: 0, carry: 0 }
+  const total = (Number.isFinite(carry) ? carry : 0) + dy
+  const lines = Math.trunc(total / cellHeight) || 0     // never -0
+  return { lines, carry: total - lines * cellHeight }
+}
+
+// A full-screen program (less, top, an editor) has no scrollback: a swipe
+// sends it arrow keys instead, as a mouse wheel does in a desktop terminal.
+// lines > 0: earlier (up). At most 30 at once, so a flick can't flood it.
+export function arrowsFor(lines, applicationCursor) {
+  const n = Math.min(Math.abs(Math.trunc(lines)) || 0, 30)
+  if (!n) return ''
+  const key = lines > 0 ? 'A' : 'B'
+  return (applicationCursor ? `\x1bO${key}` : `\x1b[${key}`).repeat(n)
+}

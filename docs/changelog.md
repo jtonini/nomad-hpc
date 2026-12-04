@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.69.1 (December 2026)
+
+- **Admin > Shell on a phone:** swiping in the terminal scrolls back through
+  what the shell printed (the terminal library scrolls only with a mouse
+  wheel), with a glide after a flick; in a full-screen program (`less`,
+  `top`, an editor) a swipe sends the arrow keys, as a wheel does. While a
+  shell is open the page is the terminal: it fills the screen down to the row
+  of keys a phone lacks (now one row, sliding sideways), and shrinks when the
+  keyboard comes up, so the prompt stays in view. Computers are unchanged.
+
 ## v1.69.0 (December 2026)
 
 - **A shell in the Console, for administrators** (Admin > Shell): a terminal

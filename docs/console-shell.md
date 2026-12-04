@@ -149,9 +149,16 @@ account (a kit, or by hand), and take them off the Console's administrators.
 
 ## On a phone
 
-The terminal works on a phone; a row under it has the keys a phone's keyboard
-lacks: Esc, Tab, Ctrl (then a letter: Ctrl, then c, is Ctrl-C), the arrows,
-`|`, `~`, `/` and `-`.
+The terminal works on a phone. While a shell is open, the page is the
+terminal: it fills the screen down to a row of the keys a phone's keyboard
+lacks (Esc, Tab, Ctrl (then a letter: Ctrl, then c, is Ctrl-C), the arrows,
+`|`, `~`, `/` and `-`), and shrinks when the keyboard comes up, so the prompt
+stays in view.
+
+Swipe in it to scroll back through what the shell printed, as a mouse wheel
+does on a computer; a flick glides on. In a full-screen program (`less`,
+`top`, an editor), which keeps no scrollback, a swipe sends the arrow keys
+instead. Typing brings you back to the end. A tap brings up the keyboard.
 
 ## What it can't guard against
 

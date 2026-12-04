@@ -233,10 +233,12 @@ export function ShellPage() {
     await post('/end').catch(() => null)
   }
   const resting = data.rest_seconds > 0
+  // On a phone, while a shell is open, the page is the terminal (1.69.1): the rest comes back after it.
+  const quiet = open ? 'max-md:hidden' : ''
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className={quiet}>
         <h1 className="flex items-center gap-2 text-xl font-semibold"><Terminal className="h-5 w-5" aria-hidden="true" />Shell</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           A terminal on a machine, as that machine's admin account. Your Console password opens it, every time; each
@@ -256,7 +258,7 @@ export function ShellPage() {
         </div>
       )}
       {data.problems?.length > 0 && (
-        <ul className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm" aria-label="Problems in the settings">
+        <ul className={cn('space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm', quiet)} aria-label="Problems in the settings">
           {data.problems.map((p) => <li key={p} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />{p}</li>)}
         </ul>
       )}
@@ -266,7 +268,7 @@ export function ShellPage() {
         </p>
       )}
       {data.enabled && !data.alerts_go_to_staff && (
-        <p className="text-sm text-amber-600 dark:text-amber-400">
+        <p className={cn('text-sm text-amber-600 dark:text-amber-400', quiet)}>
           Wrong passwords have nowhere to be emailed: set <span className="font-mono text-xs">[support] email</span> or
           <span className="font-mono text-xs"> [console.shell] alert_to</span> in nomad.toml.
         </p>
@@ -277,7 +279,7 @@ export function ShellPage() {
         </p>
       )}
 
-      {data.enabled && data.available && <KeyCard data={data} onChanged={refetch} />}
+      {data.enabled && data.available && <div className={quiet}><KeyCard data={data} onChanged={refetch} /></div>}
 
       {data.enabled && data.machines.length > 0 && !open && (
         <section aria-labelledby="shell-machines" className="space-y-2">

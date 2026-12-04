@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PHONE_KEYS, STATES, detailOf, stateOf, timeLeft, withCtrl, wsUrl } from './shell.js'
+import { PHONE_KEYS, STATES, arrowsFor, detailOf, stateOf, swipeLines, timeLeft, withCtrl, wsUrl } from './shell.js'
 
 test('each state has words, not only a colour', () => {
   for (const [name, s] of Object.entries(STATES)) {
@@ -54,4 +54,22 @@ test('what a refusal says', () => {
   assert.deepEqual(detailOf({ detail: { code: 'key_locked_with_previous', text: 'Type the previous one.' } }, 409),
     { text: 'Type the previous one.', code: 'key_locked_with_previous' })
   assert.deepEqual(detailOf(null, 502), { text: 'The Console answered 502.' })
+})
+
+test('a swipe moves whole lines, and keeps the rest for the next move', () => {
+  assert.deepEqual(swipeLines(0, 45, 15), { lines: 3, carry: 0 })
+  assert.deepEqual(swipeLines(0, 20, 15), { lines: 1, carry: 5 })
+  assert.deepEqual(swipeLines(5, 12, 15), { lines: 1, carry: 2 })
+  assert.deepEqual(swipeLines(0, -40, 15), { lines: -2, carry: -10 })
+  assert.deepEqual(swipeLines(-10, 4, 15), { lines: 0, carry: -6 })
+  assert.deepEqual(swipeLines(0, 30, 0), { lines: 0, carry: 0 })        // not drawn yet
+  assert.deepEqual(swipeLines(NaN, 30, 15), { lines: 2, carry: 0 })
+})
+
+test('in a full-screen program a swipe sends arrows', () => {
+  assert.equal(arrowsFor(2, false), '\x1b[A\x1b[A')
+  assert.equal(arrowsFor(-1, false), '\x1b[B')
+  assert.equal(arrowsFor(1, true), '\x1bOA')                          // less and vim's cursor keys
+  assert.equal(arrowsFor(0, false), '')
+  assert.equal(arrowsFor(500, false), '\x1b[A'.repeat(30))
 })
