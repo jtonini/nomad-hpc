@@ -6035,6 +6035,11 @@ def sync(ctx, config_file, output, dry_run, full, remove_logs):
     _init = sqlite3.connect(combined_tmp_path)
     _init.execute("PRAGMA journal_mode=WAL")
     _init.close()
+    _names = delta_hub.connect(combined_tmp_path)
+    try:
+        _sync_usernames(ctx, _names)
+    finally:
+        _names.close()
 
     total_records = 0
     # Per-site merge OUTCOMES. A site that was pulled is not necessarily a site
@@ -6507,6 +6512,24 @@ def sync_status(ctx, db):
     click.echo(f"{len(named)} site(s) in [hub]" + (f", {late} late or never synced" if late else ", all up to date"))
 
 
+def _sync_usernames(ctx, conn) -> dict:
+    """[usernames] for this sync (1.70.0): told to the hub's database (whole
+    copies file each site's usernames under people's names), and its
+    problems shown. {site: {username there: person}}."""
+    from nomad import people
+    from nomad.db import delta_hub
+    config = ctx.obj.get('config') if isinstance(ctx.obj.get('config'), dict) else {}
+    _found, problems = people.parse(config)
+    for problem in problems:
+        click.echo(click.style(f"  {problem}", fg="yellow"))
+    for site in people.unknown_sites(config):
+        click.echo(click.style(f"  [usernames] names {site}, which isn't one of [[hub.sites]]: "
+                               "nothing is renamed there", fg="yellow"))
+    wanted = people.by_site(config)
+    delta_hub.want_usernames(conn, wanted)
+    return wanted
+
+
 def _sync_copy_site(conn, site, cache_dir, hub=None) -> dict:
     """One site copied whole into the combined database in place (the first
     time, when its log started over, or when its changes can't be had): its
@@ -6545,7 +6568,7 @@ def _sync_copy_site(conn, site, cache_dir, hub=None) -> dict:
         # of a place in its log, so from then on only changes come.
         try:
             with delta_hub.fetch_whole(site, hub=hub, spool_dir=cache_dir) as answer:
-                got = delta_hub.apply_delta(conn, name, answer.records())
+                got = delta_hub.apply_delta(conn, name, answer.records(), whole=True)
             state = delta_hub.get_state(conn, name) or {}
             return {"records": got["rows"], "epoch": state.get("epoch"), "seq": got["to"],
                     "why_whole": None, "via": "its exporter (no snapshot can be taken there)"}
@@ -6601,6 +6624,7 @@ def _sync_incremental(ctx, hub_cfg, sites, combined_path, cache_dir, copy_all=Fa
     conn = delta_hub.connect(combined_path)
     try:
         delta_hub.ensure_bookkeeping(conn)
+        _sync_usernames(ctx, conn)
         configured = {s.get('name', 'unknown') for s in sites}
         for (gone,) in conn.execute(f"SELECT site FROM {delta_hub.STATE}").fetchall():
             if gone in configured:
@@ -6626,6 +6650,9 @@ def _sync_incremental(ctx, hub_cfg, sites, combined_path, cache_dir, copy_all=Fa
                 got, why_copy = None, None
                 if copy_all:
                     why_copy = None
+                elif state and delta_hub.usernames_changed(conn, name):
+                    # Its rows here are filed under another [usernames] than now.
+                    why_copy = "its usernames in [usernames] changed"
                 elif state and state.get("mode") == "delta" and state.get("epoch"):
                     try:
                         with delta_hub.fetch_delta(site, state, hub=hub, spool_dir=cache_dir) as answer:
@@ -9087,7 +9114,30 @@ def config_check(ctx):
     for problem in read_weights(edu.get('weights'))[1]:
         click.echo(click.style(f"  ! {problem}", fg='yellow'))
     _config_check_policy_watch(data)
+    _config_check_usernames(data)
     _config_check_condos(ctx)
+
+
+def _config_check_usernames(data):
+    """[usernames] (1.70.0): how many people have other usernames, and its
+    problems (counts only: the names stay in the file)."""
+    if not isinstance(data, dict) or "usernames" not in data:
+        return
+    from nomad import people
+    found, problems = people.parse(data)
+    if found:
+        n = len(found)
+        sites = sorted({s for m in found.values() for s in m})
+        click.echo(f"  usernames: {n} {'person has' if n == 1 else 'people have'} another username "
+                   f"at {', '.join(sites)}")
+    if problems:
+        # Counts only here (its output travels in logs); `nomad sync` says which, on the hub.
+        click.echo(click.style(f"  ! [usernames]: {len(problems)} entr{'y' if len(problems) == 1 else 'ies'} "
+                               "left out (each one is named when `nomad sync` runs)", fg='yellow'))
+    hub = data.get("hub") if isinstance(data.get("hub"), dict) else {}
+    if hub.get("sites"):
+        for site in people.unknown_sites(data):
+            click.echo(click.style(f"  ! [usernames] names {site}, which isn't one of [[hub.sites]]", fg='yellow'))
 
 
 def _config_check_policy_watch(data):

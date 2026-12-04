@@ -792,6 +792,14 @@ institution = "Your Institution"     # shown in reports and system information
 # share = 50               # percent of a machine's cores and memory nomad's jobs hold together
 # most_hours = 72          # the longest time a job may ask for
 
+# One person, several usernames (1.70.0, docs/config.md): on the hub, their
+# name here (the Console's) = { site = "their username there" } for each site of
+# [[hub.sites]] where they have another one. The hub files those sites' rows
+# under their name as it merges them; the Console acts there as that username.
+# A change: each site it touches is copied whole once at the next sync.
+# [usernames]
+# jdoe = { condo = "jd123" }
+
 # A shell in the Console, for administrators (1.69.0, docs/console-shell.md):
 # a terminal on each machine below, as its admin account. Each administrator's
 # key is locked with their Console password, which every shell asks again;

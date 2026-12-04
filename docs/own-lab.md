@@ -127,6 +127,11 @@ or it says how to run it on the login node itself
 Where the cluster shows you everyone's jobs, the Console shows the lab's
 people by name and anyone else only in totals.
 
+A student with another username on that cluster than on the lab's machines
+(`jd123` there, `jdoe` here) is one person once `[usernames]` says so, on the
+lab's machine: `jdoe = { condo = "jd123" }`, where `condo` is the cluster's
+name among the lab's sites ([One person, several usernames](config.md#one-person-several-usernames)).
+
 ## Your lab's words
 
 The wizard writes the lab's name where people see it: the sign-in page,

@@ -160,6 +160,43 @@ machines = { hub = "admin@hub", hpc3 = "root@hpc3 via admin@labhead1" }
 # max_hours = 4
 ```
 
+## One person, several usernames
+
+Someone can have one username on some machines and another elsewhere: a
+student is `jdoe` on the lab's machines and `jd123` on another school's
+cluster, where the lab has a condo. Say so on the hub (1.70.0), and NØMAÐ
+counts them as one person:
+
+```toml
+[usernames]
+# their name here (the Console's) = { site = "their username there", ... }
+jdoe = { condo = "jd123" }
+amy = { condo = "ak77", hpc2 = "amyk" }
+```
+
+A site is the `name` of one of the hub's `[[hub.sites]]`.
+
+- **The hub files that site's rows under the person's name** as it merges
+  them (`nomad sync`). So their own pages in the Console show their work
+  there too, their PI sees them once among the lab's members, and the
+  reports count them once. The Console names them by their name here.
+- **Only that site, only usernames:** a username listed for one site is left
+  alone everywhere else (`jd123` at another site can be someone else), and
+  only the columns that hold usernames change, never a job's name or a path.
+- **Acting there as them** (a job sent from the Console, their files), the
+  Console asks the site as their username there.
+- **A change** (a person added, taken out, or another username): each site it
+  touches is copied whole once at the next sync, so its rows never follow two
+  mappings. Nothing else changes; without `[usernames]` the hub merges as it
+  always has.
+- An entry nomad can't use is left out, and said: by `nomad sync`, which names
+  it, and by `nomad config check`, which counts them. One username at one
+  site belongs to one person, and someone's own name here isn't another
+  person's username anywhere.
+
+What each site does on its own (a cluster's emails to its users about their
+jobs, for instance) still uses its own usernames.
+
 ## Console access
 
 Who may see what in the Console is set in `nomad.toml` on the machine that

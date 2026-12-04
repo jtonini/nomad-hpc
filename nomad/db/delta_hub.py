@@ -28,11 +28,20 @@ itself (see nomad.db.delta_site), so such a row comes as deleted.
 Each site's answer is spooled to a file and applied as it is read, so the hub
 holds one record at a time however much a site sends (a migration that adds
 a column to a large table sends that table whole).
+
+One person, several usernames (1.70.0, nomad.people): a site's rows are
+filed under the person's name as they are merged, in the columns that hold
+usernames. A whole copy uses the mapping the sync wants now
+(``want_usernames``) and records it as the site's; changes since use the
+mapping the site was last copied with, so a site's rows never mix two
+mappings. A site whose mapping changed is copied whole at the next sync
+(``usernames_changed``).
 """
 from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import os
 import shlex
@@ -44,6 +53,7 @@ from datetime import datetime
 from pathlib import Path
 
 from nomad.db import delta_site
+from nomad.people import USER_COLUMNS
 
 logger = logging.getLogger("nomad.sync")
 
@@ -228,6 +238,50 @@ def stored_site(conn, name: str):
 
 # -- tables ------------------------------------------------------------------------------
 
+def want_usernames(conn, by_site: dict) -> None:
+    """What [usernames] says now ({site: {username there: person}}), for this
+    sync's whole copies (nomad.people.by_site)."""
+    ensure_bookkeeping(conn)
+    clean = {s: dict(sorted(m.items())) for s, m in sorted((by_site or {}).items()) if m}
+    set_meta(conn, "usernames", json.dumps(clean, sort_keys=True))
+
+
+def _usernames(conn, key: str, site: str) -> dict:
+    try:
+        raw = get_meta(conn, key)
+    except sqlite3.Error:
+        return {}
+    if not raw:
+        return {}
+    try:
+        got = json.loads(raw)
+    except ValueError:
+        return {}
+    got = got.get(site, {}) if key == "usernames" else got
+    return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else {}
+
+
+def wanted_usernames(conn, site: str) -> dict:
+    return _usernames(conn, "usernames", site)
+
+
+def applied_usernames(conn, site: str) -> dict:
+    return _usernames(conn, f"usernames_applied:{site}", site)
+
+
+def usernames_changed(conn, site: str) -> bool:
+    """Whether the site's rows here were filed under another mapping than the
+    one wanted now: then it must be copied whole once."""
+    return wanted_usernames(conn, site) != applied_usernames(conn, site)
+
+
+def _record_usernames(conn, site: str, names: dict) -> None:
+    key = f"usernames_applied:{site}"
+    if not names and get_meta(conn, key) is None:
+        return                      # never filed under people's names: nothing to note
+    set_meta(conn, key, json.dumps(dict(sorted(names.items())), sort_keys=True))
+
+
 def _hub_columns(conn, table: str) -> list:
     return [r[1] for r in conn.execute(f"PRAGMA main.table_info({_q(table)})")]
 
@@ -337,6 +391,7 @@ def apply_snapshot(conn, site: str, copy_path, skip=SKIP_TABLES, record_state: b
         conn.execute("BEGIN IMMEDIATE")
         try:
             records = 0
+            names = wanted_usernames(conn, site)
             present = _source_tables(conn, "src", skip)
             if not present:
                 raise DeltaError("the copy has no tables")
@@ -346,13 +401,25 @@ def apply_snapshot(conn, site: str, copy_path, skip=SKIP_TABLES, record_state: b
                 kept = [c for c, _ in cols if c != "id"]
                 own_site = "source_site" in kept
                 dest = kept + ([] if own_site else ["source_site"]) + [SITE_COL, ROWID_COL]
-                sel = [f"src.{_q(t)}.{_q(c)}" for c in kept] + ([] if own_site else ["?"]) + ["?", "rowid"]
+                sel, args = [], []
+                for c in kept:
+                    plain = f"src.{_q(t)}.{_q(c)}"
+                    if names and c in USER_COLUMNS:
+                        # the person's name for each of the site's usernames listed
+                        sel.append(f"CASE {plain} " + " ".join("WHEN ? THEN ?" for _ in names)
+                                   + f" ELSE {plain} END")
+                        for there, person in sorted(names.items()):
+                            args += [there, person]
+                    else:
+                        sel.append(plain)
+                sel += ([] if own_site else ["?"]) + ["?", "rowid"]
                 conn.execute(f"DELETE FROM main.{_q(t)} WHERE {SITE_COL} = ?", (site,))
-                args = ([] if own_site else [site]) + [site]
+                args += ([] if own_site else [site]) + [site]
                 cur = conn.execute(f"INSERT INTO main.{_q(t)} ({', '.join(_q(c) for c in dest)}) "
                                    f"SELECT {', '.join(sel)} FROM src.{_q(t)}", args)
                 records += max(cur.rowcount, 0)
             drop_gone(conn, site, present)
+            _record_usernames(conn, site, names)
             epoch, seq = _snapshot_place(conn, "src") if trust_log else (None, None)
             if record_state:
                 set_state(conn, site, epoch, seq, "delta" if epoch else "copy",
@@ -369,11 +436,14 @@ def apply_snapshot(conn, site: str, copy_path, skip=SKIP_TABLES, record_state: b
 # -- what changed ------------------------------------------------------------------------
 
 class _Table:
-    def __init__(self, conn, site, name, cols, uniq, reset):
+    def __init__(self, conn, site, name, cols, uniq, reset, usernames=None):
         self.conn, self.site, self.name = conn, site, name
         ensure_table(conn, name, cols)
         names = [c for c, _ in cols]
         self.kept = [i for i, c in enumerate(names) if c != "id"]
+        # The columns holding usernames, when this site's are filed under people's names.
+        self.usernames = usernames or {}
+        self.user_cols = [i for i, c in enumerate(names) if c in USER_COLUMNS] if self.usernames else []
         kept = [names[i] for i in self.kept]
         self.own_site = "source_site" in kept
         dest = kept + ([] if self.own_site else ["source_site"]) + [SITE_COL, ROWID_COL]
@@ -388,6 +458,9 @@ class _Table:
     def row(self, sent: list) -> None:
         rid = sent[0]
         values = [delta_site.decode(v) for v in sent[1:]]
+        for i in self.user_cols:
+            if i < len(values) and isinstance(values[i], str):
+                values[i] = self.usernames.get(values[i], values[i])
         args = [values[i] for i in self.kept] + ([] if self.own_site else [self.site]) + [self.site, rid]
         self.conn.execute(self.upsert, args)
 
@@ -399,11 +472,13 @@ class _Table:
         return n
 
 
-def apply_delta(conn, site: str, records) -> dict:
+def apply_delta(conn, site: str, records, whole: bool = False) -> dict:
     """A site's changes (records from its exporter) applied in place, in one
     transaction, with its new place in its log. Raises DeltaError (and
     changes nothing) when the answer is not whole; returns
-    {"need_copy": why} when the site says the hub must copy it instead."""
+    {"need_copy": why} when the site says the hub must copy it instead.
+    ``whole``: the exporter sends every table whole (in place of a copy):
+    its usernames are filed as [usernames] says now, as a copy's are."""
     it = iter(records)
     try:
         first = next(it)
@@ -413,6 +488,7 @@ def apply_delta(conn, site: str, records) -> dict:
         return {"need_copy": first["need_copy"]}
     if first.get("h") != "nomad-delta":
         raise DeltaError("not a delta")
+    names = wanted_usernames(conn, site) if whole else applied_usernames(conn, site)
     conn.execute("BEGIN IMMEDIATE")
     try:
         table, rows, deleted, reset, end = None, 0, 0, [], None
@@ -428,7 +504,7 @@ def apply_delta(conn, site: str, records) -> dict:
                 deleted += table.delete(rec["x"])
             elif "t" in rec:
                 table = _Table(conn, site, rec["t"], [tuple(c) for c in rec["cols"]],
-                               rec.get("uniq"), bool(rec.get("reset")))
+                               rec.get("uniq"), bool(rec.get("reset")), usernames=names)
                 if rec.get("reset"):
                     reset.append(rec["t"])
             elif rec.get("end"):
@@ -437,6 +513,8 @@ def apply_delta(conn, site: str, records) -> dict:
         if end is None:
             raise DeltaError("the answer was cut short")
         deleted += drop_gone(conn, site, end.get("tables") or [])
+        if whole:
+            _record_usernames(conn, site, names)
         set_state(conn, site, first["epoch"], int(end["to"]), "delta", token=end.get("token"))
         conn.execute("COMMIT")
     except BaseException:

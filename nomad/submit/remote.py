@@ -265,12 +265,30 @@ def _why(s: dict, r) -> str:
     return f"{target}: the gate didn't answer (exit {r.returncode}): {tail}"
 
 
+def site_user(site: dict, user: str | None, config: dict | None = None) -> str | None:
+    """The person's username at this site: [usernames] (1.70.0) when it
+    gives them another one there, else the name as given."""
+    if not user:
+        return user
+    if config is None:
+        try:
+            from nomad.actions.remote import _config
+            config = _config(None)
+        except Exception:                    # noqa: BLE001 -- no settings: the name as given
+            return user
+    from nomad import people
+    return people.at_site(user, (site or {}).get("name"), config)
+
+
 def call(site: dict, op: str, user: str | None = None, hub: dict | None = None, *, run_=None,
          timeout: int = SSH_TIMEOUT, body: str | None = None, data: bytes | None = None, **options) -> dict:
     """Ask the site's gate ``op`` as ``user`` (see request and ask); body:
     the text a save writes (its sha256 goes with it as --body-sha256);
-    data: the piece of a file a put writes (1.55.0; as --piece-sha256)."""
+    data: the piece of a file a put writes (1.55.0; as --piece-sha256).
+    ``user`` is a person's name: where [usernames] gives them another
+    username at this site, the gate acts as that one."""
     import hashlib
+    user = site_user(site, user)
     if body is not None:
         options["body_sha256"] = hashlib.sha256(body.encode("utf-8")).hexdigest()
     if data is not None:

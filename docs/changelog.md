@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.70.0 (December 2026)
+
+- **One person, several usernames** (`[usernames]` in nomad.toml): someone
+  with another username at a site (a student `jd123` on another school's
+  cluster, `jdoe` on the lab's machines) is one person. The hub files that
+  site's rows under their name as it merges them, in the columns that hold
+  usernames only, and only for that site; so their own pages in the Console
+  show their work there, their PI sees them once among the lab's members, and
+  reports count them once. When the Console acts at that site as them (a
+  job, their files), it asks as their username there. A change to
+  `[usernames]` copies each site it touches whole once at the next sync.
+  Without it, the hub merges as before. `nomad sync` names an entry it can't
+  use; `nomad config check` counts them
+  ([One person, several usernames](config.md#one-person-several-usernames)).
+
 ## v1.69.1 (December 2026)
 
 - **Admin > Shell on a phone:** swiping in the terminal scrolls back through
