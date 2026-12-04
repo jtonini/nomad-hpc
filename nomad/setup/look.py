@@ -48,7 +48,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 SSH_TIMEOUT = 25           # seconds one machine has to answer the probe
-MOST_MACHINES = 40         # tried, at most
+MOST_MACHINES = 80         # tried, at most (the report says how many more)
 AT_ONCE = 8
 SMALL_ACCOUNT = 60         # a Slurm account's people are listed up to this many
 BIG_GB = 20                # storage attached here: filesystems from this size
@@ -105,6 +105,9 @@ if command -v zpool >/dev/null 2>&1; then
   zpool list -H -o name,health 2>/dev/null | head -20 | while read -r n h; do say pool "$n $h"; done
 fi
 df -kP 2>/dev/null | awk 'NR > 1 && $2 + 0 >= 20971520 && $1 !~ /^(tmpfs|devtmpfs|overlay|none|udev|shm)$/ {print "volume=" $6 " " $2}' | head -20
+for f in /etc/exports /etc/exports.d/*.exports; do
+  [ -r "$f" ] && grep -v '^[[:space:]]*#' "$f" 2>/dev/null
+done | awk 'NF && $1 ~ /^\// {print "export=" $1}' | head -20
 if pgrep -f jupyterhub >/dev/null 2>&1; then say interactive jupyterhub; fi
 if pgrep -f rserver >/dev/null 2>&1; then say interactive rstudio; fi
 if command -v scontrol >/dev/null 2>&1; then
@@ -173,9 +176,10 @@ class Machine:
     memory_gb: float = 0
     gpus: int = 0
     people: int = 0           # signed in now (counted)
-    storage: str = ""         # truenas | zfs | synology | qnap | ""
+    storage: str = ""         # truenas | zfs | synology | qnap | nfs | ""
     pools: list = field(default_factory=list)     # [(name, health)]
     volumes: list = field(default_factory=list)   # [(path, size GB)]
+    exports: list = field(default_factory=list)   # what it serves over NFS (/etc/exports)
     interactive: list = field(default_factory=list)
     slurm: Slurm | None = None
     also: list = field(default_factory=list)      # other names found for the same machine
@@ -214,6 +218,7 @@ class Found:
     lab_name: str = ""                              # "Smith Lab", from the full name
     matches: list = field(default_factory=list)     # [(username here, machine, username there, full name)]
     seconds: float = 0.0
+    left_out: int = 0          # machines known, but past MOST_MACHINES: not tried
 
 
 # ── Running things ───────────────────────────────────────────────────
@@ -256,7 +261,7 @@ def _int(text, default=0) -> int:
 def parse_probe(text: str) -> dict:
     """PROBE's key=value lines: single keys as text, repeated ones as lists."""
     many = {"nas", "pool", "volume", "interactive", "partition", "assoc", "account_size", "member",
-            "coord_of"}
+            "coord_of", "export"}
     got: dict = {k: [] for k in many}
     for line in (text or "").splitlines():
         if "=" not in line:
@@ -313,8 +318,9 @@ def _gb(kb) -> float:
     return round(_int(kb) / 1024 / 1024, 1)
 
 
-def machine_from(name: str, p: dict) -> Machine:
-    """A machine that answered the probe: what kind it is."""
+def machine_from(name: str, p: dict, sources: list | tuple = ()) -> Machine:
+    """A machine that answered the probe: what kind it is. ``sources``: where
+    its name was found (the server behind a network drive here is storage)."""
     m = Machine(name=name, state="signs_in", host=p.get("host", ""), os=p.get("os", ""),
                 cores=_int(p.get("cores")), memory_gb=_gb(p.get("mem_kb")), gpus=_int(p.get("gpus")),
                 people=_int(p.get("people")), interactive=list(p["interactive"]))
@@ -325,6 +331,7 @@ def machine_from(name: str, p: dict) -> Machine:
         path, _, kb = line.rpartition(" ")
         if path:
             m.volumes.append((path, _gb(kb)))
+    m.exports = list(p["export"])
     m.slurm = slurm_from(p)
     kernel = p.get("kernel", "")
     data_pools = [n for n, _h in m.pools if n not in BOOT_POOLS]
@@ -338,6 +345,8 @@ def machine_from(name: str, p: dict) -> Machine:
         m.kind = "login"
     elif data_pools and not m.gpus:
         m.kind, m.storage = "storage", "zfs"
+    elif kernel == "Linux" and not m.gpus and (m.exports or "network drive" in sources):
+        m.kind, m.storage = "storage", "nfs"      # a plain Linux file server
     elif kernel == "Linux":
         m.kind = "workstation"
     else:
@@ -611,7 +620,7 @@ def parse_known_hosts(text: str) -> list:
 def candidates(here: Here, home: Path, read: Callable[[str], str] = _file) -> list:
     """[Machine] to try, not yet tried: the hosts of ~/.ssh/config, the
     servers of network drives, the names in known_hosts; never this machine,
-    never a code host, never more than MOST_MACHINES."""
+    never a code host (find() tries the first MOST_MACHINES)."""
     me = {here.host.lower(), here.host.split(".")[0].lower(), here.fqdn.lower(), "localhost",
           "localhost.localdomain", "127.0.0.1", "::1"}
     found: dict = {}
@@ -628,8 +637,7 @@ def candidates(here: Here, home: Path, read: Callable[[str], str] = _file) -> li
                 found[key].sources.append(source)
             found[key].user = found[key].user or user
             return
-        if len(found) < MOST_MACHINES:
-            found[key] = Machine(name=name, sources=[source], user=user)
+        found[key] = Machine(name=name, sources=[source], user=user)
 
     config = read(str(home / ".ssh" / "config"))
     for text in [config] + [read(f) for f in ssh_config_includes(config, home)]:
@@ -665,7 +673,7 @@ def probe_machine(m: Machine, run: Run = run_cmd) -> Machine:
     if out.rc != 0 or p.get("look") != "1":
         m.state = ssh_state(out) if out.rc != 0 else "not_unix"
         return m
-    got = machine_from(m.name, p)
+    got = machine_from(m.name, p, m.sources)
     got.sources, got.user = m.sources, m.user
     return got
 
@@ -735,6 +743,8 @@ def find(run: Run = run_cmd, home: Path | None = None, machines: bool = True,
         todo = candidates(here, home, read)
         if here.slurm:                          # this is a cluster: its nodes are read through Slurm
             todo = [m for m in todo if "network drive" in m.sources or "ssh config" in m.sources]
+        found.left_out = max(0, len(todo) - MOST_MACHINES)
+        todo = todo[:MOST_MACHINES]
         if todo and progress:
             progress(f"trying {len(todo)} machine(s) this account knows, with its key only...")
         with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
@@ -776,7 +786,8 @@ def counted(data: dict) -> dict:
 KINDS = {"workstation": "a Linux workstation", "storage": "a storage server",
          "login": "a cluster's login node", "mac": "a Mac: not read yet",
          "other": "another kind of machine: not read yet"}
-STORAGE = {"truenas": "TrueNAS (ZFS)", "zfs": "ZFS", "synology": "Synology", "qnap": "QNAP"}
+STORAGE = {"truenas": "TrueNAS (ZFS)", "zfs": "ZFS", "synology": "Synology", "qnap": "QNAP",
+           "nfs": "a Linux file server (NFS)"}
 
 
 def _n(n: int, one: str, many: str | None = None) -> str:
@@ -795,7 +806,8 @@ def describe(m: Machine, counts: bool = False, me: str = "") -> str:
             "unknown_host": f"never signed in to from here: ssh {m.name} once",
             "host_changed": "its host key changed since: nothing sent to it (find out why first)",
             "no_answer": "didn't answer",
-            "not_unix": "answered, but not as a Linux or Unix machine: not read",
+            "not_unix": ("signed in, but didn't answer (an account limited to one command, "
+                         "or not Linux or Unix): not read"),
         }.get(m.state, m.state)
     bits = [KINDS.get(m.kind, m.kind)]
     if m.kind == "storage":
@@ -805,12 +817,17 @@ def describe(m: Machine, counts: bool = False, me: str = "") -> str:
             bad = [n for n, h in m.pools if h not in ("ONLINE", "?") and n not in BOOT_POOLS]
             bits.append(_n(len(pools), "pool") + (f" ({_n(len(bad), 'not ONLINE', 'not ONLINE')})"
                                                   if bad else ""))
+        elif m.storage == "nfs" and m.exports:
+            bits.append(_n(len(m.exports), "export") if counts else
+                        "serves " + ", ".join(m.exports[:4]) + (", ..." if len(m.exports) > 4 else ""))
         elif m.volumes and counts:                 # a volume's name can be a lab's
             bits.append(f"{_n(len(m.volumes), 'volume')}, {_size(sum(gb for _p, gb in m.volumes))}")
         elif m.volumes:
             bits.append(", ".join(f"{p} {_size(gb)}" for p, gb in m.volumes[:4]))
         if m.storage in ("synology", "qnap"):
             bits.append("its volumes' space is read; its disks' health not yet")
+        if m.storage == "nfs":
+            bits.append("the space of what it serves is read")
     if m.kind in ("workstation", "login", "storage") and m.cores:
         bits.append(f"{m.cores} cores, {m.memory_gb:.0f} GB" + (f", {_n(m.gpus, 'GPU')}" if m.gpus else ""))
     if m.kind == "login" and m.slurm:
@@ -905,6 +922,9 @@ def report(found: Found, counts: bool = False) -> list:
         for m in sorted(found.machines, key=lambda m: (order.get(m.state, 9), m.kind, m.name)):
             mark = "✓" if m.state == "signs_in" else ("·" if m.state in ("unknown_host", "no_answer") else "✗")
             L.append(f"    {mark} {m.name}: {describe(m, counts, h.user)}")
+        if found.left_out:
+            L.append(f"    ({found.left_out} more this account knows weren't tried: the first "
+                     f"{MOST_MACHINES} were)")
     else:
         L += ["", "  Machines: none named in ~/.ssh/config, known_hosts or network drives"]
 
@@ -987,5 +1007,7 @@ def nas_kind(m: Machine) -> tuple:
     another server by its volumes' space."""
     if m.storage in ("truenas", "zfs") or [n for n, _h in m.pools if n not in BOOT_POOLS]:
         return "zfs", []
+    if m.storage == "nfs" and m.exports:
+        return "nfs", m.exports[:6]
     paths = [p for p, _gb in m.volumes if p not in SYSTEM_PATHS and not p.startswith(SYSTEM_PREFIXES)]
     return (m.storage or "nas"), paths[:6]

@@ -3281,9 +3281,13 @@ def learn(ctx, db, strategy, threshold, interval, epochs, force, daemon,
               help="With --look: numbers instead of people's, groups' and accounts' names")
 @click.option('--no-machines', is_flag=True,
               help='With --look: this machine only, no other machine tried')
+@click.option('--web', is_flag=True,
+              help="My own lab's setup in the browser: prints a link to open (this machine only)")
+@click.option('--web-port', type=int, default=None,
+              help='With --web: its port, which the Console then keeps (default: the first free from 8000)')
 @click.pass_context
 def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_only, as_json,
-         counts, no_machines):
+         counts, no_machines, web, web_port):
     """Initialize NØMAÐ with an interactive setup wizard.
 
     \b
@@ -3313,6 +3317,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_o
       nomad init --force            Overwrite existing config
       nomad init --show             Display current config
       nomad init --look             What NØMAÐ finds by itself (read only)
+      nomad init --web              My own lab's setup, in the browser
       nomad init --dry-run          Preview without writing
       sudo nomad init --system      System-wide installation
     """
@@ -3363,6 +3368,14 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_o
             for line in LK.report(found, counts=counts):
                 click.echo(line)
         return
+
+    # ── My own lab's setup in the browser (1.72.0) ─────────────────────
+    if web:
+        if system:
+            raise click.ClickException(
+                "the setup in the browser is for a lab's own account: nomad init --web, without --system")
+        from nomad.setup import web as W
+        ctx.exit(W.run(config_file, data_dir, web_port, echo=click.echo))
 
     # Check existing config
     if config_file.exists() and not force:
@@ -3884,6 +3897,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_o
         click.echo("       for a lab's PI: the lab's machines and storage, a")
         click.echo("       condo node, and the Console for the lab, all from")
         click.echo("       this machine, as you, without root")
+        click.echo("       (or in the browser: nomad init --web)")
         click.echo()
         route = click.prompt("  Select", type=click.IntRange(1, 2), default=1)
         click.echo()

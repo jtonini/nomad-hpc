@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.72.0 (December 2026)
+
+- **My own lab's setup in the browser** (`nomad init --web`): it prints a
+  link to open, and the same questions as the terminal's "my own lab" come
+  one screen each, starting from what nomad found by itself: the machines
+  to tick, the line to fix one that doesn't let the key in and **Try
+  again**, the storage servers and their kind, the condo with its check at
+  the press of a button and the people with another username there, a test
+  email, and the settings file shown before anything is written. **Write it
+  and start** writes nomad.toml (the one before kept beside it), adds the
+  collection to the crontab, makes the invitations, and starts the Console on
+  the same address in the setup's place; the last screen leads to setting
+  your own password, with each person's link and ssh line. The setup answers
+  on this machine only (`localhost`), for an hour, to whoever holds the
+  link's key (after its `#`, which a browser never sends)
+  ([Or in the browser](own-lab.md#or-in-the-browser)).
+- **What nomad finds by itself,** after its first runs on real machines: a
+  plain Linux file server is a storage server (its NFS exports, or the
+  server behind this machine's network drives), read by the space of what it
+  serves; up to 80 machines are tried, and the report says how many more
+  were left; an account that lets the key in but answers nothing (limited to
+  one command) is said to be so.
+
 ## v1.71.1 (December 2026)
 
 - **The Console on a new install:** opentelemetry-api 1.46.0, a new

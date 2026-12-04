@@ -69,6 +69,27 @@ an invitation link for you and for each person in the lab.
 
 `nomad init --dry-run` shows the file and does nothing.
 
+### Or in the browser
+
+```bash
+~/nomad-env/bin/nomad init --web
+```
+
+prints a link to open in a browser. The same questions come one screen
+each, starting from what was found, with a box to tick for each machine, a
+**Try again** button after `ssh-copy-id`, the condo's check and a test
+email at the press of a button, and the settings file shown before anything
+is written. **Write it and start** writes it, adds the collection to your
+crontab, starts the Console on the same address and makes the invitations:
+the last screen has the button to set your own password, and each person's
+link with their own ssh line.
+
+The link works on this machine only (it answers to `localhost` alone), for
+an hour, and only for whoever holds it: its key follows the `#`, which a
+browser never sends to a server. From your own computer, open the ssh line it
+prints first (`ssh -N -L PORT:localhost:PORT you@this-machine`), then the
+link. `--web-port` picks the port, which the Console then keeps.
+
 ## Opening the Console
 
 The Console listens on its own machine only. Each person opens it through

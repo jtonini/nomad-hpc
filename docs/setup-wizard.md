@@ -41,14 +41,17 @@ in is asked what kind of machine it is:
 | a Linux workstation | its cores, memory and GPUs, read as any lab machine |
 | a storage server: TrueNAS (ZFS), ZFS | its pools' health and space |
 | a storage server: Synology, QNAP | its volumes' space; its disks' health isn't read yet |
+| a storage server: a Linux file server (NFS) | the space of what it serves (`/etc/exports`); a Linux machine without GPUs behind this machine's network drives is one too |
 | a cluster's login node | Slurm's cluster name, your accounts there and their partitions (a condo) |
 | a Mac, another kind | listed, not read yet |
 | no key sign-in yet | `ssh-copy-id NAME` once, and it is read like the others |
 | never signed in to from here | sign in to it once by hand (`ssh NAME`), checking its host key |
 | its host key changed | nothing is sent to it until you find out why |
+| signed in, but didn't answer | an account limited to one command, or not Linux or Unix: not read |
 
-It never scans the network, and it never opens a file that can hold a
-password (`sssd.conf`, `/etc/ldap.conf`).
+It tries 80 machines at most (several at once, a few seconds in all), and
+says how many more it knows. It never scans the network, and it never opens
+a file that can hold a password (`sssd.conf`, `/etc/ldap.conf`).
 
 **People:** a lab's name from your full name ("Pat Smith": Smith Lab), and,
 on a cluster where you are in a small Slurm account, people with the same
@@ -76,6 +79,8 @@ workstation groups and a hub, the steps below.
 lab's machines, as a normal account: the lab's machines and storage, a condo
 node, and the Console for the lab, with invitations for the lab's people. It
 has its own short set of questions: [Running NØMAÐ for your own lab](own-lab.md).
+The same questions come in the browser too, one screen each: `nomad init
+--web` ([Or in the browser](own-lab.md#or-in-the-browser)).
 
 ---
 

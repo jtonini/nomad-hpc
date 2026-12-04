@@ -91,11 +91,15 @@ window.addEventListener('storage', (e) => {
 // Console's menu and sign-in (its screen has a key; an administrator's
 // preview, the session as usual).
 const DisplayPage = React.lazy(() => import('./pages/DisplayPage'))
+// nomad init --web (1.72.0): the setup app on a lab's machine serves /setup alone.
+const SetupPage = React.lazy(() => import('./pages/SetupPage'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     {window.location.pathname === '/display' ? (
       <React.Suspense fallback={null}><DisplayPage /></React.Suspense>
+    ) : window.location.pathname === '/setup' ? (
+      <ThemeProvider><React.Suspense fallback={null}><SetupPage /></React.Suspense></ThemeProvider>
     ) : (
       <BrowserRouter>
         <ThemeProvider>
