@@ -10,7 +10,7 @@ This guide walks through each step of the wizard with explanations and recommend
 
 ---
 
-## Before the questions: what NØMAÐ finds by itself
+## Before the questions: what it finds by itself
 
 The wizard looks around first, so that most questions come with an answer
 already: Enter keeps it. To see only what it finds, with nothing written:

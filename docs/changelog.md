@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.71.1 (December 2026)
+
+- **The Console on a new install:** opentelemetry-api 1.46.0, a new
+  release, changed a function that FastAPI 0.165 calls on every request, so
+  a Console installed with both answered every page with an error. The
+  `console` extra now keeps opentelemetry-api below 1.46 until FastAPI
+  follows. A Console already running is unaffected, as long as it still has
+  an earlier opentelemetry-api.
+- The link to "what it finds by itself" in the setup wizard's page works.
+
 ## v1.71.0 (December 2026)
 
 - **What NØMAÐ finds by itself** (`nomad init --look`, and the wizards):
@@ -19,7 +29,7 @@
   starts every question from it (Enter keeps what was found); a cluster's
   setup takes Slurm's own name for it, a mail server running here, and ends
   with what else was found (Slurm hiding jobs, the campus sign-in)
-  ([Setup Wizard](setup-wizard.md#before-the-questions-what-nomad-finds-by-itself)).
+  ([Setup Wizard](setup-wizard.md#before-the-questions-what-it-finds-by-itself)).
 - **A storage server without ZFS** (a Synology, a QNAP) is read by its
   volumes' space, with POSIX `df -kP` so BusyBox's df answers too.
 

@@ -36,7 +36,7 @@ python3 -m venv ~/nomad-env
 
 The wizard's first question is what you are setting up. Answer **2, My own
 lab**. It looks around first (read only: [what it finds by
-itself](setup-wizard.md#before-the-questions-what-nomad-finds-by-itself)),
+itself](setup-wizard.md#before-the-questions-what-it-finds-by-itself)),
 so most questions come with an answer already, and Enter keeps it: the
 lab's name from yours, the machines your key signs in to, the storage
 servers among them, your account on a cluster, a mail server on this

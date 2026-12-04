@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-hpc"
-version = "1.71.0"
+version = "1.71.1"
 description = "A lightweight HPC monitoring and predictive analytics tool"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -91,6 +91,9 @@ console = [
     "ldap3>=2.9",
     # Admin > Shell (1.69.0): each administrator's key, locked with their password
     "cryptography>=41",
+    # 1.71.1: opentelemetry-api 1.46.0 changed get_logger, which fastapi 0.165
+    # calls on every request (each failed). Lift once fastapi follows.
+    "opentelemetry-api<1.46",
 ]
 
 # Development: what the whole test suite needs (1.68.2: the Console's
