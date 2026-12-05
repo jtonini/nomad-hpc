@@ -39,8 +39,17 @@ A small center can run all three on one machine.
 ## Quick start
 
 ```bash
-pip install nomad-hpc
-nomad demo --no-launch                      # a demo database: jobs, nodes, GPUs, storage
+pip install "nomad-hpc[console]"
+nomad demo                                  # the Console, on made-up people and machines
+```
+
+`nomad demo` makes a demo (a cluster, workstations, storage, a PI's lab, a
+course, and what has happened in them) and starts the Console on it, on this
+machine; its sign-in page offers each of the demo's people, with no password.
+For nomad's commands on the same made-up data:
+
+```bash
+nomad demo --no-launch                      # only the data: ~/nomad_demo.db
 nomad status --db ~/nomad_demo.db
 nomad insights brief --db ~/nomad_demo.db
 ```

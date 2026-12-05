@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.73.0 (December 2026)
+
+- **The demo, in one command:** `nomad demo` makes a demo in `~/nomad-demo`
+  and starts the Console on it, on this machine (it prints the address, and
+  the ssh line for opening it from another computer); its sign-in page
+  offers each of the demo's people, with no password. `nomad demo --as-is`
+  starts it again on the same demo. The data alone, for nomad's commands, is
+  `nomad demo --no-launch`; the older dashboard, `nomad demo --dashboard`
+  ([Quick Start](quickstart.md#try-it-without-a-cluster)).
+- **Every page of the Console shows something in the demo:** the demo now
+  has nomad's own tables, as nomad makes them, so the pages added since the
+  demo was first made answer on it; and what has happened in it is written
+  by each feature's own code: a maintenance window declared for tomorrow, a
+  node out of service (drained, and why), licences (one ending soon, one not
+  renewed, one ended, one that can't be read) and whether Q-Chem runs on the
+  lab's workstations, what the policy watch found, three requests for help
+  (answered, with a note, waiting), two policy documents, this term's lab
+  check half answered, the Console's activity log, and two weeks of the
+  database's own readings. The Grace Lab has its own workstations too; the
+  PI and the instructor have jobs of their own; jobs record their group, so
+  Dynamics weighs the groups; storage has a reading five weeks back, so My
+  storage compares with a month ago; and every address in the demo ends in
+  `.example`, where no mail is delivered.
+- **Audit log:** each entry's time is read as the UTC it is kept in; the
+  page read it as the browser's own time, so behind UTC (the Americas) a new
+  entry said "just now" for hours, then hours too recent. Holding the mouse
+  on a time shows it in full.
+- Courses, for staff: "Pick a course to see its class this term" until one
+  is picked.
+
 ## v1.72.0 (December 2026)
 
 - **My own lab's setup in the browser** (`nomad init --web`): it prints a

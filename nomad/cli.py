@@ -7013,25 +7013,57 @@ def _sync_alerts(combined_path, failing, cache_dir=None, after=None, blocked=Non
 @click.option('--jobs', '-n', type=int, default=1000, help='Number of jobs to generate')
 @click.option('--days', '-d', type=int, default=7, help='Days of history to simulate')
 @click.option('--seed', '-s', type=int, default=None, help='Random seed for reproducibility')
-@click.option('--port', '-p', type=int, default=5000, help='Dashboard port')
-@click.option('--no-launch', is_flag=True, help='Generate data only, do not launch dashboard')
+@click.option('--port', '-p', type=int, default=None,
+              help="The Console's port (default: the first free from 8000); the dashboard's with "
+                   "--dashboard (default 5000)")
+@click.option('--dir', 'demo_dir', type=click.Path(file_okay=False), default=None,
+              help="Where the Console's demo is made (default ~/nomad-demo)")
+@click.option('--as-is', is_flag=True, help="Start the Console on the demo already in --dir, without making it again")
+@click.option('--dashboard', is_flag=True, help='The older dashboard on the demo database, instead of the Console')
+@click.option('--no-launch', is_flag=True,
+              help='Only the demo database (~/nomad_demo.db), for nomad commands with --db')
 @click.option('--console', 'console_dir', type=click.Path(file_okay=False), default=None,
-              help='Make a demo for the Console in this folder instead: the data with a cast '
-                   '(a student, a research assistant, a PI, an instructor, an operator, an admin) '
-                   'and their nomad.toml.')
-def demo(jobs, days, seed, port, no_launch, console_dir):
-    """Run demo mode with synthetic data.
+              help='Only make the Console\'s demo in this folder (the data with a cast: a student, a '
+                   'research assistant, a PI, an instructor, an operator, an admin, and their nomad.toml)')
+def demo(jobs, days, seed, port, demo_dir, as_is, dashboard, no_launch, console_dir):
+    """Try NØMAÐ on made-up data: the Console, with people to sign in as.
 
-    Generates realistic HPC job data and launches the dashboard.
-    Perfect for testing NØMAÐ without a real HPC cluster.
+    `nomad demo` makes the demo (~/nomad-demo) and starts the Console on it,
+    on this machine; its sign-in page offers each of the demo's people, with
+    no password. Ctrl-C stops it.
 
     Examples:
-        nomad demo                  # Generate 1000 jobs, launch dashboard
-        nomad demo --jobs 500       # Generate 500 jobs
-        nomad demo --no-launch      # Generate only, don't launch dashboard
-        nomad demo --seed 42        # Reproducible data
-        nomad demo --console ~/nomad-demo    # a demo for the Console
+        nomad demo                  # the Console, on a new demo
+        nomad demo --as-is          # the Console, on the demo made before
+        nomad demo --no-launch      # only ~/nomad_demo.db, for nomad commands with --db
+        nomad demo --dashboard      # the older dashboard instead
+        nomad demo --seed 42        # the same made-up data each time
     """
+    if not (console_dir is not None or dashboard or no_launch):
+        from nomad.demo import make_console_demo, serve_console_demo
+        from nomad.demo_cast import CAST
+        where = demo_dir or str(Path.home() / "nomad-demo")
+        from nomad.console import serve as S
+        gone = S.missing_packages()
+        if gone:                              # said before the demo is made, not after
+            raise click.ClickException(f"the Console needs {', '.join(gone)}, which this Python lacks: "
+                                       f"{S.EXTRA}  (or nomad demo --no-launch: only the data)")
+        try:
+            if not as_is:
+                click.echo(f"  Making the demo in {where} ...")
+                made = make_console_demo(where, n_jobs=jobs, days=days, seed=seed)
+                where = made["dir"]
+                click.echo(f"  Made: {jobs} jobs over {days} days on a 10-node cluster, workstations, storage, "
+                           "cloud, a lab, a course, and what has happened in them.")
+            click.echo()
+            click.echo("  The Console's demo: made-up people and machines. Sign in as one of them:")
+            for p in CAST:
+                click.echo(f"    {p.user:<7} {p.label}: {p.about}")
+            click.echo()
+            serve_console_demo(where, port, echo=click.echo)
+        except (ValueError, OSError) as e:
+            raise click.ClickException(str(e))
+        return
     if console_dir is not None:
         import shlex
         from click.core import ParameterSource
@@ -7042,8 +7074,9 @@ def demo(jobs, days, seed, port, no_launch, console_dir):
         ctx = click.get_current_context()
         for name in ("port", "no_launch"):
             if ctx.get_parameter_source(name) is not ParameterSource.DEFAULT:
-                click.echo(f"  (--{name.replace('_', '-')} is for the dashboard; not used with --console)")
+                click.echo(f"  (--{name.replace('_', '-')} isn't used with --console, which only makes the demo)")
         try:
+            click.echo(f"  Making the demo in {console_dir} ...")
             made = make_console_demo(console_dir, n_jobs=jobs, days=days, seed=seed)
         except (ValueError, OSError) as e:
             raise click.ClickException(str(e))
@@ -7053,9 +7086,8 @@ def demo(jobs, days, seed, port, no_launch, console_dir):
         click.echo(f"    {made['db']}   the demo cluster, with its cast")
         click.echo(f"    {made['toml']}   their lab, course and roles")
         click.echo()
-        click.echo("  Start the Console on it, from the Console's backend folder, with the")
-        click.echo("  Python the Console runs on (its venv's, say):")
-        click.echo(f"    HOME={home} NOMAD_CONSOLE_DEMO=1 python3 -m uvicorn app.main:app --port 8000")
+        click.echo("  Start the Console on it:")
+        click.echo(f"    nomad demo --dir {home} --as-is")
         click.echo("  The demo is \"now\" as it was made: make it again for another day.")
         click.echo()
         click.echo("  Its sign-in page then offers, with no password:")
@@ -7068,7 +7100,7 @@ def demo(jobs, days, seed, port, no_launch, console_dir):
         days=days,
         seed=seed,
         launch_dashboard=not no_launch,
-        port=port,
+        port=port or 5000,
     )
 
 

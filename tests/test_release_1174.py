@@ -29,7 +29,8 @@ def test_the_demo_has_its_cast_and_says_it_is_a_demo(made):
     assert c.execute("SELECT COUNT(*) FROM node_state WHERE cluster = 'demo-cluster'").fetchone()[0] > 0
     # 1.17.6: a job that will never start, and who holds what on the storage servers
     assert ("charlie", "PENDING", "DependencyNeverSatisfied") in now
-    assert c.execute("SELECT COUNT(DISTINCT name) FROM storage_owners").fetchone()[0] == 8
+    # (1.73.0: the staff's own homes too, so every person's My storage has something)
+    assert c.execute("SELECT COUNT(DISTINCT name) FROM storage_owners").fetchone()[0] == 10
 
 
 def test_its_nomad_toml_makes_grace_a_pi_and_henry_an_instructor(made):
@@ -59,7 +60,8 @@ def test_the_command_says_how_to_start_the_console(tmp_path):
     r = CliRunner().invoke(cli, ["demo", "--console", str(tmp_path / "d"), "--jobs", "30", "--days", "2",
                                  "--seed", "5"])
     assert r.exit_code == 0, r.output
-    assert "NOMAD_CONSOLE_DEMO=1" in r.output and "grace" in r.output and "Research assistant" in r.output
+    assert "nomad demo --dir" in r.output and "--as-is" in r.output             # 1.73.0
+    assert "grace" in r.output and "Research assistant" in r.output
     assert (tmp_path / "d" / ".config" / "nomad" / "nomad.toml").exists()
 
 
@@ -126,7 +128,9 @@ def test_the_nodes_hold_what_the_running_jobs_hold(made):
         want = held.get(name, (0, 0))
         assert (cpus, mem) == (want[0], min(want[1], total)), name
         assert free == total - mem and pct is not None
-        assert (state == "idle") == (cpus == 0), name
+        assert (state in ("idle", "drained")) == (cpus == 0), name
+    # 1.73.0: one node out of service, and why
+    assert nodes["node03"][-1] == "drained"
     # alice's 400 GB waits for memory the big-memory nodes don't have free
     assert all(nodes[n][2] < 400 * 1024 for n in ("node07", "node08"))
 

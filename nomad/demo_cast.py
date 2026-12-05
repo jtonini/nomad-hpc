@@ -41,6 +41,15 @@ COURSE_NAME = "Introduction to Computing"
 FACULTY_GROUP = "faculty"
 FACULTY = ("grace", "henry")
 SITE = "demo-cluster"
+# The Grace Lab's own workstations, and the computing center (1.73.0).
+LAB_WORKSTATIONS = ("chem-ws03", "chem-ws04")
+SUPPORT = "research-computing@demo.example"
+TEAM = "Demo Research Computing"
+# A node out of service now, and why (1.73.0).
+DRAINED = ("node03", "bad memory module: a new one is on its way")
+# The group each person's jobs run under (jobs.group_name, 1.73.0).
+JOB_GROUPS = {"alice": LAB_GROUP, "charlie": LAB_GROUP, "eve": LAB_GROUP, "grace": LAB_GROUP,
+              "bob": COURSE, "henry": COURSE, "diana": "physics-lab", "frank": "physics-lab"}
 # The demo's nomad.toml begins so: the only one `nomad demo --console` replaces.
 TOML_MARK = "# nomad.toml for the Console's demo (nomad demo --console): made-up people."
 
@@ -74,12 +83,55 @@ def term_start(now: datetime) -> str:
     return (now - timedelta(days=21)).strftime("%Y-%m-%d")
 
 
-def demo_toml(now: datetime | None = None) -> str:
+# The demo's policy documents (1.73.0): files in its folder, which Help >
+# Policies serves. (file name, title, what it covers, the text)
+POLICIES = (
+    ("usage-policy.md", "Research computing usage policy", "who may use the clusters, and for what",
+     "# Research computing usage policy\n\nA made-up policy for nomad's demo.\n\n"
+     "- The clusters are for research and teaching at Demo University.\n"
+     "- Run work in jobs, not on the login nodes: they are for editing files and sending jobs.\n"
+     "- An account is personal: don't share it, or your password.\n"
+     "- Tunnels and services open to the network need research computing's yes first.\n"),
+    ("storage-policy.md", "Data storage and retention", "what is kept where, and for how long",
+     "# Data storage and retention\n\nA made-up policy for nomad's demo.\n\n"
+     "- $HOME (nas-01): 100 GB each, backed up nightly.\n"
+     "- Lab storage (nas-02): the lab's own; its PI decides what stays.\n"
+     "- Scratch: not backed up; files not used in 60 days are removed.\n"),
+)
+
+
+def write_policies(where) -> list[Path]:
+    """The policy documents in WHERE/policies (readable by anyone, as Help >
+    Policies wants them)."""
+    folder = Path(where) / "policies"
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o755)
+    out = []
+    for name, _title, _about, text in POLICIES:
+        f = folder / name
+        f.write_text(text, encoding="utf-8")
+        f.chmod(0o644)
+        out.append(f)
+    return out
+
+
+def demo_toml(now: datetime | None = None, where=None) -> str:
     """nomad.toml for the cast: staff roles, the PI's lab, the instructor's
-    course (docs/config.md, Console access and Courses)."""
+    course (docs/config.md, Console access and Courses); and (1.73.0) the
+    computing center's support address, licences, policies (files in
+    WHERE/policies) and the lab check."""
     now = now or datetime.now()
     admins = [p.user for p in CAST if p.role == "admin"]
     operators = [p.user for p in CAST if p.role == "operator"]
+    policies = "".join(
+        f"""
+[[console.policies]]
+title = {json.dumps(title)}
+file = {json.dumps(str(Path(where).resolve() / "policies" / name))}
+about = {json.dumps(about)}
+updated = "{(now - timedelta(days=60)).strftime('%Y-%m-%d')}"
+""" for name, title, about, _t in POLICIES) if where is not None else ""
+    opens = sorted({term_start(now)[5:], (now + timedelta(days=130)).strftime("%m-%d")})
     return f"""{TOML_MARK}
 
 [cluster]
@@ -98,6 +150,12 @@ group_pattern = "{{netid}}$"           # grace leads grace$
 [console.labs.resources."{LAB_GROUP}"]
 name = "{LAB_NAME}"
 storage = ["{STORAGE_LAB[0]}"]                # the lab's own storage server
+workstations = {json.dumps(list(LAB_WORKSTATIONS))}   # and its own workstations (1.73.0)
+
+# Each term the PI says who is still in the lab (the lab check, 1.73.0).
+[console.labs.check]
+opens = {json.dumps(opens)}
+names = {{ grace = "Grace Ames" }}             # how its emails greet the PI
 
 [console.storage."{STORAGE_HOME[0]}"]
 note = "everyone's $HOME"
@@ -125,7 +183,18 @@ names = true
 [console.courses.groups."{COURSE}"]
 name = "{COURSE_NAME}"
 instructors = ["henry"]
-"""
+
+# The computing center (1.73.0): its name and address (.example: no mail
+# is ever delivered there), for Ask for help, Report Issue and licences.
+[support]
+email = "{SUPPORT}"
+team = "{TEAM}"
+institution = "Demo University"
+user_email_domain = "demo.example"
+
+[licenses]
+to = ["{SUPPORT}"]
+{policies}"""
 
 
 def _columns(conn, table) -> set:
@@ -176,7 +245,8 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
             if table in tables | {"group_membership"} and "cluster" in _columns(conn, table):
                 conn.execute(f"UPDATE OR REPLACE {table} SET cluster = ? WHERE cluster = 'demo'", (SITE,))
         groups = [(u, LAB_GROUP, 4001) for u in LAB_MEMBERS] + \
-                 [(u, FACULTY_GROUP, 4002) for u in FACULTY] + [("henry", COURSE, 2001)]
+                 [(u, FACULTY_GROUP, 4002) for u in FACULTY] + [("henry", COURSE, 2001)] + \
+                 [(u, "physics-lab", 3002) for u in ("diana", "frank")]
         for user, group, gid in groups:
             conn.execute("INSERT OR REPLACE INTO group_membership (username, group_name, gid, cluster) "
                          "VALUES (?, ?, ?, ?)", (user, group, gid, SITE))
@@ -252,6 +322,17 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                  if start else None,
                  reason, sub if reason in ("Priority", "Resources") else None))
 
+        # The group each job ran under, as Slurm records it (1.73.0): the
+        # lab's, the course's, the physics lab's; the stress scenarios' ML
+        # people share one. Pages that weigh groups against each other
+        # (Dynamics) need it.
+        if "group_name" in _columns(conn, "jobs"):
+            for user, group in JOB_GROUPS.items():
+                conn.execute("UPDATE jobs SET group_name = ? WHERE user_name = ? AND "
+                             "(group_name IS NULL OR group_name = '')", (group, user))
+            conn.execute("UPDATE jobs SET group_name = 'ml-group' WHERE (group_name IS NULL OR group_name = '') "
+                         "AND (user_name GLOB 'gpuuser*' OR user_name GLOB 'mluser*')")
+
         # The nodes as nomad last read them, under the jobs' site name: what
         # the running jobs hold, and nothing else.
         nodes = 0
@@ -269,13 +350,17 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                 cpus, total = min(cpus, n["cores"]), n["memory_gb"] * 1024
                 mem = min(mem, total)
                 state = "allocated" if cpus >= n["cores"] else "mixed" if cpus else "idle"
+                reason, healthy = None, 1
+                if n["name"] == DRAINED[0] and not cpus:
+                    # One node out of service now (1.73.0), as sinfo says it.
+                    state, reason, healthy = "drained", DRAINED[1], 0
                 row = {"timestamp": stamp, "node_name": n["name"], "state": state, "cpus_total": n["cores"],
                        "cpus_alloc": cpus, "cpu_load": round(cpus * rnd.uniform(0.7, 1.0), 2),
                        "memory_total_mb": total, "memory_alloc_mb": mem, "memory_free_mb": total - mem,
                        "cpu_alloc_percent": round(100 * cpus / n["cores"], 1),
                        "memory_alloc_percent": round(100 * mem / total, 1), "cluster": SITE,
                        "partitions": n["partition"], "gres": f"gpu:{n['gpus']}" if n["gpus"] else "",
-                       "is_healthy": 1}
+                       "reason": reason, "is_healthy": healthy}
                 row = {k: v for k, v in row.items() if k in ncols}
                 conn.execute(f"INSERT INTO node_state ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                              tuple(row.values()))
@@ -296,6 +381,20 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                 conn.execute("INSERT INTO queue_state (timestamp, partition, pending_jobs, running_jobs, "
                              "total_jobs) VALUES (?, ?, ?, ?, ?)",
                              (now.isoformat(), part, c["PENDING"], c["RUNNING"], c["PENDING"] + c["RUNNING"]))
+
+        # The workstations as nomad last read them (1.73.0): one reading of
+        # each at now, as its collector's last round, so pages that show the
+        # latest round show every machine (the generator's last readings and
+        # the stress scenarios' were minutes apart).
+        if "workstation_state" in tables:
+            cols = [c for c in _columns(conn, "workstation_state") if c not in ("id", "timestamp")]
+            names = ", ".join(cols)
+            for host, last in conn.execute("SELECT hostname, MAX(timestamp) FROM workstation_state "
+                                           "GROUP BY hostname").fetchall():
+                if last != now.isoformat():
+                    conn.execute(f"INSERT INTO workstation_state (timestamp, {names}) SELECT ?, {names} "
+                                 "FROM workstation_state WHERE hostname = ? AND timestamp = ? LIMIT 1",
+                                 (now.isoformat(), host, last))
 
         owners = _storage_use(conn, now)
 
@@ -319,7 +418,7 @@ STORAGE_LAB = ("nas-02", "/data")
 _HELD = (("alice", 1800, 1350, 1100, 900, 880), ("charlie", 420, 410, 40, 250, 240),
          ("eve", 160, 150, 5, 60, 20), ("grace", 2600, 2590, 2000, 300, 300),
          ("bob", 12, 9, 0, 0, 0), ("henry", 35, 35, 20, 0, 0), ("diana", 950, 940, 300, 0, 0),
-         ("frank", 610, 400, 100, 0, 0))
+         ("frank", 610, 400, 100, 0, 0), ("olive", 18, 17, 10, 0, 0), ("adam", 25, 25, 15, 0, 0))
 
 
 def _storage_use(conn, now: datetime) -> int:
@@ -327,6 +426,8 @@ def _storage_use(conn, now: datetime) -> int:
     conn.executescript(SCHEMA)
     gb = 10 ** 9
     stamp, before = now.isoformat(), (now - timedelta(days=8)).isoformat()
+    # And five weeks back (1.73.0): My storage compares with a month ago.
+    month = (now - timedelta(days=35)).isoformat()
     for (server, path), total in ((STORAGE_HOME, 40_000), (STORAGE_LAB, 4_000)):
         i = 1 if path == "/home" else 4
         used = sum(h[i] for h in _HELD)
@@ -348,7 +449,7 @@ def _storage_use(conn, now: datetime) -> int:
         for (server, path), now_gb, was_gb in ((STORAGE_HOME, home, home_was), (STORAGE_LAB, lab, lab_was)):
             if not now_gb:
                 continue
-            for when, size in ((stamp, now_gb), (before, was_gb)):
+            for when, size in ((stamp, now_gb), (before, was_gb), (month, round(was_gb * 0.8))):
                 conn.execute("INSERT INTO storage_owners (timestamp, server, path, kind, name, used_bytes) "
                              "VALUES (?, ?, ?, 'user', ?, ?)", (when, server, path, user, size * gb))
             n += 1

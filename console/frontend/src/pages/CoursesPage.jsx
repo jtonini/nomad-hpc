@@ -616,6 +616,9 @@ export function CoursesPage() {
         </div>
       )}
 
+      {staff && !picked && groups.length > 0 && (
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">Pick a course to see its class this term.</p>
+      )}
       {picked && !shown && otherError && (
         <Card><p className="text-sm text-red-600 dark:text-red-400">This course could not be loaded ({otherError}).</p></Card>
       )}

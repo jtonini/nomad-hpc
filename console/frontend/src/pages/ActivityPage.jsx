@@ -37,9 +37,17 @@ const ACTION_COLORS = {
   action_cancel: 'text-amber-400',
 }
 
+// The log keeps SQLite's CURRENT_TIMESTAMP: UTC, written without a zone
+// ("2026-12-05 02:12:32"), which a browser reads as its own local time (so
+// an entry east of UTC was "just now" for hours, then hours too recent).
+function when(timestamp) {
+  const t = String(timestamp || '')
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(t) ? `${t.replace(' ', 'T')}Z` : t)
+}
+
 function timeAgo(timestamp) {
   if (!timestamp) return ''
-  const diff = (Date.now() - new Date(timestamp).getTime()) / 1000
+  const diff = (Date.now() - when(timestamp).getTime()) / 1000
   if (diff < 60) return 'just now'
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
@@ -154,7 +162,8 @@ export function ActivityPage() {
                       <User className="h-3 w-3" />
                       {entry.user || 'system'}
                     </div>
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground"
+                         title={entry.timestamp ? when(entry.timestamp).toLocaleString() : undefined}>
                       <Clock className="h-3 w-3" />
                       {timeAgo(entry.timestamp)}
                     </div>

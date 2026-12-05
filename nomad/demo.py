@@ -39,6 +39,9 @@ DEMO_CLUSTER = {
         {"name": "gpu02", "cores": 32, "memory_gb": 256, "gpus": 4, "partition": "gpu"},
     ],
     "users": ["alice", "bob", "charlie", "diana", "eve", "frank"],
+    # Who runs the generated jobs (1.73.0): the users, and the Grace Lab's
+    # PI and CS 101's instructor, whose own pages show their own jobs too.
+    "job_users": ["alice", "bob", "charlie", "diana", "eve", "frank", "grace", "henry"],
     "cloud_instances": [
         {"name": "ml-train-01",   "instance_id": "i-0a1b2c3d4e5f6a7b8", "instance_type": "p3.2xlarge",   "az": "us-east-1a", "gpus": 1},
         {"name": "ml-train-02",   "instance_id": "i-1b2c3d4e5f6a7b8c9", "instance_type": "p3.2xlarge",   "az": "us-east-1b", "gpus": 1},
@@ -109,7 +112,7 @@ class DemoGenerator:
         self.job_counter += 1
         job_id = str(self.job_counter)
 
-        user = random.choice(DEMO_CLUSTER["users"])
+        user = random.choice(DEMO_CLUSTER["job_users"])
         job_name = random.choice(DEMO_CLUSTER["job_names"])
 
         # User behavior profile
@@ -1564,6 +1567,115 @@ def get_demo_db_path() -> Path:
     """Get path for demo database (in search path for find_database)."""
     return Path.home() / "nomad_demo.db"
 
+# ── nomad's own tables, so the demo can't drift from them (1.73.0) ──────
+# The demo's tables were its own copies, made in October; nomad's grew since
+# (the Console asked the demo's alerts for a `category` they lacked). So the
+# demo ends by giving each of its tables every column nomad's own code makes,
+# and makes the tables it lacks: nomad's migrations (schema.sql and after),
+# and every `CREATE TABLE IF NOT EXISTS` in nomad's modules (the collectors
+# make theirs as they run). The demo's own definitions come first: their
+# keys are what its inserts rely on.
+
+_DDL = None
+
+
+def _balanced(text: str, start: int) -> int:
+    """The index just past the parenthesis closing the one at ``start``."""
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return -1
+
+
+def nomads_ddl() -> list:
+    """[(table, CREATE TABLE ...)] from nomad's own modules (not the demo's,
+    not tests'), once."""
+    global _DDL
+    if _DDL is not None:
+        return _DDL
+    import re
+    root = Path(__file__).resolve().parent
+    found, seen = [], set()
+    rx = re.compile(r"CREATE TABLE IF NOT EXISTS\s+(?:main\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+    for f in sorted(root.rglob("*.py")):
+        if f.name.startswith("demo") or "testing" in f.parts or "tests" in f.parts:
+            continue
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for m in rx.finditer(text):
+            end = _balanced(text, m.end() - 1)
+            if end < 0:
+                continue
+            body = text[m.end() - 1:end]
+            if "{" in body or "%s" in body or m.group(1) in seen:
+                continue                     # made from a name or format: not one table
+            seen.add(m.group(1))
+            found.append((m.group(1), f"CREATE TABLE IF NOT EXISTS {m.group(1)} {body}"))
+    _DDL = found
+    return found
+
+
+def with_nomads_tables(db_path) -> dict:
+    """Every column nomad's code makes, on each of the demo's tables, and
+    nomad's tables the demo lacks (empty until something fills them).
+    {"columns": n added, "tables": n made}."""
+    import tempfile
+
+    from nomad.db.migrations import ensure_database
+    db_path = Path(db_path)
+    with tempfile.TemporaryDirectory(dir=db_path.parent) as tmp:
+        ref_path = Path(tmp) / "nomad_reference.db"
+        import contextlib
+        import io
+        import logging
+        was = logging.root.manager.disable          # the migrations log each step: not for the demo
+        logging.disable(logging.WARNING)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                ensure_database(ref_path)
+        finally:
+            logging.disable(was)
+        ref = sqlite3.connect(ref_path)
+        for _name, ddl in nomads_ddl():
+            try:
+                ref.execute(ddl)
+            except sqlite3.Error:
+                pass                          # a statement only its own module can finish
+        tables = dict(ref.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
+        columns = {t: [(r[1], r[2], r[4]) for r in ref.execute(f'PRAGMA table_info("{t}")')]
+                   for t in tables}
+        ref.close()
+    conn = sqlite3.connect(db_path)
+    added = made = 0
+    try:
+        have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for t, sql in tables.items():
+            if t not in have:
+                conn.execute(sql)
+                made += 1
+                continue
+            mine = {r[1] for r in conn.execute(f'PRAGMA table_info("{t}")')}
+            for name, kind, default in columns[t]:
+                if name in mine:
+                    continue
+                d = f" DEFAULT {default}" if default not in (None, "") and \
+                    not str(default).upper().startswith("CURRENT") else ""
+                conn.execute(f'ALTER TABLE "{t}" ADD COLUMN "{name}" {kind or ""}{d}')
+                added += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return {"columns": added, "tables": made}
+
+
 def run_demo(
     n_jobs: int = 1000,
     days: int = 7,
@@ -1631,6 +1743,7 @@ def run_demo(
         inject_stress_scenarios(str(db_path))
     except Exception:
         pass
+    with_nomads_tables(db_path)              # every column the Console may ask for
 
     if launch_dashboard:
         from nomad.viz.server import serve_dashboard
@@ -1655,7 +1768,7 @@ def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None
     built beside the old one and put in its place at the end, so a run cut
     short leaves the last demo as it was."""
     import os
-    from nomad.demo_cast import TOML_MARK, add_cast, demo_toml, is_demo_db
+    from nomad.demo_cast import TOML_MARK, add_cast, demo_toml, is_demo_db, write_policies
     where = Path(where).expanduser().resolve()
     homes = {Path.home().resolve()}
     try:
@@ -1688,24 +1801,105 @@ def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None
             any(p.name not in scraps for p in where.iterdir()):
         raise ValueError(f"{where} has other things in it and no demo: make the demo in a new or "
                          "empty folder")
+    first = not (db.exists() or toml.exists())
     where.mkdir(parents=True, exist_ok=True)
     for name in scraps:                       # a run cut short leaves these
         (where / name).unlink(missing_ok=True)
+    fresh = toml.with_name(".nomad.toml.building")
     try:
-        run_demo(n_jobs=n_jobs, days=days, seed=seed, launch_dashboard=False, db_path=building,
-                 clear=False)
+        import contextlib
+        import io
+        # Its progress lines are the plain demo's (and name the file being
+        # built): the Console's demo says what it made, once, instead.
+        with contextlib.redirect_stdout(io.StringIO()):
+            run_demo(n_jobs=n_jobs, days=days, seed=seed, launch_dashboard=False, db_path=building,
+                     clear=False)
         added = add_cast(building, seed=seed, days=days)
+        with_nomads_tables(building)          # and the cast's tables, as nomad makes them
+        # What happened in it (nomad.demo_world), with the new nomad.toml:
+        # written where its Console will look.
+        toml.parent.mkdir(parents=True, exist_ok=True)
+        fresh.write_text(demo_toml(where=where), encoding="utf-8")
+        added["world"] = add_world(where, building, fresh)
         for x in ("-journal", "-wal", "-shm"):
             Path(f"{db}{x}").unlink(missing_ok=True)
         os.replace(building, db)              # a symlink there is replaced, not followed
+        write_policies(where)
+        os.replace(fresh, toml)
+    except BaseException:
+        # A first demo cut short leaves its folder as it found it: empty.
+        if first:
+            import shutil
+            for p in where.iterdir():
+                if p.is_dir() and not p.is_symlink():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink(missing_ok=True)
+        raise
     finally:
+        fresh.unlink(missing_ok=True)
         for name in scraps:
             (where / name).unlink(missing_ok=True)
-    toml.parent.mkdir(parents=True, exist_ok=True)
-    fresh = toml.with_name(".nomad.toml.building")
-    fresh.write_text(demo_toml(), encoding="utf-8")
-    os.replace(fresh, toml)
     return {"dir": str(where), "db": str(db), "toml": str(toml), **added}
+
+
+def add_world(where, db, toml) -> dict:
+    """What has happened in the demo (nomad.demo_world, 1.73.0), written in
+    the environment its Console runs in: another Python process, with the
+    demo's HOME, nomad.toml and database (DB: the one being built)."""
+    import json
+    import os
+    import subprocess
+    import sys
+    where = Path(where).resolve()
+    here = str(Path(__file__).resolve().parent.parent)          # this nomad, wherever it is
+    env = {**os.environ, **console_demo_env(where), "NOMAD_CONFIG": str(toml),
+           "NOMAD_CONSOLE_COMBINED_DB": str(db), "NOMAD_CONSOLE_ACTIVE_DB": str(db),
+           "PYTHONPATH": os.pathsep.join([here] + [p for p in [os.environ.get("PYTHONPATH")] if p])}
+    r = subprocess.run([sys.executable, "-m", "nomad.demo_world", str(where)], env=env, cwd="/",
+                       capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        said = (r.stderr or r.stdout or "").strip().splitlines()
+        raise RuntimeError("the demo's records couldn't be written: " + (said[-1] if said else f"exit {r.returncode}"))
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {}
+
+
+def console_demo_env(where) -> dict:
+    """The environment a Console runs on the demo in WHERE with (1.73.0): its
+    home (the demo's nomad.toml and the Console's own records are there),
+    demo mode, and the demo's database as both of the Console's."""
+    where = Path(where).expanduser().resolve()
+    db = str(where / "nomad_demo.db")
+    return {"HOME": str(where), "NOMAD_CONSOLE_DEMO": "1",
+            "NOMAD_CONSOLE_COMBINED_DB": db, "NOMAD_CONSOLE_ACTIVE_DB": db}
+
+
+def serve_console_demo(where, port: int | None = None, echo=print) -> None:
+    """`nomad demo`: the Console on the demo in WHERE, in this process, until
+    Ctrl-C (1.73.0). Only on 127.0.0.1."""
+    import os
+
+    from nomad.console import serve as S
+    where = Path(where).expanduser().resolve()
+    if not (where / "nomad_demo.db").is_file():
+        raise ValueError(f"no demo in {where}: make one with  nomad demo --dir {where}")
+    gone = S.missing_packages()
+    if gone:
+        raise ValueError(f"the Console needs {', '.join(gone)}, which this Python lacks: {S.EXTRA}")
+    if not port:
+        from nomad.setup.look import free_port
+        port = free_port() or 8000
+    import getpass
+    import socket
+
+    from nomad.pi_lab import tunnel_line
+    echo(f"  From another computer, through ssh:  {tunnel_line(getpass.getuser(), socket.gethostname(), port)}")
+    echo(f"  then open http://localhost:{port}/ there.")
+    os.environ.update(console_demo_env(where))     # before the Console is imported: its home
+    S.serve(str(where / ".config" / "nomad" / "nomad.toml"), "127.0.0.1", port, echo=echo)
 
 
 def get_intervention_db_path() -> Path:

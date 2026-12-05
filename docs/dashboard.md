@@ -11,7 +11,7 @@
 ```bash
 nomad dashboard                      # the database nomad.toml names, else ~/nomad_demo.db
 nomad dashboard --db combined.db     # another database
-nomad demo                           # the demo database, then the dashboard
+nomad demo --dashboard               # the demo database, then the dashboard
 ```
 
 Open http://localhost:8050 in your browser. It has no sign-in: keep it on
