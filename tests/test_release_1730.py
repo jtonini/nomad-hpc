@@ -170,3 +170,17 @@ def test_its_records_are_written_only_in_the_demos_own_environment(tmp_path):
                        capture_output=True, text=True, timeout=120)
     assert r.returncode != 0 and "demo's environment" in r.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def test_its_sign_in_page_offers_the_setups_walk_through(demo):
+    # 1.74.0: nomad.setup.tryout, in the demo's Console only, with the key its sign-in page gives
+    base = demo["base"]
+    with urllib.request.urlopen(base + "/api/auth/status", timeout=30) as r:
+        status = json.load(r)
+    link = status["demo_setup"]
+    assert link.startswith("/setup#")
+    assert _get(base + "/api/setup/hello")[0] == 403
+    req = urllib.request.Request(base + "/api/setup/hello", headers={"X-Nomad-Setup": link.split("#", 1)[1]})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        hello = json.load(r)
+    assert hello["demo"] and hello["user"] == "grace"

@@ -208,6 +208,13 @@ def _on_shutdown(handler):
 
 _on_shutdown(shell_routes.shutdown)
 
+# The demo's walk-through of the setup (1.74.0): `nomad init --web`'s pages on
+# the demo's made-up machines, writing nothing (nomad.setup.tryout). Only in
+# demo mode, and only with the key the demo's sign-in page gives.
+if settings.DEMO:
+    from nomad.setup import tryout as _tryout
+    _tryout.add_to(app)
+
 # ── Serve the built frontend (production single-process) ─────────────────────
 # In production the backend serves the built React app from the package's
 # web folder (nomad/console/web: `npm run build` in console/frontend writes it,

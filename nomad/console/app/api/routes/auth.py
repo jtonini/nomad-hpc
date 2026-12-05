@@ -1449,6 +1449,9 @@ async def auth_status(request: Request):
     cast = _demo_cast()
     if cast:
         out["demo"] = [{k: p[k] for k in ("user", "label", "about")} for p in cast]
+        # and the setup's walk-through on its machines (1.74.0)
+        from nomad.setup import tryout
+        out["demo_setup"] = tryout.link()
     return out
 
 

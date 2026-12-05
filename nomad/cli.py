@@ -7014,7 +7014,7 @@ def _sync_alerts(combined_path, failing, cache_dir=None, after=None, blocked=Non
 @click.option('--days', '-d', type=int, default=7, help='Days of history to simulate')
 @click.option('--seed', '-s', type=int, default=None, help='Random seed for reproducibility')
 @click.option('--port', '-p', type=int, default=None,
-              help="The Console's port (default: the first free from 8000); the dashboard's with "
+              help="The Console's port (default: the first free from 8800); the dashboard's with "
                    "--dashboard (default 5000)")
 @click.option('--dir', 'demo_dir', type=click.Path(file_okay=False), default=None,
               help="Where the Console's demo is made (default ~/nomad-demo)")

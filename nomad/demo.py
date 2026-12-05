@@ -1867,6 +1867,10 @@ def add_world(where, db, toml) -> dict:
         return {}
 
 
+# The demo's Console port: the first free of these (1.73.1).
+DEMO_PORTS = (8800, 8899)
+
+
 def console_demo_env(where) -> dict:
     """The environment a Console runs on the demo in WHERE with (1.73.0): its
     home (the demo's nomad.toml and the Console's own records are there),
@@ -1891,7 +1895,9 @@ def serve_console_demo(where, port: int | None = None, echo=print) -> None:
         raise ValueError(f"the Console needs {', '.join(gone)}, which this Python lacks: {S.EXTRA}")
     if not port:
         from nomad.setup.look import free_port
-        port = free_port() or 8000
+        # Not 8000 (1.73.1): a browser keeps one sign-in per address, and
+        # localhost:8000 is often a real Console through an ssh tunnel.
+        port = free_port(DEMO_PORTS[0], DEMO_PORTS[1]) or DEMO_PORTS[0]
     import getpass
     import socket
 

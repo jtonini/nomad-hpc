@@ -8,7 +8,7 @@ nomad demo
 ```
 
 makes a demo in `~/nomad-demo` and starts the Console on it, on this machine
-only (`http://127.0.0.1:8000`, or the first free port after it; it says
+only (`http://127.0.0.1:8800`, or the first free port after it; it says
 which). Its sign-in page offers each of the demo's people, one click and no
 password:
 
@@ -20,6 +20,13 @@ password:
 | henry | the instructor of CS 101 | his class, and his own jobs |
 | olive | an operator | everything; changes no settings |
 | adam | an admin | everything, settings included |
+
+Beside them, **Set nomad up: try it on the demo's machines** walks through
+the setup a PI goes through for a lab (`nomad init --web`'s pages): what
+nomad finds by itself on the lab's machines, the machine whose key isn't let
+in yet, the storage server, the condo on another school's cluster and its
+check, the student with another username there, and the settings file it
+would write. Nothing is written, started or sent.
 
 What is in it: a made-up cluster of ten nodes (GPUs among them) with a week
 of jobs of every kind (well sized, oversized, failed, out of memory, waiting
@@ -35,7 +42,7 @@ From another computer, open it through ssh; the command prints the line,
 such as:
 
 ```bash
-ssh -N -L 8000:localhost:8000 you@the-machine
+ssh -N -L 8800:localhost:8800 you@the-machine
 ```
 
 Ctrl-C stops it. `nomad demo --as-is` starts the Console again on the same

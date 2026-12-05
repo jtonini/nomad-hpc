@@ -5,6 +5,8 @@
 // Console exists; the same questions as the terminal's "my own lab", each on
 // a screen of its own, starting from what nomad found by itself. Nothing is
 // written before "Write it"; then the Console takes this address's place.
+// In the demo (1.74.0) the same pages walk through it on the demo's made-up
+// machines (nomad.setup.tryout): hello says demo, and nothing is written.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, CircleAlert, CircleDashed, Copy, FlaskConical,
@@ -86,9 +88,15 @@ export default function SetupPage() {
         <header className="space-y-1">
           <h1 className="nomad-type text-2xl tracking-[0.3em]">NØMAÐ</h1>
           <p className="text-sm text-muted-foreground">
-            Setting it up for your lab{hello ? <>, on <b className="font-medium text-foreground">{hello.host}</b> as <b className="font-medium text-foreground">{hello.user}</b></> : null}
+            Setting it up for {hello?.demo ? 'a' : 'your'} lab{hello ? <>, on <b className="font-medium text-foreground">{hello.host}</b> as <b className="font-medium text-foreground">{hello.user}</b></> : null}
           </p>
         </header>
+        {hello?.demo && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-500/40 bg-brand-500/5 px-4 py-3 text-sm">
+            <span><b className="font-medium">A walk-through, in the demo:</b> the Grace Lab's PI sets nomad up on the lab's made-up machines. Nothing is written, started or sent.</span>
+            <a href="/login" className="shrink-0 text-brand-600 dark:text-brand-400 underline">Back to the demo's people</a>
+          </div>
+        )}
         <StepBar step={step} />
         {error ? (
           <Box><p className="flex gap-2 text-sm text-red-500" role="alert"><CircleAlert className="h-4 w-4 shrink-0 mt-0.5" />{error}</p></Box>
@@ -108,12 +116,14 @@ export default function SetupPage() {
             {id === 'alerts' && answers && <Alerts a={answers} set={set} />}
             {id === 'review' && answers && (
               <Review look={look} a={answers} hello={hello} onWritten={(w) => {
-                try { sessionStorage.setItem(DONE, '1') } catch { /* no storage */ }
+                if (!w.demo) try { sessionStorage.setItem(DONE, '1') } catch { /* no storage */ }
                 setWritten(w)
                 go(step + 1)
               }} />
             )}
-            {id === 'done' && written && <Done written={written} />}
+            {id === 'done' && written && (written.demo
+              ? <DemoDone written={written} again={() => { setWritten(null); setLook(null); setAnswers(null); go(0) }} />
+              : <Done written={written} />)}
             {stop.length > 0 && (
               <ul className="space-y-1 text-sm text-amber-600 dark:text-amber-400" role="alert">
                 {stop.map((p) => <li key={p}>{p}</li>)}
@@ -135,7 +145,9 @@ export default function SetupPage() {
           </>
         )}
         <p className="text-xs text-muted-foreground">
-          Nothing is written before <b>Write it</b>, on the last screen. This page works on this machine only, for an hour.
+          {hello?.demo
+            ? <>The demo: nothing is written, started or sent, whatever is chosen here.</>
+            : <>Nothing is written before <b>Write it</b>, on the last screen. This page works on this machine only, for an hour.</>}
         </p>
       </div>
     </main>
@@ -213,7 +225,9 @@ function Start({ hello, onLab }) {
   )
   return (
     <div className="space-y-4">
-      <Box title="What are you setting up?" note={`NØMAÐ will run here, on ${hello.host}, as ${hello.user}. Leave this machine on: readings stop while it is off.`}>
+      <Box title="What are you setting up?" note={hello.demo
+        ? `In the demo you are ${hello.user}, the Grace Lab's PI, on ${hello.host}, one of the lab's workstations. NØMAÐ would run there, as ${hello.user}, without root.`
+        : `NØMAÐ will run here, on ${hello.host}, as ${hello.user}. Leave this machine on: readings stop while it is off.`}>
         <div className="grid gap-3">
           <Card icon={Users} mine title="My own lab" onClick={onLab}
                 text="The lab's machines and storage, a node of its own on a cluster, and the Console for the lab: from this machine, as you, without root." />
@@ -225,9 +239,9 @@ function Start({ hello, onLab }) {
         {other === 'cluster' && (
           <p className="text-sm">For now, a cluster is set up in the terminal: stop this one (Ctrl-C), then <CopyLine text="nomad init" /> and choose 1.</p>
         )}
-        {other === 'demo' && (
-          <p className="text-sm">Stop this one (Ctrl-C), then <CopyLine text="nomad demo --console ~/nomad-demo" /> shows how to open it.</p>
-        )}
+        {other === 'demo' && (hello.demo
+          ? <p className="text-sm">You are in it: <a href="/login" className="underline">the demo's people</a> show the Console as each of them sees it.</p>
+          : <p className="text-sm">Stop this one (Ctrl-C), then <CopyLine text="nomad demo" /> makes it and opens the Console on it.</p>)}
         {hello.exists && (
           <p className="text-sm text-amber-600 dark:text-amber-400">There is a nomad.toml here already ({hello.config_file}): writing keeps it beside the new one.</p>
         )}
@@ -578,11 +592,42 @@ function Review({ look, a, hello, onWritten }) {
             <pre className="mt-2 max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs">{preview.text}</pre>
           </details>
           <button type="button" className={`${primary} w-full`} onClick={write} disabled={busy}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Write it and start
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {hello.demo ? 'Finish (the demo writes nothing)' : 'Write it and start'}
           </button>
         </>
       )}
     </Box>
+  )
+}
+
+// ── Done, in the demo: what a real setup would have done ─────────────
+function DemoDone({ written, again }) {
+  const tick = (children) => <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" /><span>{children}</span></li>
+  return (
+    <div className="space-y-4">
+      <Box title="That's the setup" icon={CheckCircle2} note="In a real one, on the lab's machine, nomad would now have done this. In the demo, none of it happened.">
+        <ul className="space-y-1 text-sm">
+          {tick(<>Written the settings: <span className="font-mono text-xs">{written.config_file}</span></>)}
+          {tick(<>Added to the crontab, for readings every 5 minutes: <CopyLine text={written.cron.line} /></>)}
+          {tick(<>Started the Console on this same address, and made invitations for {written.people.join(', ')}</>)}
+          {written.condo_check && tick(<>Left one thing to run, for the condo: <CopyLine text={written.condo_check} /></>)}
+        </ul>
+        <details className="text-sm" open>
+          <summary className="cursor-pointer text-muted-foreground">The settings file it would write</summary>
+          <pre className="mt-2 max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs">{written.text}</pre>
+        </details>
+        {written.usernames?.length > 0 && (
+          <div className="text-sm space-y-1">
+            <p>And, once the condo is one of the lab's sites, the people with another username there:</p>
+            <pre className="rounded-md bg-muted p-3 text-xs">{['[usernames]', ...written.usernames].join('\n')}</pre>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <a href="/login" className={primary}>Back to the demo's people</a>
+          <button type="button" className={quiet} onClick={again}>Start again</button>
+        </div>
+      </Box>
+    </div>
   )
 }
 

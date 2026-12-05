@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { cap } from '@/lib/words'
-import { Loader2, LogIn } from 'lucide-react'
+import { Loader2, LogIn, Wrench } from 'lucide-react'
 import { useTheme } from '@/hooks/useTheme'
 import hero from '@/assets/nomad-hero.webp'
 import { saveSession, sitePath } from '@/lib/session'
@@ -122,8 +122,10 @@ export function LoginPage({ onLogin }) {
   const sso = !!status?.sso
   const passwords = status ? (status.password || 'on') : null      // on | local | off
 
-  // The demo's people (fix 57): one click each, on a demo only.
+  // The demo's people (fix 57): one click each, on a demo only. A demo has
+  // no passwords, and no session of its own to have been ended (1.73.1).
   const cast = Array.isArray(status?.demo) ? status.demo : []
+  const demo = cast.length > 0
   const signInAs = async (who) => {
     setLoading(true)
     setError(null)
@@ -178,8 +180,13 @@ export function LoginPage({ onLogin }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="w-full max-w-sm space-y-6">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4 py-8">
+      {/* One column on a phone; on a wider screen (1.73.1) the Console and
+          the institution on the left, signing in on the right, so the page
+          fits a screen without scrolling. */}
+      <div className={`w-full max-w-sm space-y-6 md:grid md:items-center md:gap-10 md:space-y-0 ${
+        demo ? 'md:max-w-5xl md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]'
+             : 'md:max-w-3xl md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]'}`}>
         {/* Logo — hero banner (contains the NØMAÐ wordmark), with what the
             name stands for under the wordmark (styles in index.css) */}
         <div className="text-center space-y-3">
@@ -223,12 +230,10 @@ export function LoginPage({ onLogin }) {
               )}
             </div>
           )}
-          <p className="text-sm text-muted-foreground">
-            {finishing ? 'Finishing sign-in…' : 'Sign in to your account'}
-          </p>
           {/* Where signing in leads (fix 105): [console.branding] about, or the Console's own words. */}
+          {/* (In the demo each person's card says it, so a phone skips this.) */}
           {!finishing && brand?.about?.length > 0 && (
-            <div className="text-left rounded-lg border border-border/70 px-4 py-3">
+            <div className={`text-left rounded-lg border border-border/70 px-4 py-3 ${demo ? 'hidden md:block' : ''}`}>
               <p className="text-xs text-muted-foreground mb-1.5">With your account you see:</p>
               <ul className="space-y-1 text-xs text-foreground/90">
                 {brand.about.map((line) => (
@@ -243,31 +248,45 @@ export function LoginPage({ onLogin }) {
         </div>
 
         {finishing || !status ? (
-          <div className="flex justify-center py-6">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            {finishing && 'Finishing sign-in…'}
           </div>
         ) : (
           <div className="rounded-lg border border-border bg-card p-6 space-y-4">
-            {cast.length > 0 && (
-              <div className="space-y-2">
+            {demo ? (
+              <div className="space-y-3">
                 <div>
                   <p className="text-sm font-semibold">A demo: sign in as one of its people</p>
-                  <p className="text-xs text-muted-foreground">Made-up data from <code>nomad demo --console</code>. Each sees the Console as that person would.</p>
+                  <p className="text-xs text-muted-foreground">Made-up people and machines, from <code>nomad demo</code>. Each sees the Console as that person would; none has a password.</p>
                 </div>
-                <ul className="space-y-1.5" aria-label="The demo's people">
+                <ul className="grid gap-2 sm:grid-cols-2" aria-label="The demo's people">
                   {cast.map((p) => (
                     <li key={p.user}>
                       <button type="button" disabled={loading} onClick={() => signInAs(p.user)}
-                        className="w-full rounded-md border border-border px-3 py-2 text-left hover:bg-accent disabled:opacity-60">
-                        <span className="text-sm font-medium">{p.label}</span>
-                        <span className="ml-2 font-mono text-xs text-muted-foreground">{p.user}</span>
+                        className="flex h-full w-full flex-col items-start rounded-md border border-border px-3 py-2 text-left hover:bg-accent disabled:opacity-60">
+                        <span>
+                          <span className="text-sm font-medium">{p.label}</span>
+                          <span className="ml-2 font-mono text-xs text-muted-foreground">{p.user}</span>
+                        </span>
                         {p.about && <span className="block text-xs text-muted-foreground">{p.about}</span>}
                       </button>
                     </li>
                   ))}
                 </ul>
-                {passwords !== 'off' && <div className="border-t border-border pt-2 text-xs text-muted-foreground">Or with a password:</div>}
+                {status.demo_setup && (
+                  <a href={status.demo_setup}
+                     className="flex items-start gap-3 rounded-md border border-brand-500/50 bg-brand-500/5 px-3 py-2.5 hover:bg-brand-500/10">
+                    <Wrench className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" aria-hidden="true" />
+                    <span>
+                      <span className="text-sm font-medium">Set nomad up: try it on the demo's machines</span>
+                      <span className="block text-xs text-muted-foreground">The pages a PI goes through to set nomad up for a lab, on the Grace Lab's made-up machines. Nothing is written.</span>
+                    </span>
+                  </a>
+                )}
               </div>
+            ) : (
+              <p className="text-sm font-semibold">Sign in to your account</p>
             )}
             {sso && (
               <button
@@ -279,7 +298,7 @@ export function LoginPage({ onLogin }) {
               </button>
             )}
 
-            {why && !error && (
+            {why && !error && !demo && (
               <div role="status" className="text-sm rounded-md border border-border bg-muted/40 px-3 py-2">
                 {why}
               </div>
@@ -291,7 +310,7 @@ export function LoginPage({ onLogin }) {
               </div>
             )}
 
-            {passwords !== 'off' && (
+            {passwords !== 'off' && !demo && (
               <form onSubmit={handleSubmit} className="space-y-4">
                 {sso && <div className="border-t border-border" />}
                 {passwords === 'local' && (
@@ -339,7 +358,7 @@ export function LoginPage({ onLogin }) {
               </form>
             )}
 
-            {!sso && passwords === 'off' && (
+            {!sso && passwords === 'off' && !demo && (
               <p className="text-sm text-muted-foreground">
                 Sign-in is not available from this address right now. If this keeps happening, tell
                 the Console's administrator.

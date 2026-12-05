@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.74.0 (December 2026)
+
+- **The setup, tried in the demo:** the demo's sign-in page offers **Set
+  nomad up: try it on the demo's machines**, beside its people. It walks
+  through the same screens as `nomad init --web`, for the demo's lab as its
+  PI would set it up from one of its workstations: what nomad finds by
+  itself (two workstations, one of them waiting for its key, with the line
+  that fixes it and **Try again**; the lab's storage server; a Mac it can't
+  read; a machine that doesn't answer), the lab's people, the condo on
+  another school's cluster with its check, the student with another
+  username there, a test email, and the settings file it would write. The
+  screens, their checks and the file are a real setup's; nothing is
+  written, started or sent ([Quick Start](quickstart.md#try-it-without-a-cluster)).
+- **The sign-in page, shorter:** on a computer, the Console's picture and the
+  institution on the left and signing in on the right, so it fits a screen;
+  the demo's people in rows of two, with no password boxes (no one in the
+  demo has a password). A phone keeps one column.
+- **The demo's Console starts on port 8800** (the first free from it), not
+  8000: a browser keeps one sign-in per address, and `localhost:8000` is
+  often a real Console through an ssh tunnel, so the two signed each other
+  out ("The Console was updated: please sign in again").
+
 ## v1.73.0 (December 2026)
 
 - **The demo, in one command:** `nomad demo` makes a demo in `~/nomad-demo`

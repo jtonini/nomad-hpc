@@ -69,6 +69,7 @@ class Session:
         self.lab = None              # the Lab written, for the Console's start
         self.mails = 0
         self.stop = lambda: None     # set by run(): ends the setup app
+        self.demo = False            # the demo's walk-through (nomad.setup.tryout): writes nothing
 
     def expired(self) -> bool:
         return self.now() - self.started > LIFETIME
@@ -295,6 +296,8 @@ def test_mail(s: Session, body: dict, send=None) -> dict:
                                 "starttls": str(body.get("starttls") or ""), "from": sender})
     except (TypeError, ValueError) as e:
         raise SetupError(str(e)) from None
+    if s.demo:                                   # the walk-through sends nothing
+        return {"sent": False, "why": "this is the demo, which sends no email"}
     msg = EmailMessage()
     msg["To"], msg["Subject"] = to, "NØMAÐ: a test from its setup"
     msg.set_content(f"This is a test from nomad init --web on {here_fqdn()}.\n"
@@ -311,7 +314,7 @@ def test_mail(s: Session, body: dict, send=None) -> dict:
 
 def make_app(s: Session, web: Path | None = None, run=None, find=None, probe=None, condo=None,
              send=None):
-    from fastapi import Body, FastAPI, HTTPException, Request
+    from fastapi import FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
 
@@ -332,92 +335,12 @@ def make_app(s: Session, web: Path | None = None, run=None, find=None, probe=Non
             if origin and origin not in origins:
                 return JSONResponse({"detail": "Not from the setup's own page."}, status_code=403)
         if request.url.path.startswith("/api/setup/"):
-            key = request.headers.get(HEADER, "")
-            if not hmac.compare_digest(key.encode(), s.key.encode()):
-                return JSONResponse({"detail": "This setup link isn't right: open the whole link "
-                                               "`nomad init --web` printed."}, status_code=403)
-            if s.expired():
-                return JSONResponse({"detail": "This setup link has expired: run nomad init --web "
-                                               "again."}, status_code=403)
+            why = refused(s, request.headers.get(HEADER, ""))
+            if why:
+                return JSONResponse({"detail": why}, status_code=403)
         return await call_next(request)
 
-    def _bad(e: Exception):
-        raise HTTPException(status_code=400, detail=str(e))
-
-    @app.get("/api/setup/hello")
-    def hello():
-        return {"user": me, "host": here, "fqdn": here_fqdn(), "port": s.port,
-                "config_file": str(s.config_file), "exists": s.config_file.exists(),
-                "left_s": max(0, int(LIFETIME - (s.now() - s.started))), "written": s.written}
-
-    @app.post("/api/setup/look")
-    def look_start():
-        if s.written:
-            raise HTTPException(409, "Set up already")
-        s.start_look(find)
-        return look_view(s)
-
-    @app.get("/api/setup/look")
-    def look_now():
-        return look_view(s)
-
-    @app.post("/api/setup/try")
-    def try_one(body: dict = Body(...)):
-        name = str(body.get("name") or "").strip()
-        user = str(body.get("user") or "").strip()
-        if not LK._HOSTNAME.match(name) or (user and not re.match(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$", user)):
-            raise HTTPException(400, f"{name[:60]!r} isn't a machine's name")
-        old = next((m for m in (s.found.machines if s.found else []) if m.name == name), None)
-        m = LK.Machine(name=name, sources=(old.sources if old else ["typed"]),
-                       user=user or (old.user if old else ""))
-        got = (probe or LK.probe_machine)(m)
-        if s.found is not None:
-            s.found.machines = [x for x in s.found.machines if x.name != name] + [got]
-        return machine_view(got)
-
-    @app.post("/api/setup/condo-check")
-    def condo_check(body: dict = Body(...)):
-        from nomad.condo import access_check as C
-        host = str(body.get("host") or "").strip()
-        account = str(body.get("account") or "").strip() or None
-        partition = str(body.get("partition") or "").strip() or None
-        try:
-            r = (condo or C.run_check)(host, account, partition, here=False, ask=None)
-        except C.CheckError as e:
-            _bad(e)
-        return {"lines": C.report(r) + [""] + C.advice(r)}
-
-    @app.post("/api/setup/test-mail")
-    def mail(body: dict = Body(...)):
-        try:
-            return test_mail(s, body, send)
-        except SetupError as e:
-            _bad(e)
-
-    @app.post("/api/setup/preview")
-    def preview(body: dict = Body(...)):
-        from nomad import pi_lab as P
-        try:
-            lab = lab_from(body.get("answers"), s, me, here)
-            text, said = P.config_text(lab, s.data_dir, s.config_file, here)
-        except (SetupError, ValueError) as e:
-            _bad(e)
-        return {"text": text, "said": said, "people": lab.people, "pi": lab.pi,
-                "condo_check": condo_line(lab)}
-
-    @app.post("/api/setup/write")
-    def write_it(body: dict = Body(...)):
-        with s.lock:
-            if s.written:
-                raise HTTPException(409, "Set up already")
-            try:
-                lab = lab_from(body.get("answers"), s, me, here)
-                s.written = write(lab, s, here, me, run=run)
-            except (SetupError, ValueError) as e:
-                _bad(e)
-            s.lab = lab
-        threading.Timer(1.5, s.stop).start()      # then the Console takes the port
-        return s.written
+    add_routes(app, s, me, here, here_fqdn(), run=run, find=find, probe=probe, condo=condo, send=send)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST"])
     def nothing(rest: str):
@@ -440,6 +363,110 @@ def make_app(s: Session, web: Path | None = None, run=None, find=None, probe=Non
         return FileResponse(str(index), headers={"Cache-Control": "no-store"})
 
     return app
+
+
+def refused(s: Session, key: str) -> str:
+    """Why a request with this key isn't answered ("" when it is)."""
+    if not hmac.compare_digest(key.encode(), s.key.encode()):
+        return "This setup link isn't right: open the whole link `nomad init --web` printed."
+    if s.expired():
+        return "This setup link has expired: run nomad init --web again."
+    return ""
+
+
+def add_routes(app, s: Session, me: str, here: str, fqdn: str, run=None, find=None, probe=None,
+               condo=None, send=None, writer=None, dependencies=()):
+    """The setup's /api/setup/* on APP: the setup app's own (make_app), and
+    the demo's walk-through in the demo's Console (nomad.setup.tryout, with
+    its own machines and a WRITER that writes nothing)."""
+    from fastapi import APIRouter, Body, HTTPException
+
+    router = APIRouter(prefix="/api/setup", dependencies=list(dependencies))
+    writer = writer or write
+
+    def _bad(e: Exception):
+        raise HTTPException(status_code=400, detail=str(e))
+
+    @router.get("/hello")
+    def hello():
+        return {"user": me, "host": here, "fqdn": fqdn, "port": s.port,
+                "config_file": str(s.config_file), "exists": s.config_file.exists() and not s.demo,
+                "left_s": max(0, int(LIFETIME - (s.now() - s.started))), "written": s.written,
+                "demo": s.demo}
+
+    @router.post("/look")
+    def look_start():
+        if s.written:
+            raise HTTPException(409, "Set up already")
+        s.start_look(find)
+        return look_view(s)
+
+    @router.get("/look")
+    def look_now():
+        return look_view(s)
+
+    @router.post("/try")
+    def try_one(body: dict = Body(...)):
+        name = str(body.get("name") or "").strip()
+        user = str(body.get("user") or "").strip()
+        if not LK._HOSTNAME.match(name) or (user and not re.match(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$", user)):
+            raise HTTPException(400, f"{name[:60]!r} isn't a machine's name")
+        old = next((m for m in (s.found.machines if s.found else []) if m.name == name), None)
+        m = LK.Machine(name=name, sources=(old.sources if old else ["typed"]),
+                       user=user or (old.user if old else ""))
+        got = (probe or LK.probe_machine)(m)
+        if s.found is not None:
+            s.found.machines = [x for x in s.found.machines if x.name != name] + [got]
+        return machine_view(got)
+
+    @router.post("/condo-check")
+    def condo_check(body: dict = Body(...)):
+        from nomad.condo import access_check as C
+        host = str(body.get("host") or "").strip()
+        account = str(body.get("account") or "").strip() or None
+        partition = str(body.get("partition") or "").strip() or None
+        try:
+            r = (condo or C.run_check)(host, account, partition, here=False, ask=None)
+        except C.CheckError as e:
+            _bad(e)
+        return {"lines": C.report(r) + [""] + C.advice(r)}
+
+    @router.post("/test-mail")
+    def mail(body: dict = Body(...)):
+        try:
+            return test_mail(s, body, send)
+        except SetupError as e:
+            _bad(e)
+
+    @router.post("/preview")
+    def preview(body: dict = Body(...)):
+        from nomad import pi_lab as P
+        try:
+            lab = lab_from(body.get("answers"), s, me, here)
+            text, said = P.config_text(lab, s.data_dir, s.config_file, here)
+        except (SetupError, ValueError) as e:
+            _bad(e)
+        return {"text": text, "said": said, "people": lab.people, "pi": lab.pi,
+                "condo_check": condo_line(lab)}
+
+    @router.post("/write")
+    def write_it(body: dict = Body(...)):
+        with s.lock:
+            if s.written:
+                raise HTTPException(409, "Set up already")
+            try:
+                lab = lab_from(body.get("answers"), s, me, here)
+                done = writer(lab, s, here, me, run=run)
+            except (SetupError, ValueError) as e:
+                _bad(e)
+            if s.demo:                        # the walk-through: written nowhere, kept by no one
+                return done
+            s.written, s.lab = done, lab
+        threading.Timer(1.5, s.stop).start()      # then the Console takes the port
+        return s.written
+
+    app.include_router(router)
+    return router
 
 
 # ── Running it, then the Console ─────────────────────────────────────

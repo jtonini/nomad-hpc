@@ -90,6 +90,11 @@ browser never sends to a server. From your own computer, open the ssh line it
 prints first (`ssh -N -L PORT:localhost:PORT you@this-machine`), then the
 link. `--web-port` picks the port, which the Console then keeps.
 
+To see these screens before setting anything up, `nomad demo` (see
+[Quick Start](quickstart.md#try-it-without-a-cluster)) offers them on its
+sign-in page: **Set nomad up: try it on the demo's machines** walks through
+them for the demo's lab, on its made-up machines, and writes nothing.
+
 ## Opening the Console
 
 The Console listens on its own machine only. Each person opens it through
