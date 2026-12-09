@@ -15,7 +15,7 @@ import {
   Building2, Cpu, MonitorPlay, Network, Bell, Route, Lightbulb, FileBarChart,
   UsersRound, BrainCircuit, ClipboardCheck, SquareTerminal, Activity, Cloud,
   BookOpen, Bug, Library, Settings, Monitor, ShieldAlert, Send, PieChart, Tv, FileText, ScrollText, LifeBuoy,
-  FolderOpen, KeyRound, Terminal,
+  FolderOpen, KeyRound, Terminal, IdCard,
 } from 'lucide-react'
 
 const STAFF = ['admin', 'operator']
@@ -58,6 +58,10 @@ export function menuFor(ctx) {
         // Staff: found on Home's cards and in search, not in the menu.
         { ...doing, hidden: staff },
         { label: 'My storage', to: '/storage', icon: HardDrive, hidden: staff },
+        // Your account on each cluster, and asking for one (nomad 1.76.0): where people
+        // ask for their own ([console.labs.accounts] people_ask), or a PI asked for one.
+        { label: 'My accounts', to: '/accounts', icon: IdCard, hidden: staff || !ctx.accounts,
+          words: 'account accounts request new access join lab sponsor' },
       ],
     },
   ]

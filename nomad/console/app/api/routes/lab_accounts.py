@@ -18,6 +18,21 @@ is kept, with what became of each account.
                                          them (?since=&until=&site=)
     GET  /api/v1/lab/accounts/report.csv staff: the same, one row per account (audited)
 
+People ask for their own account (nomad 1.76.0, where [console.labs.accounts]
+people_ask is on); their PI approves it, and it becomes the PI's request:
+
+    GET  /api/v1/lab/accounts/mine       anyone: their accounts on each cluster, what is
+                                         asked for them, their own asks (?brief=true: whether
+                                         to offer it at all, and how many are open)
+    GET  /api/v1/lab/accounts/labs       anyone, where people ask: the labs to name as theirs
+                                         (each lab's key, name and its PIs' names: never a
+                                         group's name, which often holds a NetID)
+    POST /api/v1/lab/accounts/ask        anyone: {lab (its key), sites, note?}: their own ask,
+                                         to the PI
+    POST /api/v1/lab/accounts/ask/withdraw  the person who asked: {ask}
+    POST /api/v1/lab/accounts/ask/decide the lab's PI: {ask, approve, note?} (a note to say
+                                         why not): approved, it goes to research computing
+
 Each request has a number, as a ticket system's (fix 108; nomad 1.44.0):
 REQ-0012, ``ref`` in each request ([console.tickets] prefix). With an older
 nomad there is no ``ref`` (the page shows #12), no search and no report.
@@ -65,6 +80,9 @@ NEED_NUMBERS = ("Request numbers, the search and the report come with nomad 1.44
 CHECKS_PER_HOUR = 40           # a PI's checks against the directory, per hour
 _checks: dict = {}
 _checks_lock = threading.Lock()
+LABS_FOR = 600                 # seconds the labs people choose from are kept before read again
+_labs_kept: dict = {}
+_labs_lock = threading.Lock()
 
 
 def _ar():
@@ -140,6 +158,63 @@ def _me(caller: dict) -> str:
     return (caller.get("username") or "").strip().lower()
 
 
+def _report():
+    """report.toml's settings (the condos), as the lab check reads them; None when they can't be read."""
+    from nomad.console.app.services import condos as condo_svc
+    try:
+        report, problem = condo_svc.load_settings()
+        return None if problem else report
+    except Exception:                  # noqa: BLE001 -- no report.toml: labs without their condos
+        return None
+
+
+def _lab_choices(D, config, cs, conn) -> tuple[list, dict]:
+    """(the labs a person may name as theirs, as account_requests.lab_choices
+    says them; {lab: its PIs' NetIDs}), kept LABS_FOR seconds: working
+    them out reads the groups and the condos."""
+    from nomad import account_requests as A
+    from nomad import lab_check as L
+    now = time.monotonic()
+    with _labs_lock:
+        got = _labs_kept.get("labs")
+        if got and now - got[0] < LABS_FOR:
+            return got[1], got[2]
+    labs = L.labs(conn, config, _report(), cs, alone=True) if conn is not None else []
+    leaders = sorted({n for lab in labs for n in lab.leaders})
+    names: dict = {}
+    try:
+        names = D.Directory(D.settings(config)).by_netids(leaders) if leaders else {}
+    except Exception:                  # noqa: BLE001 -- the directory down: their NetIDs instead
+        names = {}
+    for n in leaders:
+        if not names.get(n):
+            got_name, _ = L.name_of(n, cs)
+            if got_name:
+                names[n] = " ".join(got_name)
+    choices = A.lab_choices(labs, names)
+    pis = {lab.group: list(lab.leaders) for lab in labs}
+    with _labs_lock:
+        _labs_kept["labs"] = (now, choices, pis)
+    return choices, pis
+
+
+def _key(group: str) -> str:
+    """A lab as a person's page names it: not its group's name, which often
+    holds its PI's NetID."""
+    import hashlib
+    return hashlib.sha256(("nomad-lab:" + group).encode()).hexdigest()[:16]
+
+
+def _shown(choices: list) -> list:
+    """The labs a person picks from: each one's key, name and PIs' names;
+    only those whose PIs all have a name (a NetID isn't shown)."""
+    return [{"key": _key(c["lab"]), "label": c["label"], "pis": c["pis"]} for c in choices if c.get("named")]
+
+
+def _people_ask(s) -> bool:
+    return bool(s.enabled and getattr(s, "people_ask", False))
+
+
 def _pi_only(caller: dict, group: str, led: set):
     if caller.get("view_as_by"):
         raise HTTPException(status_code=403, detail="Viewing as someone is read only.")
@@ -180,12 +255,27 @@ async def lab_accounts(group: str | None = Query(None, max_length=64), caller: d
                    "labs": []}
             if not s.enabled:
                 return out
+            if _people_ask(s):
+                out["people_ask"] = True
             rec = A.open_records(rec_path)
             try:
                 for g in ([group] if group is not None else sorted(led)):
                     # leads: its PI's card, shown read only under View as (fix 107)
+                    asks = A.asks(rec, lab=g, s=s) if hasattr(A, "asks") else []
+                    if asks:
+                        have = A.has_account(conn, sorted({a["netid"] for a in asks if a["state"] == "waiting"}),
+                                             _sites(A, s, conn))
+                        for a in asks:
+                            a["has"] = have.get(a["netid"], []) if a["state"] == "waiting" else []
+                    reqs = _requests(A, rec, s, lab=g)
+                    # A request that was someone's own ask, approved (nomad 1.76.0): its note is theirs.
+                    approved = {a["id"] for a in asks if a["state"] == "approved"}
+                    for r in reqs:
+                        if r["id"] in approved:
+                            r["their_own"] = True
                     out["labs"].append({"lab": g, "may_ask": g in led and not caller.get("view_as_by"),
-                                        "leads": g in led, "requests": _requests(A, rec, s, lab=g)})
+                                        "leads": g in led, "requests": reqs,
+                                        **({"asks": asks} if asks or _people_ask(s) else {})})
             finally:
                 _close(rec)
             return out
@@ -444,7 +534,13 @@ async def lab_accounts_all(days: int = Query(90, ge=1, le=730), q: str | None = 
             if q is None:
                 reqs.sort(key=lambda r: (r["open"] == 0, -r["id"]))
             ds = D.settings(config)
+            rec = A.open_records(rec_path)
+            try:
+                waiting_asks = A.asks(rec, state="waiting", s=s) if hasattr(A, "asks") else []
+            finally:
+                _close(rec)
             return {"on": s.enabled, "sites": _sites(A, s, conn) if s.enabled else [], "notify": list(s.notify),
+                    "people_ask": _people_ask(s), "asks_waiting": waiting_asks,
                     "reviewing": cs.reviewing, "problems": list(s.problems) + list(ds.problems),
                     "directory": bool(ds.on), "requests": reqs, "numbered": _numbered(A),
                     "example": A.ref_of(12, s) if _numbered(A) else "#12", "q": q,
@@ -514,14 +610,20 @@ async def lab_accounts_close(body: Close, caller: dict = Depends(_staff)):
         try:
             more = {"s": s} if _numbered(A) else {}
             done = [A.close(rec, body.request, n, site, body.state, by=who, note=note, **more) for n, site in items]
+            person = A.person_of(rec, body.request, s) if hasattr(A, "person_of") else None
         finally:
             rec.close()
-        return done, A.tell_pi(config, cs, s, req, done)
+        email = A.tell_pi(config, cs, s, req, done)
+        # A person's own ask, approved by the PI (nomad 1.76.0): they hear too.
+        told = A.tell_person(config, cs, s, person, [d for d in done if d["netid"] == person["netid"]]) \
+            if person is not None else None
+        return done, email, told
     try:
-        done, email = await run_in_threadpool(keep)
+        done, email, told = await run_in_threadpool(keep)
     except A.RequestError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-    return {"status": body.state, "accounts": done, "email": email}
+    return {"status": body.state, "accounts": done, "email": email,
+            **({"email_person": told} if told is not None else {})}
 
 
 # --- the report (fix 108; nomad 1.44.0) -------------------------------------------------
@@ -585,3 +687,283 @@ async def lab_accounts_report_csv(since: str | None = Query(None, max_length=10)
     name = f"account-requests-{first.isoformat()}-to-{last.isoformat()}" + (f"-{site}" if site else "") + ".csv"
     return Response(content="\ufeff" + A.csv_text(rows), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+# --- people ask for their own account (nomad 1.76.0) ------------------------------------
+
+DEMO_MAIL = "demo"             # what an email "did" in the demo, which sends none
+
+
+def _demo() -> bool:
+    """The Console runs `nomad demo`'s made-up world: no email goes anywhere."""
+    try:
+        from nomad.console.app.core.config import settings
+        return bool(settings.DEMO)
+    except Exception:                  # noqa: BLE001
+        return False
+
+
+def _directory_name(D, config, who: str) -> str | None:
+    try:
+        return (D.Directory(D.settings(config)).by_netids([who]) or {}).get(who)
+    except Exception as exc:           # noqa: BLE001
+        raise _directory_error(D, exc) from None
+
+
+def brief_for(who: str) -> dict:
+    """Whether ``who`` may ask for their own account here (``ask``), and how
+    many of theirs are open: asks waiting for their PI, accounts asked for
+    and not yet made. Cheap: only the requests' own small database."""
+    A, D, config, cs, s, conn, rec_path = _context()
+    _close(conn)
+    if not s.enabled or not who:
+        return {"on": False, "ask": False, "open": 0, "any": False}
+    rec = A.open_records(rec_path)
+    try:
+        reqs = A.for_person(rec, who, s) if hasattr(A, "for_person") else []
+        mine = A.asks(rec, netid=who, s=s) if hasattr(A, "asks") else []
+    finally:
+        _close(rec)
+    open_ = sum(1 for a in mine if a["state"] == "waiting") + \
+        sum(1 for r in reqs for x in r["accounts"] if x["state"] == "asked")
+    return {"on": True, "ask": _people_ask(s), "open": open_, "any": bool(reqs or mine)}
+
+
+@router.get("/mine")
+async def lab_accounts_mine(brief: bool = Query(False), caller: dict = Depends(require_user)):
+    """The caller's accounts: on each cluster accounts are asked for on,
+    whether nomad sees theirs (``have``), what a PI asked for them
+    (``requests``: only their own accounts in each), and their own asks.
+    ``ask``: whether they may ask for one themselves. ``brief``: only
+    whether to offer the page, and how many are open (for the menu)."""
+    who = _me(caller)
+    if brief:
+        return await run_in_threadpool(brief_for, who)
+
+    def work():
+        A, D, config, cs, s, conn, rec_path = _context()
+        try:
+            ask = _people_ask(s)
+            out = {"on": bool(s.enabled), "ask": ask, "welcome": getattr(s, "welcome", "") or None,
+                   "sites": [], "have": [], "requests": [], "asks": []}
+            if not s.enabled or not who:
+                return out
+            rec = A.open_records(rec_path)
+            try:
+                reqs = A.for_person(rec, who, s) if hasattr(A, "for_person") else []
+                mine = A.asks(rec, netid=who, s=s) if hasattr(A, "asks") else []
+            finally:
+                _close(rec)
+            open_ = sum(1 for a in mine if a["state"] == "waiting") + \
+                sum(1 for r in reqs for x in r["accounts"] if x["state"] == "asked")
+            sites = _sites(A, s, conn)
+            choices, _ = _lab_choices(D, config, cs, conn) if (mine or reqs) else ([], {})
+            label = {c["lab"]: c["label"] for c in choices if c.get("named")}
+            # A lab by its name, not its group's (which often holds its PI's NetID);
+            # who decided, not said: the lab's name says whose.
+            for x in mine + reqs:
+                x["lab_label"] = label.get(x.pop("lab"), "your PI's lab")
+                x.pop("decided_by", None)
+            out.update(sites=sites, have=A.has_account(conn, [who], sites).get(who, []), requests=reqs, asks=mine,
+                       open=open_)
+            return out
+        finally:
+            _close(conn)
+    return await run_in_threadpool(work)
+
+
+@router.get("/labs")
+async def lab_accounts_labs(caller: dict = Depends(require_user)):
+    """The labs a person may name as theirs when asking for an account: each
+    lab's name and its PIs' names (not the labs they lead themselves)."""
+    who = _me(caller)
+
+    def work():
+        A, D, config, cs, s, conn, rec_path = _context()
+        try:
+            if not _people_ask(s):
+                raise HTTPException(status_code=409, detail="People don't ask for their own accounts here: "
+                                                            "their PI asks for them.")
+            choices, _ = _lab_choices(D, config, cs, conn)
+            mine = _led(conn, config, who)
+            shown = _shown([c for c in choices if c["lab"] not in mine])
+            return {"labs": shown, "unnamed": sum(1 for c in choices if not c.get("named") and c["lab"] not in mine)}
+        finally:
+            _close(conn)
+    return await run_in_threadpool(work)
+
+
+class OwnAsk(BaseModel):
+    lab: str = Field(..., max_length=16)          # its key, from GET /labs
+    sites: list[str] = Field(..., min_length=1, max_length=20)
+    note: str | None = Field(None, max_length=600)
+
+
+@router.post("/ask")
+async def lab_accounts_ask(body: OwnAsk, caller: dict = Depends(require_user)):
+    """The caller asks for their own account, as a member of a lab: kept
+    (with its number) once the audit log has it, and the lab's PI emailed.
+    Nothing goes to research computing until the PI approves it."""
+    if not re.fullmatch(r"[0-9a-f]{16}", body.lab):
+        raise HTTPException(status_code=400, detail="Not a lab.")
+    sites = sorted({x.strip() for x in body.sites})
+    if not all(_SITE.fullmatch(x) for x in sites):
+        raise HTTPException(status_code=400, detail="Not a cluster.")
+    if caller.get("view_as_by"):
+        raise HTTPException(status_code=403, detail="Viewing as someone is read only.")
+    who = _me(caller)
+    if not _NETID.fullmatch(who):
+        raise HTTPException(status_code=400, detail=f"Your {words()['username']} isn't one an account can have.")
+
+    def check():
+        A, D, config, cs, s, conn, rec_path = _context()
+        try:
+            if not _people_ask(s):
+                raise HTTPException(status_code=409, detail="People don't ask for their own accounts here: "
+                                                            "their PI asks for them.")
+            choices, pis = _lab_choices(D, config, cs, conn)
+            group = next((c["lab"] for c in choices if c.get("named") and _key(c["lab"]) == body.lab), None)
+            if group is None:
+                raise HTTPException(status_code=400, detail="That isn't a lab you can name here.")
+            if who in pis[group]:
+                raise HTTPException(status_code=400, detail="You lead that lab: ask for accounts on its My lab page.")
+            allowed = _sites(A, s, conn)
+            bad = [x for x in sites if x not in allowed]
+            if bad:
+                raise HTTPException(status_code=400, detail=f"{', '.join(bad)}: not a cluster accounts are asked for here.")
+            name = _directory_name(D, config, who)
+            if not name:
+                raise HTTPException(status_code=400, detail="You aren't in the campus directory, so an account "
+                                                            "can't be asked for you here: ask research computing.")
+            have = A.has_account(conn, [who], allowed).get(who, [])
+            label = next(c["label"] for c in choices if c["lab"] == group)
+            return A, config, cs, s, rec_path, allowed, name, have, label, pis[group], group
+        finally:
+            _close(conn)
+    A, config, cs, s, rec_path, allowed, name, have, label, leaders, group = await run_in_threadpool(check)
+    await _audit(who, "account_ask", group, {"sites": sites})
+
+    def keep():
+        rec = A.open_records(rec_path, write=True)
+        try:
+            a = A.ask_own(rec, who, name, group, sites, s, note=body.note, allowed_sites=allowed, have=have)
+        finally:
+            rec.close()
+        return a, DEMO_MAIL if _demo() else A.tell_pi_of_ask(config, cs, s, a, label, leaders)
+    try:
+        a, email = await run_in_threadpool(keep)
+    except A.RequestError as e:
+        raise HTTPException(status_code=400, detail=str(e)[:1].upper() + str(e)[1:] + ".") from None
+    if email != "sent":
+        log.warning("account ask %s kept; the email to the PI: %s", a["ref"], email)
+    try:
+        from nomad.console.app.models.activity import log_action
+        await log_action(who, "account_asked", group, json.dumps({"ref": a["ref"], "ask": a["id"], "email": email}))
+    except Exception as e:             # noqa: BLE001 -- kept already: only its number is missing from the log
+        log.error("account ask %s: its number not in the audit log: %s", a["ref"], e)
+    a.pop("decided_by", None)
+    a.pop("lab", None)
+    return {"status": "waiting", "ask": {**a, "lab_label": label}, "email": email}
+
+
+class AskNumber(BaseModel):
+    ask: int = Field(..., ge=1)
+
+
+@router.post("/ask/withdraw")
+async def lab_accounts_ask_withdraw(body: AskNumber, caller: dict = Depends(require_user)):
+    """The person takes back their own ask while it waits for the PI."""
+    if caller.get("view_as_by"):
+        raise HTTPException(status_code=403, detail="Viewing as someone is read only.")
+    who = _me(caller)
+
+    def check():
+        A, D, config, cs, s, conn, rec_path = _context()
+        _close(conn)
+        rec = A.open_records(rec_path)
+        try:
+            a = A.ask_of(rec, body.ask, s) if rec is not None else None
+        finally:
+            _close(rec)
+        if a is None or a["netid"] != who:
+            raise HTTPException(status_code=404, detail="No such ask of yours.")
+        return A, s, rec_path, a
+    A, s, rec_path, a = await run_in_threadpool(check)
+    await _audit(who, "account_ask_withdraw", a["lab"], {"ref": a["ref"]})
+
+    def keep():
+        rec = A.open_records(rec_path, write=True)
+        try:
+            return A.withdraw_ask(rec, body.ask, who, s)
+        finally:
+            rec.close()
+    try:
+        got = await run_in_threadpool(keep)
+    except A.RequestError as e:
+        raise HTTPException(status_code=400, detail=str(e)[:1].upper() + str(e)[1:] + ".") from None
+    got.pop("decided_by", None)
+    got.pop("lab", None)
+    return {"status": "withdrawn", "ask": got}
+
+
+class Decide(BaseModel):
+    ask: int = Field(..., ge=1)
+    approve: bool
+    note: str | None = Field(None, max_length=600)
+
+
+@router.post("/ask/decide")
+async def lab_accounts_ask_decide(body: Decide, caller: dict = Depends(require_user)):
+    """The lab's PI approves a person's ask (it goes to research computing
+    as the PI's request, with its number, and research computing is
+    emailed), or not (a note says why); the person is emailed either way."""
+    who = _me(caller)
+    if not body.approve:
+        from nomad import account_requests as _A
+        if not _A.clean_note(body.note):
+            raise HTTPException(status_code=400, detail="Say why, in a note: the person reads it.")
+
+    def check():
+        A, D, config, cs, s, conn, rec_path = _context()
+        try:
+            rec = A.open_records(rec_path)
+            try:
+                a = A.ask_of(rec, body.ask, s) if rec is not None else None
+            finally:
+                _close(rec)
+            if a is None:
+                raise HTTPException(status_code=404, detail="No such ask.")
+            _pi_only(caller, a["lab"], _led(conn, config, who))
+            allowed = _sites(A, s, conn)
+            have = A.has_account(conn, [a["netid"]], allowed).get(a["netid"], [])
+            return A, config, cs, s, rec_path, a, allowed, have
+        finally:
+            _close(conn)
+    A, config, cs, s, rec_path, a, allowed, have = await run_in_threadpool(check)
+    await _audit(who, "account_ask_decide", a["lab"], {"ref": a["ref"], "approve": body.approve,
+                                                       **({"pi_view": True} if caller.get("pi_view") else {})})
+
+    def keep():
+        rec = A.open_records(rec_path, write=True)
+        try:
+            got = A.decide(rec, body.ask, body.approve, who, s, note=body.note, allowed_sites=allowed, have=have)
+        finally:
+            rec.close()
+        if _demo():
+            return got, DEMO_MAIL if got["request"] else None, DEMO_MAIL
+        staff = A.tell_staff(config, cs, s, got["request"]) if got["request"] else None
+        return got, staff, A.tell_person(config, cs, s, got["ask"])
+    try:
+        got, staff, person = await run_in_threadpool(keep)
+    except A.RequestError as e:
+        raise HTTPException(status_code=400, detail=str(e)[:1].upper() + str(e)[1:] + ".") from None
+    if got["request"]:
+        try:
+            from nomad.console.app.models.activity import log_action
+            await log_action(who, "lab_accounts_requested", a["lab"],
+                             json.dumps({"ref": a["ref"], "request": a["id"], "accounts": len(got["request"]["rows"]),
+                                         "email": staff, "asked_by_them": True}))
+        except Exception as e:         # noqa: BLE001
+            log.error("account request %s: its number not in the audit log: %s", a["ref"], e)
+    return {"status": "approved" if body.approve else "declined", "ask": got["ask"], "request": got["request"],
+            "email": staff, "email_person": person}

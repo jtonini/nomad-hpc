@@ -42,6 +42,54 @@ and the PI sees the request's number on the card.
 Someone who never logged in nor ran a job isn't seen by nomad, so "has an
 account" is a hint, not a promise either way.
 
+## People ask for their own account
+
+*nomad 1.76.0.* Where `people_ask = true`, someone signed in to the Console
+who has no account on a cluster asks for one themselves, on **Me, My
+accounts** (Home offers it too):
+
+1. they name their PI's lab, by its name or the PI's name (the list shows
+   each lab's name and its PIs' names, never a group's name, which often
+   holds a NetID; a lab whose PI the directory has no name for isn't
+   listed);
+2. they pick the clusters, and may add a note for the PI (what they will
+   work on, until when);
+3. the ask takes its number at once (REQ-0042), and the lab's PI is emailed.
+
+Nothing goes to Research Computing yet. The PI sees it on the lab's card on
+My lab, under **Asked for by people themselves**, and either:
+
+- **approves it**: it becomes the PI's own request, with the same number,
+  as if the PI had asked, and Research Computing is emailed as for any
+  request ("asked for an account, and the PI approved it"); or
+- **doesn't approve it**, with a note saying why (needed): the person is
+  emailed with it.
+
+The person sees each step on My accounts: waiting for their PI, approved
+(Research Computing is making it), not approved and why, made. When
+Research Computing closes the account, the person is emailed too, with
+`welcome` (how to start) when it was made. They can withdraw an ask while
+it waits for the PI. Staff see the asks still waiting, read only, at the top
+of Account requests: the PI decides, not staff.
+
+What is refused: a cluster the person has an account on already (nomad sees
+it), one asked for already (by them or their PI), a lab they lead
+themselves (a PI asks on My lab), someone the directory doesn't know, and
+more than three asks in a day. Under View as, it is read only.
+
+To turn it on, or off, on the hub:
+
+```
+sudo -u nomad nomad lab accounts people-ask on --welcome https://hpc.example.edu/start
+sudo -u nomad nomad lab accounts people-ask on --welcome https://hpc.example.edu/start --apply
+sudo -u nomad nomad lab accounts people-ask off --apply
+```
+
+The first shows what it would write; `--apply` writes it (with a copy of
+the file before). The Console reads it at each request: no restart.
+`nomad lab accounts list` lists the asks waiting for a PI under the
+requests.
+
 ## What Research Computing does
 
 Under **Admin, Labs, Account requests**, each request lists its people and
@@ -136,6 +184,19 @@ has what nomad needs in sssd.conf (`ldap_default_bind_dn`,
 `ldap_default_authtok`): the hub's install kit can copy them into the two
 places above, printing nothing of the password.
 
+### A list instead of a directory
+
+*nomad 1.76.0.* Where there is no directory to ask (a lab running nomad for
+itself, the demo), the people can be listed in nomad.toml instead, and nomad
+answers from the list alone:
+
+```toml
+[directory]
+people = { jdoe = "Jane Doe", bkim = "Bo Kim" }
+```
+
+`uri` or `people`, not both.
+
 ## Settings
 
 ```toml
@@ -145,6 +206,8 @@ sites = ["hpc1", "hpc2"]             # where a PI may ask (default: each site wi
 notify = ["hpc@example.edu"]         # new requests are emailed here
 most = 100                           # people in one request
 link = "https://nomad.example.edu/diagnostics?tab=labs"   # the Admin page, in the email to research computing
+people_ask = false                   # 1.76.0: people ask for their own account; their PI approves
+welcome = "https://hpc.example.edu/start"   # 1.76.0: how to start, in the email saying it is ready
 ```
 
 The PIs' emails go as the [lab membership check](lab-check.md)'s do: from

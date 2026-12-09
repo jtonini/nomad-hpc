@@ -28,6 +28,7 @@ import { MachineJobsNow } from '@/components/MachineRuns'
 import { LoginNodeNotice } from '@/components/LoginNodeCard'
 import { mergeLive, liveNotes } from '@/lib/liveJobs'
 import { accountWords, askFor, have, list, missing } from '@/lib/accounts'
+import { homeLine as accountLine } from '@/lib/labAccounts'
 
 import { q, jobLink, isRunning, ago, waitWords, asked, timeNow, outcome, endedWhat, nodesOf } from '@/lib/jobs'
 
@@ -158,6 +159,22 @@ function AskLine({ ask }) {
   )
 }
 
+// Where your own account request stands (nomad 1.76.0), from My accounts:
+// waiting for your PI, being made, not approved; nothing when there is
+// nothing to say.
+function MyAccountLine({ ask }) {
+  const asked = ask?.how === 'self' || ask?.open > 0
+  const { data } = useApi(asked ? '/v1/lab/accounts/mine' : null)
+  const line = accountLine(data)
+  if (!line || line.tone === 'ask') return null
+  return (
+    <p className={cn('mt-2', line.tone === 'no' ? 'text-orange-700 dark:text-orange-400' : '')}>
+      {line.text}{' '}
+      <Link to="/accounts" className="font-medium text-brand-400 hover:underline">Open My accounts</Link>
+    </p>
+  )
+}
+
 // My clusters (fix 133): each cluster this Console sends jobs to, whether you
 // have an account there, and how busy it is; how to get an account where you
 // have none. Without the accounts answer, the clusters as before.
@@ -182,6 +199,10 @@ function ClustersCard({ accounts }) {
             ))}
           </ul>
           {none.length > 0 && <p className="mt-2">No account on {list(none)} yet. <AskLine ask={accounts.ask} /></p>}
+          {!none.length && !have(accounts).length && accounts?.ask?.how === 'self' && !accounts.ask.open && (
+            <p className="mt-2"><AskLine ask={accounts.ask} /></p>
+          )}
+          <MyAccountLine ask={accounts?.ask} />
           {mine.length > 0 && (
             <InfoTip label="How nomad knows">
               Where a cluster can be asked from here, it is asked as you. Elsewhere, nomad knows of your account
@@ -207,6 +228,7 @@ function GettingStarted({ accounts, submitOpen }) {
           {yes.length ? <>You can send jobs to <span className="text-foreground">{list(yes)}</span>.</>
             : <>nomad hasn't seen an account of yours on a cluster yet: you'll see it here once you've logged in or run a job there.</>}
           {no.length > 0 && <> No account on {list(no)} yet. <AskLine ask={accounts.ask} /></>}
+          {!no.length && !yes.length && accounts?.ask?.how === 'self' && !accounts.ask.open && <> <AskLine ask={accounts.ask} /></>}
         </li>
         <li>
           {submitOpen

@@ -60,7 +60,9 @@ def test_the_collector_keeps_load_with_its_readings(tmp_path, monkeypatch):
     import nomad.alerts as A
     monkeypatch.setattr(A, "send_alert", lambda **k: sent.append(k) or {"email": True})
     col = C.ClockCollector({"slurm_nodes": True, "min_seconds": 0, "alert_rules": {}}, tmp_path / "site.db")
-    t0 = datetime(2026, 11, 14, 0, 0)
+    # five hours ago, not a fixed day (1.75.1): the collector looks back 30 days,
+    # and 14 November 2026, the day this had, fell out of that on 14 December
+    t0 = (datetime.now() - timedelta(hours=5)).replace(microsecond=0)
 
     def read(i, mhz, load1):
         return dict(reading(mhz, load1), timestamp=(t0 + timedelta(minutes=15 * i)).isoformat(timespec="seconds"),

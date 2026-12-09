@@ -662,6 +662,9 @@ leads = {}                   # e.g. { NETID = ["chemlab$"] }
 # notify = ["hpc@example.edu"]          # new requests are emailed here
 # most = 100                            # people in one request
 # link = "https://nomad.example.edu/diagnostics?tab=labs"   # ARC's page, in its email
+# people_ask = true                    # (1.76.0) people ask for their own account on My accounts;
+#                                       # their PI approves it first (default: false, only PIs ask)
+# welcome = "https://hpc.example.edu/start"   # (1.76.0) how to start, in the email saying it is ready
 
 # Request numbers, as a ticket system's: every account request (and every
 # case Research Computing opens, later) gets one from one sequence, shown
@@ -707,6 +710,8 @@ leads = {}                   # e.g. { NETID = ["chemlab$"] }
 # bind_dn = "uid=svc-nomad,ou=special,dc=example,dc=edu"
 # password_file = "/home/nomad/.config/nomad/directory_password"
 # timeout = 15
+# Or (1.76.0), with no directory to ask (a lab of its own), the people listed here instead
+# of uri and the rest: people = { jdoe = "Jane Doe", bkim = "Bo Kim" }
 
 # What My lab's Needs attention lists (docs/facts.md); these are the defaults.
 # [console.labs.attention]

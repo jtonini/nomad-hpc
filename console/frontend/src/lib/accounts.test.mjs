@@ -50,3 +50,10 @@ test("fix 133: Home's live notes don't call a cluster with no account for you on
   assert.ok(notes.some((l) => l.startsWith('hpc3 didn')))
   assert.ok(!notes.some((l) => l.includes('hpc0')))
 })
+
+test('where people ask for their own account (1.76.0): ask here, the PI approves', () => {
+  const a = askFor({ how: 'self' })
+  assert.equal(a.to, '/accounts')
+  assert.equal(a.label, 'Ask for an account')
+  assert.match(a.text, /your PI approves it/)
+})

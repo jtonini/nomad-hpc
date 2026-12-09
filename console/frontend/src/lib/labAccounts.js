@@ -185,3 +185,72 @@ export function monthWords(key) {
   const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   return `${names[Number(m[2]) - 1] || m[2]} ${m[1]}`
 }
+
+// --- a person's own ask (nomad 1.76.0) ---------------------------------------------------
+
+export const ASK_LABELS = {
+  waiting: 'waiting for your PI',
+  approved: 'approved by your PI',
+  declined: 'not approved by your PI',
+  withdrawn: 'withdrawn',
+}
+
+// Where the person stands on each cluster accounts are asked for on
+// (GET /api/v1/lab/accounts/mine): have (nomad sees their account), making
+// (asked for, research computing is making it), waiting (their own ask,
+// waiting for their PI), none. [{ site, state, ref }]
+export function standing(mine) {
+  const have = new Set(mine?.have || [])
+  return (mine?.sites || []).map((site) => {
+    if (have.has(site)) return { site, state: 'have', ref: null }
+    const req = (mine?.requests || []).find((r) => r.accounts.some((x) => x.site === site && x.state === 'asked'))
+    if (req) return { site, state: 'making', ref: req.ref }
+    const ask = (mine?.asks || []).find((a) => a.state === 'waiting' && (a.sites || []).includes(site))
+    if (ask) return { site, state: 'waiting', ref: ask.ref }
+    const made = (mine?.requests || []).find((r) => r.accounts.some((x) => x.site === site && x.state === 'made'))
+    if (made) return { site, state: 'have', ref: made.ref }
+    return { site, state: 'none', ref: null }
+  })
+}
+
+// The clusters the person may still ask for.
+export function canAskOn(mine) {
+  return standing(mine).filter((x) => x.state === 'none').map((x) => x.site)
+}
+
+const sitesWords = (sites) => (sites.length < 2 ? sites.join('')
+  : `${sites.slice(0, -1).join(', ')} and ${sites[sites.length - 1]}`)
+
+// One line for Home, or null when there is nothing to say: what is waiting
+// first, then what is being made, then that they have no account yet.
+export function homeLine(mine) {
+  if (!mine?.on) return null
+  const st = standing(mine)
+  const waiting = st.filter((x) => x.state === 'waiting')
+  if (waiting.length) {
+    return { tone: 'wait', text: `Your account request ${waiting[0].ref} is waiting for your PI.` }
+  }
+  const making = st.filter((x) => x.state === 'making')
+  if (making.length) {
+    return { tone: 'wait', text: `Research Computing is making your account on ${sitesWords(making.map((x) => x.site))} (${making[0].ref}).` }
+  }
+  const declined = (mine.asks || []).find((a) => a.state === 'declined')
+  if (st.length && st.every((x) => x.state === 'none')) {
+    if (declined) return { tone: 'no', text: `Your PI did not approve your account request ${declined.ref}.` }
+    return mine.ask ? { tone: 'ask', text: "You don't have an account on a cluster yet." } : null
+  }
+  return null
+}
+
+// The person on a PI's list: "Bo Kim (bo)".
+export function askWho(a) {
+  return a?.name ? `${a.name} (${a.netid})` : (a?.netid || '')
+}
+
+// The labs whose name or PIs' names hold the text typed (all, with none typed).
+export function labsMatching(labs, text) {
+  const t = (text || '').trim().toLowerCase()
+  if (!t) return labs || []
+  return (labs || []).filter((l) => l.label.toLowerCase().includes(t)
+    || (l.pis || []).some((p) => p.toLowerCase().includes(t)))
+}

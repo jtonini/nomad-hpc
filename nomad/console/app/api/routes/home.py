@@ -519,23 +519,40 @@ def _support_email() -> str | None:
         return None
 
 
+def _own_asks(me: str) -> dict:
+    """Whether the caller may ask for their own account (nomad 1.76.0), and how
+    many of theirs are open (asked for, waiting for their PI)."""
+    try:
+        from nomad.console.app.api.routes.lab_accounts import brief_for
+        return brief_for((me or "").strip().lower())
+    except Exception:
+        log.exception("Home accounts: the caller's own asks not read")
+        return {"ask": False, "open": 0}
+
+
 async def _how_to_ask(caller: dict, me: str, db) -> dict:
     """How the caller gets an account: their PI asks for it on My lab (a lab
-    member), they ask for it there themselves (a lab's PI), or they ask
-    Research Computing (the Contact page)."""
+    member), they ask for it there themselves (a lab's PI), they ask for it
+    themselves and their PI approves (where people ask: nomad 1.76.0), or they
+    ask Research Computing (the Contact page). ``open``: how many of theirs
+    are asked for and not done yet, when any."""
     from nomad.console.app.services.access import lab_scope
     try:
         scope = await lab_scope(caller)
     except Exception:
         log.exception("Home accounts: the caller's lab scope not read")
         scope = None
+    own = await asyncio.to_thread(_own_asks, me)
+    more = {"open": own["open"]} if own.get("open") else {}
     led = [lab for lab in (scope or {}).get("labs", []) if lab.get("as", "pi") == "pi"]
     if led:
-        return {"how": "request", "labs": [lab["name"] for lab in led]}
+        return {"how": "request", "labs": [lab["name"] for lab in led], **more}
+    if own.get("ask"):
+        return {"how": "self", **more}
     labs = await asyncio.to_thread(_member_labs, db, me)
     if labs:
-        return {"how": "pi", "labs": [lab["name"] for lab in labs if lab["name"]]}
-    return {"how": "contact", "email": await asyncio.to_thread(_support_email)}
+        return {"how": "pi", "labs": [lab["name"] for lab in labs if lab["name"]], **more}
+    return {"how": "contact", "email": await asyncio.to_thread(_support_email), **more}
 
 
 @router.get("/accounts")

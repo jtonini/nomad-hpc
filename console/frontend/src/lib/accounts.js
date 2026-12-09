@@ -34,6 +34,11 @@ export function askFor(ask, team) {
     return { text: 'You can ask for it yourself: on My lab, under Members, choose Ask for accounts.',
              to: '/lab?tab=members', label: 'Open My lab' }
   }
+  // nomad 1.76.0: where people ask for their own account, their PI approving it.
+  if (ask.how === 'self') {
+    return { text: 'You can ask for one here: your PI approves it, then Research Computing makes it.',
+             to: '/accounts', label: 'Ask for an account' }
+  }
   if (ask.how === 'pi') {
     const labs = (ask.labs || []).filter(Boolean)
     return { text: `Ask ${labs.length ? `the PI of ${list(labs)}` : "your lab's PI"} to ask for one for you: `

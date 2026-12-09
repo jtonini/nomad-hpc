@@ -367,7 +367,11 @@ def test_course_env_maps_an_environment_to_a_course(tmp_path, monkeypatch):
 
 # --- setup's questions -------------------------------------------------------------------
 
-def test_setup_asks_how_classes_get_access_and_shows_what_it_finds(tmp_path):
+def test_setup_asks_how_classes_get_access_and_shows_what_it_finds(tmp_path, monkeypatch):
+    # setup looks as of today; this hub's records are of NOW's term (1.75.1: from
+    # 4 January 2027 today is in the spring term, and they were an earlier term's)
+    import sys
+    monkeypatch.setattr(sys.modules[discover.__module__], "discover", lambda conn, config, now, *a, **k: discover(conn, config, NOW, *a, **k))
     _hub(tmp_path).close()
     db = str(tmp_path / "hub.db")
     cfg = _toml(tmp_path, "")

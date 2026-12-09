@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.76.0 (December 2026)
+
+- **People ask for their own account; their PI approves it.** Where
+  `[console.labs.accounts] people_ask` is on, someone signed in to the
+  Console with no account on a cluster asks for one on **Me, My accounts**
+  (Home offers it too): they name their PI's lab, pick the clusters and may
+  add a note. The PI is emailed and sees it on My lab, under **Asked for by
+  people themselves**: approved, it becomes the PI's own request, with the
+  same number, and Research Computing is emailed as for any request; not
+  approved, the person reads the PI's note. The person sees each step, and
+  is emailed when the PI decides and when the account is made (with
+  `welcome`, how to start). Staff see the asks still waiting for a PI. Off
+  by default: `nomad lab accounts people-ask on --apply` turns it on
+  ([Account requests](lab-accounts.md#people-ask-for-their-own-account)).
+- **My accounts**, under Me: your account on each cluster (you have one,
+  being made, waiting for your PI, none yet), and what was asked for you,
+  by you or your PI, with what became of it.
+- **A list instead of a directory:** `[directory] people = { jdoe = "Jane
+  Doe" }` answers who each person is where there is no campus directory to
+  ask (a lab of its own; the demo).
+- **The demo:** a new student, Ivy, with no account, to try asking; and
+  Jack's ask waiting for Grace, the PI, to approve.
+- **Tests with dates that ran out:** seven tests used fixed days that fell
+  out of the windows nomad looks at (the latest, a test of lab machines'
+  runs, failed GitHub's checks from 8 December). They now use days counted
+  from today, or hand the command the day their data is of. Nothing in
+  nomad itself changed.
+
 ## v1.75.0 (December 2026)
 
 - **Admin > Shell: paste on a phone.** Pressing and holding the terminal now

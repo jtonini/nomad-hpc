@@ -99,9 +99,13 @@ def _config(tmp_path):
     return cfg
 
 
-def test_files_open_and_status(tmp_path):
+def test_files_open_and_status(tmp_path, monkeypatch):
     from nomad.cli import cli
     from nomad.config.edit import loads
+    # the command counts days back from today; these people were seen at work by
+    # TODAY (1.75.1: from 30 October 2027 kim's last day was over the 365 days)
+    here = F.lab_people_here
+    monkeypatch.setattr(F, "lab_people_here", lambda *a, **k: here(*a, **dict(k, today=TODAY)))
     cfg = _config(tmp_path)
     run = CliRunner()
     args = ["-c", str(cfg), "files", "open", "labs", "kim$", "--active-days", "365"]

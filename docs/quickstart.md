@@ -16,8 +16,9 @@ password:
 |---|---|---|
 | bob | a student in CS 101 | his own jobs, some running now, and his storage |
 | eve | the Grace Lab's research assistant | its members one by one, as its PI does, but not Grace's own work |
-| grace | the PI of the Grace Lab (`grace$`) | her lab: its members and their work, its own workstations and storage server, this term's lab check, its term report, and what needs her attention (a job of charlie's that will never start, jobs out of memory) |
+| grace | the PI of the Grace Lab (`grace$`) | her lab: its members and their work, its own workstations and storage server, this term's lab check, its term report, what needs her attention (a job of charlie's that will never start, jobs out of memory), and Jack's ask for an account, waiting for her to approve it |
 | henry | the instructor of CS 101 | his class, and his own jobs |
+| ivy | a new student, with no account yet | My accounts: she asks for one, naming the Grace Lab; sign in as grace to approve it |
 | olive | an operator | everything; changes no settings |
 | adam | an admin | everything, settings included |
 

@@ -15,6 +15,12 @@ a command line. From nomad.toml::
     password_file = "/home/nomad/.config/nomad/directory_password"   # its password, the nomad account's (600)
     timeout = 15                                # seconds a search may take
 
+Or, where there is no directory to ask (a lab of its own, the demo), a list
+of the people in nomad.toml (1.76.0), answered from it alone::
+
+    [directory]
+    people = { jdoe = "Jane Doe", bkim = "Bo Kim" }
+
 What nomad reads of a person: their NetID (``uid``) and their name, as the
 directory has it: ``displayName``, else ``cn``, else given name and surname.
 Nothing else is asked for. A name is looked up in the surname and given-name
@@ -49,10 +55,11 @@ class Settings:
     password_file: str = ""
     timeout: int = 15
     problems: tuple = field(default_factory=tuple)
+    people: tuple = ()                # 1.76.0: ((netid, name), ...) listed in nomad.toml instead
 
     @property
     def on(self) -> bool:
-        return bool(self.uri and self.base and not self.problems)
+        return bool(((self.uri and self.base) or self.people) and not self.problems)
 
 
 def settings(config: dict | None) -> Settings:
@@ -77,8 +84,19 @@ def settings(config: dict | None) -> Settings:
     except (TypeError, ValueError):
         timeout = 15
         problems.append("[directory] timeout is not a number of seconds")
+    people = d.get("people")
+    listed: tuple = ()
+    if people is not None:
+        if not (isinstance(people, dict) and people
+                and all(isinstance(k, str) and NETID.match(k) and isinstance(v, str) and v.strip()
+                        for k, v in people.items())):
+            problems.append('[directory] people: a table of username = "Full name"')
+        elif uri:
+            problems.append("[directory] uri or people, not both")
+        else:
+            listed = tuple(sorted((k, " ".join(v.split())) for k, v in people.items()))
     return Settings(uri=uri, base=base, bind_dn=bind_dn, password_file=os.path.expanduser(pw),
-                    timeout=timeout, problems=tuple(problems))
+                    timeout=timeout, problems=tuple(problems), people=listed)
 
 
 def escape(value: str) -> str:
@@ -188,6 +206,9 @@ class Directory:
         """{netid: name or None (not in the directory)} for each NetID asked."""
         want = sorted({n.strip().lower() for n in netids if NETID.match(n.strip().lower())})
         out = dict.fromkeys(want)
+        if self.s.people:
+            listed = dict(self.s.people)
+            return {n: listed.get(n) for n in want}
         for i in range(0, len(want), CHUNK):
             part = want[i:i + CHUNK]
             filt = "(|" + "".join(f"(uid={escape(n)})" for n in part) + ")"
@@ -203,6 +224,9 @@ class Directory:
         letter's greeting); those it doesn't know are left out."""
         want = sorted({n.strip().lower() for n in netids if isinstance(n, str) and NETID.match(n.strip().lower())})
         out = {}
+        if self.s.people:
+            listed = dict(self.s.people)
+            return {n: listed[n].split()[0] for n in want if listed.get(n)}
         for i in range(0, len(want), CHUNK):
             part = want[i:i + CHUNK]
             filt = "(|" + "".join(f"(uid={escape(n)})" for n in part) + ")"
@@ -217,6 +241,13 @@ class Directory:
     def by_name(self, first: str, last: str) -> tuple[list[dict], bool]:
         """([{netid, name}], too_many) for a first and a last name: in the
         surname and given-name fields, or both in a full name."""
+        if self.s.people:
+            f, l = first.strip().lower(), last.strip().lower()
+            if not f or not l:
+                return [], False
+            found = [{"netid": n, "name": name} for n, name in self.s.people
+                     if l in name.lower().split() and any(w.startswith(f) for w in name.lower().split())]
+            return sorted(found, key=lambda x: (x["name"].lower(), x["netid"]))[:MOST_MATCHES], len(found) > MOST_MATCHES
         f, l = escape(first.strip()), escape(last.strip())
         if not f or not l:
             return [], False
@@ -232,5 +263,7 @@ class Directory:
 
     def check(self) -> dict:
         """Can it be asked? A search for nothing that exists, as the service account."""
+        if self.s.people:
+            return {"uri": "the list in nomad.toml", "base": "", "as": f"{len(self.s.people)} people listed"}
         self.search("(uid=nomad-directory-check-0)", limit=1)
         return {"uri": self.s.uri, "base": self.s.base, "as": "a service account" if self.s.bind_dn else "anonymous"}

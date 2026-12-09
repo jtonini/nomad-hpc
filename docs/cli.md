@@ -17,7 +17,7 @@ The commands most people use, with their usual options. [All commands](cli-comma
 | `nomad lab assistant LAB NETID` | NETID is a research assistant of LAB: sees it as its PI does while one of its members (`--remove`: no longer; `--apply` writes it) |
 | `nomad demos ...` | Practice runs: small inputs, known to work, that show how a job runs ([Practice runs](demos.md)) |
 | `nomad lab check ...` | Each term, a lab's PI says who is still in it; research computing's to-do from the answers ([Lab membership check](lab-check.md)) |
-| `nomad lab accounts ...` | A lab's PI asks research computing for accounts; who each one is, from the campus directory; staff close each; each request numbered (REQ-0012 by default); `report` for a period, `--csv` one row per account ([Account requests](lab-accounts.md)) |
+| `nomad lab accounts ...` | A lab's PI asks research computing for accounts; who each one is, from the campus directory; staff close each; each request numbered (REQ-0012 by default); `report` for a period, `--csv` one row per account; `people-ask on` lets people ask for their own, their PI approving ([Account requests](lab-accounts.md)) |
 | `nomad notices` | A weekly email to each person about their own use (login nodes, jobs asking far more than they use): `mail [--send]`, `set NETID on|off`, `timer`; review first ([Notices](notices.md)) |
 | `nomad maintenance` | Declared maintenance windows: `start SITE --until WHEN --reason WHY`, `end SITE` (`--apply` does it); alerts about the site are held, the hub's and its own ([Alerts](alerts.md#declared-maintenance-1370)) |
 | `nomad demo` | The Console on made-up people and machines, to try it; `--no-launch`: only the data, for nomad's commands ([Quick Start](quickstart.md)) |

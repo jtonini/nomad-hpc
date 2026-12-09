@@ -20,7 +20,7 @@ def test_the_demo_has_its_cast_and_says_it_is_a_demo(made):
     assert is_demo_db(made["db"])
     c = sqlite3.connect(made["db"])
     cast = json.loads(c.execute("SELECT value FROM demo_info WHERE key = 'cast'").fetchone()[0])
-    assert [p["user"] for p in cast] == [p.user for p in CAST] == ["bob", "eve", "grace", "henry", "olive", "adam"]
+    assert [p["user"] for p in cast] == [p.user for p in CAST] == ["bob", "eve", "grace", "henry", "ivy", "olive", "adam"]
     assert {p["role"] for p in cast} == {"viewer", "operator", "admin"}
     lab = {r[0] for r in c.execute("SELECT username FROM group_membership WHERE group_name = 'grace$'")}
     assert lab == {"alice", "charlie", "eve", "grace"}

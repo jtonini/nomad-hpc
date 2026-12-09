@@ -40,6 +40,20 @@ Settings, in the hub's nomad.toml::
 The PIs' emails go as the lab check's do ([console.labs.check] mail_domain,
 send_from and review_to, else report.toml's): while ``review_to`` is set,
 to it instead, saying whom each was for.
+
+People ask for their own account (1.76.0), where ``people_ask = true``:
+someone signed in to the Console who has no account on a cluster asks for
+one, naming their PI's lab, with a note. The ask takes its number at once
+(REQ-0042) and waits for the PI: nothing goes to research computing until
+the PI approves it on My lab. Approved, it becomes the PI's request with
+that same number, as if the PI had asked, and research computing is
+emailed; not approved, the person is told, with the PI's note. When
+research computing closes it, the person hears too, with ``welcome`` (how
+to start) when it was made::
+
+    [console.labs.accounts]
+    people_ask = true                    # default: false (only PIs ask)
+    welcome = "https://hpc.example.edu/start"   # how to start, in the "ready" email
 """
 from __future__ import annotations
 
@@ -60,6 +74,10 @@ from nomad import tickets as T
 from nomad.directory import NETID
 
 STATES = ("asked", "made", "not_made", "withdrawn")
+ASK_STATES = ("waiting", "approved", "declined", "withdrawn")
+ASK_SAID = {"waiting": "waiting for the PI", "approved": "approved by the PI", "declined": "not approved by the PI",
+            "withdrawn": "withdrawn"}
+ASKS_PER_DAY = 3          # a person's own asks in a day
 SAID = {"asked": "asked for", "made": "made", "not_made": "not made", "withdrawn": "withdrawn by the PI"}
 MOST_LINES = 500
 MOST_NAMES = 60           # name lookups in one check
@@ -72,6 +90,12 @@ CREATE TABLE IF NOT EXISTS account_request_people (
     request INTEGER NOT NULL, netid TEXT NOT NULL, name TEXT, site TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'asked', closed_by TEXT, closed_at TEXT, closed_note TEXT,
     PRIMARY KEY (request, netid, site));
+CREATE TABLE IF NOT EXISTS account_asks (
+    id INTEGER PRIMARY KEY, netid TEXT NOT NULL, name TEXT, lab TEXT NOT NULL, sites TEXT NOT NULL,
+    note TEXT, at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting',
+    decided_by TEXT, decided_at TEXT, decided_note TEXT);
+CREATE INDEX IF NOT EXISTS account_asks_netid ON account_asks (netid);
+CREATE INDEX IF NOT EXISTS account_asks_lab ON account_asks (lab, state);
 """
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _WORD = re.compile(r"^[^\W\d_][\w'.-]*$", re.UNICODE)
@@ -88,6 +112,8 @@ class Settings:
     notify: tuple = ()
     most: int = 100
     link: str = ""
+    people_ask: bool = False          # 1.76.0: people ask for their own account; their PI approves
+    welcome: str = ""                 # how to start, in the email saying the account is ready
     problems: tuple = field(default_factory=tuple)
     tickets: T.Settings = field(default_factory=T.Settings)
 
@@ -123,10 +149,19 @@ def settings(config: dict | None) -> Settings:
         problems.append("[console.labs.accounts] most should be a number")
     link = raw.get("link", "")
     link = link if isinstance(link, str) and link.startswith(("https://", "http://")) else ""
+    people_ask = raw.get("people_ask", False)
+    if not isinstance(people_ask, bool):
+        problems.append("[console.labs.accounts] people_ask should be true or false")
+        people_ask = False
+    welcome = raw.get("welcome", "")
+    if welcome and not (isinstance(welcome, str) and re.match(r"^https?://[^\s<>\"']+$", welcome)):
+        problems.append("[console.labs.accounts] welcome: an http(s) address")
+        welcome = ""
     numbers = T.settings(config)
     problems += list(numbers.problems)
     return Settings(enabled=bool(enabled) and d.on, sites=tuple(sites), notify=tuple(notify), most=most,
-                    link=link, problems=tuple(problems), tickets=numbers)
+                    link=link, people_ask=people_ask, welcome=welcome or "", problems=tuple(problems),
+                    tickets=numbers)
 
 
 # --- what the PI typed or gave ----------------------------------------------------------
@@ -486,9 +521,10 @@ def clean_note(note) -> str | None:
 
 
 def ask(rec, lab: str, people: list[dict], sites: list, s: Settings, by: str, as_role: str = "pi",
-        note: str | None = None, allowed_sites=()) -> dict:
+        note: str | None = None, allowed_sites=(), number: int | None = None) -> dict:
     """A PI's request: ``people`` [{netid, name}] (as the directory said),
-    on ``sites``. Those already asked for on a site are left out of it."""
+    on ``sites``. Those already asked for on a site are left out of it.
+    ``number``: the number a person's own ask took (1.76.0), kept for it."""
     sites = sorted({x for x in sites if isinstance(x, str)})
     allowed = set(allowed_sites or s.sites)
     if not sites:
@@ -512,7 +548,12 @@ def ask(rec, lab: str, people: list[dict], sites: list, s: Settings, by: str, as
     who = (by or getpass.getuser()).strip().lower()
     note = clean_note(note)
     with rec:
-        rid = T.take(rec, "accounts")
+        if number is None:
+            rid = T.take(rec, "accounts")
+        else:
+            rid = int(number)
+            if _rows(rec, "SELECT id FROM account_requests WHERE id = ?", (rid,)):
+                raise RequestError(f"{ref_of(rid, s)} is a request already")
         rec.execute("INSERT INTO account_requests (id, lab, by, as_role, at, note) VALUES (?, ?, ?, ?, ?, ?)",
                     (rid, lab, who, as_role, _now(), note))
         rows, skipped = [], []
@@ -618,6 +659,288 @@ def close(rec, request: int, netid: str, site: str, state: str, by: str, note: s
 def request_of(rec, request: int, s: Settings | None = None) -> dict | None:
     got = _rows(rec, "SELECT * FROM account_requests WHERE id = ?", (int(request),))
     return {**got[0], "ref": ref_of(got[0]["id"], s)} if got else None
+
+
+# --- a person's own ask (1.76.0) ----------------------------------------------------------
+
+def _ask_row(r: dict, s: Settings | None) -> dict:
+    try:
+        sites = json.loads(r.get("sites") or "[]")
+    except ValueError:
+        sites = []
+    return {**r, "sites": sites if isinstance(sites, list) else [], "ref": ref_of(r["id"], s),
+            "said": ASK_SAID.get(r.get("state"), r.get("state"))}
+
+
+def asks(rec, netid: str | None = None, lab: str | None = None, state: str | None = None, days: int = 365,
+         s: Settings | None = None) -> list[dict]:
+    """People's own asks, newest first: a person's (``netid``), a lab's, or
+    all; waiting ones whatever their age, decided ones of the last ``days``."""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    where, args = ["(state = 'waiting' OR at >= ?)"], [since]
+    if netid:
+        where.append("netid = ?")
+        args.append(str(netid).strip().lower())
+    if lab:
+        where.append("lab = ?")
+        args.append(lab)
+    if state:
+        where.append("state = ?")
+        args.append(state)
+    rows = _rows(rec, "SELECT * FROM account_asks WHERE " + " AND ".join(where) + " ORDER BY id DESC", args)
+    return [_ask_row(r, s) for r in rows]
+
+
+def ask_of(rec, number: int, s: Settings | None = None) -> dict | None:
+    got = _rows(rec, "SELECT * FROM account_asks WHERE id = ?", (int(number),))
+    return _ask_row(got[0], s) if got else None
+
+
+def ask_own(rec, netid: str, name: str, lab: str, sites: list, s: Settings, note: str | None = None,
+            allowed_sites=(), have=(), now: datetime | None = None) -> dict:
+    """Someone asks for their own account, in ``lab`` (its PI approves), on
+    ``sites``. ``have``: the sites nomad sees them on already (not asked
+    for again). Refused: people_ask off; a cluster they have, asked for
+    already (by them or their PI) or not one asked for here; more than
+    ASKS_PER_DAY asks in a day."""
+    if not s.people_ask:
+        raise RequestError("people don't ask for their own accounts here: their PI asks for them")
+    netid = str(netid or "").strip().lower()
+    if not NETID.match(netid):
+        raise RequestError(f"{netid!r} is not a NetID")
+    lab = str(lab or "").strip()
+    if not lab:
+        raise RequestError("say whose lab you are in")
+    sites = sorted({x for x in sites if isinstance(x, str) and x})
+    if not sites:
+        raise RequestError("pick the clusters")
+    allowed = set(allowed_sites or s.sites)
+    bad = [x for x in sites if allowed and x not in allowed]
+    if bad:
+        raise RequestError(f"{', '.join(bad)}: not a cluster accounts are asked for here")
+    had = [x for x in sites if x in set(have or ())]
+    if had:
+        raise RequestError(f"you have an account on {', '.join(had)} already")
+    waiting = {x for a in asks(rec, netid=netid, state="waiting") for x in a["sites"]} & set(sites)
+    if waiting:
+        raise RequestError(f"you asked for an account on {', '.join(sorted(waiting))} already: "
+                           "it is waiting for your PI")
+    by_pi = set(asked(rec, [netid]).get(netid, [])) & set(sites)
+    if by_pi:
+        raise RequestError(f"an account for you on {', '.join(sorted(by_pi))} is asked for already: "
+                           "research computing is making it")
+    now = now or datetime.now()
+    day = (now - timedelta(days=1)).isoformat(timespec="seconds")
+    today = _rows(rec, "SELECT COUNT(*) AS n FROM account_asks WHERE netid = ? AND at >= ?", (netid, day))
+    if today and today[0]["n"] >= ASKS_PER_DAY:
+        raise RequestError(f"{ASKS_PER_DAY} asks in a day at most: try again tomorrow")
+    note = clean_note(note)
+    name = " ".join(str(name or "").split())[:120]
+    with rec:
+        rid = T.take(rec, "accounts")
+        rec.execute("INSERT INTO account_asks (id, netid, name, lab, sites, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (rid, netid, name, lab, json.dumps(sites), note, now.isoformat(timespec="seconds")))
+        _log(rec, netid, {"account_ask": {"id": rid, "ref": ref_of(rid, s), "lab": lab, "sites": sites}})
+    return ask_of(rec, rid, s)
+
+
+def withdraw_ask(rec, number: int, netid: str, s: Settings | None = None) -> dict:
+    """The person takes back their own ask while it waits for the PI."""
+    a = ask_of(rec, number, s)
+    netid = str(netid or "").strip().lower()
+    if a is None or a["netid"] != netid:
+        raise RequestError("no such ask of yours")
+    if a["state"] != "waiting":
+        raise RequestError(f"already {a['said']}")
+    with rec:
+        rec.execute("UPDATE account_asks SET state = 'withdrawn', decided_by = ?, decided_at = ? WHERE id = ?",
+                    (netid, _now(), int(number)))
+        _log(rec, netid, {"account_ask_withdrawn": {"id": int(number), "ref": ref_of(number, s)}})
+    return ask_of(rec, number, s)
+
+
+def _request_note(a: dict, note: str | None) -> str | None:
+    """The request's note, from what the person and the PI said."""
+    parts = [f"{a['netid']} asked for it and their PI approved it."]
+    if a.get("note"):
+        parts.append(f"Their note: {a['note']}")
+    if note:
+        parts.append(f"The PI's note: {note}")
+    return clean_note(" ".join(parts))
+
+
+def decide(rec, number: int, approve: bool, by: str, s: Settings, note: str | None = None,
+           allowed_sites=(), have=()) -> dict:
+    """The lab's PI decides a person's ask (the caller checks it is their
+    lab). Approved: the PI's request, with the ask's number, on the sites
+    the person has no account on yet (``have``: where nomad sees them) and
+    that aren't asked for already; ``request`` in what is returned. Not
+    approved: a note says why, for the person."""
+    a = ask_of(rec, number, s)
+    if a is None:
+        raise RequestError("no such ask")
+    if a["state"] != "waiting":
+        raise RequestError(f"already {a['said']}")
+    note = clean_note(note)
+    who = (by or getpass.getuser()).strip().lower()
+    if not approve:
+        if not note:
+            raise RequestError("say why, in a note: the person reads it")
+        with rec:
+            rec.execute("UPDATE account_asks SET state = 'declined', decided_by = ?, decided_at = ?, "
+                        "decided_note = ? WHERE id = ? AND state = 'waiting'", (who, _now(), note, int(number)))
+            _log(rec, who, {"account_ask_declined": {"id": int(number), "ref": a["ref"], "lab": a["lab"]}})
+        return {"ask": ask_of(rec, number, s), "request": None}
+    sites = [x for x in a["sites"] if x not in set(have or ())]
+    if not sites:
+        raise RequestError(f"{a['netid']} has an account on {', '.join(a['sites'])} already")
+    req = ask(rec, a["lab"], [{"netid": a["netid"], "name": a.get("name") or ""}], sites, s, by=who,
+              as_role="pi", note=_request_note(a, note), allowed_sites=allowed_sites, number=int(number))
+    with rec:
+        rec.execute("UPDATE account_asks SET state = 'approved', decided_by = ?, decided_at = ?, decided_note = ? "
+                    "WHERE id = ?", (who, _now(), note, int(number)))
+        _log(rec, who, {"account_ask_approved": {"id": int(number), "ref": a["ref"], "lab": a["lab"],
+                                                  "sites": sites}})
+    req["ask"] = ask_of(rec, number, s)
+    return {"ask": req["ask"], "request": req}
+
+
+def for_person(rec, netid: str, s: Settings | None = None, days: int = 365) -> list[dict]:
+    """The requests that ask for ``netid``'s account (a PI's, or their own
+    approved), newest first, with only their own accounts in each: {id, ref,
+    lab, at, accounts: [{site, state, said, closed_at, closed_note}]}; open
+    ones whatever their age."""
+    netid = str(netid or "").strip().lower()
+    if not netid:
+        return []
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    rows = _rows(rec, "SELECT r.id, r.lab, r.at, p.site, p.state, p.closed_at, p.closed_note "
+                      "FROM account_request_people p JOIN account_requests r ON r.id = p.request "
+                      "WHERE p.netid = ? AND (p.state = 'asked' OR r.at >= ?) ORDER BY r.id DESC, p.site",
+                 (netid, since))
+    out: dict = {}
+    for r in rows:
+        got = out.setdefault(r["id"], {"id": r["id"], "ref": ref_of(r["id"], s), "lab": r["lab"], "at": r["at"],
+                                       "accounts": []})
+        got["accounts"].append({"site": r["site"], "state": r["state"], "said": STATE_WORDS.get(r["state"], r["state"]),
+                                "closed_at": r["closed_at"], "closed_note": r["closed_note"]})
+    return list(out.values())
+
+
+def person_of(rec, request: int, s: Settings | None = None) -> dict | None:
+    """The person's own ask a request came from (approved by the PI), if it did."""
+    a = ask_of(rec, request, s)
+    return a if a and a["state"] == "approved" else None
+
+
+def lab_choices(labs, names: dict | None = None) -> list[dict]:
+    """The labs a person may name as theirs (nomad.lab_check.labs, with
+    ``alone``), as they read them: [{lab, label, pis, named}] (``pis``: the
+    PIs' names; their NetIDs when ``names`` has none, and then ``named`` is
+    false), by label."""
+    names = names or {}
+    out = []
+    for lab in labs:
+        pis = [names.get(n) or n for n in lab.leaders]
+        label = lab.name if lab.name and lab.name != lab.group else (
+            f"{pis[0]}'s lab" if len(pis) == 1 else "The lab of " + " and ".join(pis))
+        out.append({"lab": lab.group, "label": label, "pis": pis,
+                    "named": all(names.get(n) for n in lab.leaders)})
+    return sorted(out, key=lambda x: (x["label"].lower(), x["lab"]))
+
+
+def _site_words(sites) -> str:
+    sites = list(sites)
+    return sites[0] if len(sites) == 1 else ", ".join(sites[:-1]) + " and " + sites[-1]
+
+
+def letter_to_pi_of_ask(a: dict, lab_label: str, check_settings, s: Settings | None = None,
+                        leaders=()) -> tuple[str, str]:
+    """(subject, text) to the lab's PI: someone asks for an account in their lab."""
+    from nomad import lab_check
+    who = f"{a['name']} ({a['netid']})" if a.get("name") else a["netid"]
+    subject = f"[{a['ref']}] {a.get('name') or a['netid']} asks for an account on {_site_words(a['sites'])}"
+    where = getattr(check_settings, "link", None) or "My lab, in the Console"
+    body = [f"{who} asked for an account on {_site_words(a['sites'])}, as a member of {lab_label}."]
+    if a.get("note"):
+        body += ["", f"Their note: {a['note']}"]
+    body += ["", f"Approve it, or say why not, on {where}. Nothing goes to research computing until you approve it."]
+    text = [lab_check.greeting(list(leaders) or [a["netid"]], check_settings), ""] + body
+    contact = getattr(check_settings, "contact", None)
+    text += ([""] + [contact] if contact else []) + ["", "Thank you,", ""]
+    text += list(getattr(check_settings, "signature", ()) or ("Research Computing",))
+    return subject, "\n".join(text) + "\n"
+
+
+def letter_to_person(a: dict, check_settings, s: Settings | None = None, closed: list | None = None) -> tuple[str, str]:
+    """(subject, text) to the person who asked: what their PI decided, or
+    (``closed``) what research computing did."""
+    from nomad import lab_check
+    ref = a["ref"]
+    s = s or Settings()
+    if closed:
+        made = [c for c in closed if c["state"] == "made"]
+        not_made = [c for c in closed if c["state"] == "not_made"]
+        if made and not not_made:
+            subject = f"[{ref}] Your account on {_site_words([c['site'] for c in made])} is ready"
+        elif not_made and not made:
+            subject = f"[{ref}] Your account on {_site_words([c['site'] for c in not_made])} was not made"
+        else:
+            subject = f"[{ref}] Your accounts: {len(made)} ready, {len(not_made)} not made"
+        body = []
+        if made:
+            body += [f"Your account on {_site_words([c['site'] for c in made])} is ready: "
+                     "sign in with your usual username and password."]
+            if s.welcome:
+                body += ["", f"How to start: {s.welcome}"]
+        for c in not_made:
+            body += ([""] if body else []) + [f"Your account on {c['site']} was not made"
+                                              + (f": {c['closed_note']}" if c.get("closed_note") else ".")]
+    elif a["state"] == "approved":
+        subject = f"[{ref}] Your PI approved your account request"
+        body = [f"Your PI approved your request for an account on {_site_words(a['sites'])}. "
+                "Research computing will make it, and you will hear when it is ready."]
+    else:
+        subject = f"[{ref}] Your account request was not approved"
+        body = [f"Your PI did not approve your request for an account on {_site_words(a['sites'])}."]
+        if a.get("decided_note"):
+            body += ["", f"Their note: {a['decided_note']}"]
+        body += ["", "If that isn't what you expected, ask your PI."]
+    text = [lab_check.greeting([a["netid"]], check_settings), ""] + body
+    contact = getattr(check_settings, "contact", None)
+    text += ([""] + [contact] if contact else []) + ["", "Thank you,", ""]
+    text += list(getattr(check_settings, "signature", ()) or ("Research Computing",))
+    return subject, "\n".join(text) + "\n"
+
+
+def _send_to(config, check_settings, s: Settings, netid: str, subject: str, text: str) -> str:
+    to, reviewing = pi_address(netid, check_settings)
+    return send(config, check_settings, subject, text, to, reply_to=list(s.notify) or None,
+                review_for=(f"{netid}@{check_settings.mail_domain}" if check_settings.mail_domain else netid)
+                if reviewing else None)
+
+
+def tell_pi_of_ask(config, check_settings, s: Settings, a: dict, lab_label: str, leaders) -> str:
+    """Email the lab's PI (each who leads it) that someone asks to be in it."""
+    leaders = sorted({n for n in leaders if n})
+    if not leaders:
+        return "not sent: the lab has no PI to tell"
+    subject, text = letter_to_pi_of_ask(a, lab_label, check_settings, s, leaders)
+    said = [_send_to(config, check_settings, s, n, subject, text) for n in leaders]
+    return "sent" if all(x == "sent" for x in said) else next(x for x in said if x != "sent")
+
+
+def tell_person(config, check_settings, s: Settings, a: dict, closed: list | None = None) -> str:
+    """Email the person who asked: their PI's decision, or (``closed``) what
+    research computing did. Withdrawn ones aren't said."""
+    if closed is not None:
+        closed = [c for c in closed if c["state"] in ("made", "not_made")]
+        if not closed:
+            return "nothing to say"
+    elif a["state"] not in ("approved", "declined"):
+        return "nothing to say"
+    subject, text = letter_to_person(a, check_settings, s, closed)
+    return _send_to(config, check_settings, s, a["netid"], subject, text)
 
 
 # --- the report -------------------------------------------------------------------------
@@ -742,7 +1065,11 @@ def letter_to_staff(req: dict, s: Settings) -> tuple[str, str]:
     ref = ref_of(req["id"], s)
     subject = (f"[{ref}] Account request: {req['lab']}, {len(people)} "
                f"{'person' if len(people) == 1 else 'people'} on {', '.join(sites)}")
-    lines = [f"{ref}: {req['by']} asked for accounts for the lab {req['lab']}, on {', '.join(sites)}:", ""]
+    if req.get("ask"):
+        lines = [f"{ref}: {req['ask']['netid']} asked for an account, and {req['by']}, the PI of the lab "
+                 f"{req['lab']}, approved it, on {', '.join(sites)}:", ""]
+    else:
+        lines = [f"{ref}: {req['by']} asked for accounts for the lab {req['lab']}, on {', '.join(sites)}:", ""]
     lines += [f"  {n:<12} {name}".rstrip() for n, name in people]
     if req.get("note"):
         lines += ["", f"Their note: {req['note']}"]
@@ -862,4 +1189,6 @@ letter_to_arc, tell_arc = letter_to_staff, tell_staff
 __all__ = ["RequestError", "Settings", "settings", "parse_text", "table_text", "resolve", "has_account",
            "sites_with_nodes", "open_records", "ask", "asked", "requests", "find", "close", "request_of", "ref_of",
            "report", "records", "csv_text", "letter_to_staff", "letter_to_pi", "send", "pi_address", "tell_staff",
-           "tell_pi", "STATES", "SAID", "STATE_WORDS", "RECORD_COLUMNS"]
+           "tell_pi", "STATES", "SAID", "STATE_WORDS", "RECORD_COLUMNS",
+           "ASK_STATES", "ASK_SAID", "ASKS_PER_DAY", "asks", "ask_of", "ask_own", "withdraw_ask", "decide",
+           "for_person", "person_of", "lab_choices", "letter_to_pi_of_ask", "letter_to_person", "tell_pi_of_ask", "tell_person"]

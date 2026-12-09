@@ -24,6 +24,7 @@ const ShellPage = page(() => import('@/pages/ShellPage'), 'ShellPage')
 const HomePage = page(() => import('@/pages/HomePage'), 'HomePage')
 const SubmitPage = page(() => import('@/pages/SubmitPage'), 'SubmitPage')
 const MyStoragePage = page(() => import('@/pages/MyStoragePage'), 'MyStoragePage')
+const MyAccountsPage = page(() => import('@/pages/MyAccountsPage'), 'MyAccountsPage')
 const MyActivityPage = page(() => import('@/pages/MyActivityPage'), 'MyActivityPage')
 const LabReportPage = page(() => import('@/pages/LabReportPage'), 'LabReportPage')
 const ReadinessPage = page(() => import('@/pages/ReadinessPage'), 'ReadinessPage')
@@ -167,6 +168,7 @@ function Shell({ user }) {
             <Route path="/files" element={<FilesPage />} />
             <Route path="/me" element={<MyActivityPage />} />
             <Route path="/storage" element={<MyStoragePage />} />
+            <Route path="/accounts" element={<MyAccountsPage />} />
             {/* A PI's lab; the page and the API both check they lead one. */}
             <Route path="/lab" element={<DiagnosticsPage lab />} />
             {/* Each lab's term report (fix 126): a PI's own labs', staff any lab's; the API decides. */}

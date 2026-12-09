@@ -79,3 +79,44 @@ test('request numbers and the report, in words (fix 108)', async () => {
   assert.equal(openNowWords({ accounts: 2, requests: 1, oldest: { ref: 'REQ-0011', days: 6 } }),
     '2 accounts still to make now, in 1 request; the oldest, REQ-0011, asked 6 days ago.')
 })
+
+// --- nomad 1.76.0: a person's own ask ----------------------------------------------------
+import { askWho, canAskOn, homeLine, labsMatching, standing } from './labAccounts.js'
+
+const MINE = {
+  on: true, ask: true, sites: ['hpc0', 'hpc1', 'hpc2', 'hpc3'], have: ['hpc0'],
+  requests: [{ ref: 'REQ-0003', accounts: [{ site: 'hpc1', state: 'asked' }] },
+    { ref: 'REQ-0001', accounts: [{ site: 'hpc3', state: 'made' }] }],
+  asks: [{ ref: 'REQ-0004', state: 'waiting', sites: ['hpc2'] }, { ref: 'REQ-0002', state: 'declined', sites: ['hpc2'] }],
+}
+
+test('where a person stands on each cluster (1.76.0)', () => {
+  assert.deepEqual(standing(MINE), [
+    { site: 'hpc0', state: 'have', ref: null }, { site: 'hpc1', state: 'making', ref: 'REQ-0003' },
+    { site: 'hpc2', state: 'waiting', ref: 'REQ-0004' }, { site: 'hpc3', state: 'have', ref: 'REQ-0001' }])
+  assert.deepEqual(canAskOn(MINE), [])
+  assert.deepEqual(canAskOn({ ...MINE, have: [], requests: [], asks: [] }), ['hpc0', 'hpc1', 'hpc2', 'hpc3'])
+  assert.deepEqual(standing(null), [])
+})
+
+test("Home's line: waiting first, then being made, then none yet", () => {
+  assert.deepEqual(homeLine(MINE), { tone: 'wait', text: 'Your account request REQ-0004 is waiting for your PI.' })
+  const making = { ...MINE, asks: [], requests: [{ ref: 'REQ-0003', accounts: [{ site: 'hpc1', state: 'asked' }, { site: 'hpc2', state: 'asked' }] }] }
+  assert.equal(homeLine(making).text, 'Research Computing is making your account on hpc1 and hpc2 (REQ-0003).')
+  const none = { on: true, ask: true, sites: ['hpc1'], have: [], requests: [], asks: [] }
+  assert.deepEqual(homeLine(none), { tone: 'ask', text: "You don't have an account on a cluster yet." })
+  assert.equal(homeLine({ ...none, ask: false }), null)
+  assert.equal(homeLine({ ...none, asks: [{ ref: 'REQ-0002', state: 'declined', sites: ['hpc1'] }] }).tone, 'no')
+  assert.equal(homeLine({ ...none, have: ['hpc1'] }), null)
+  assert.equal(homeLine({ on: false }), null)
+})
+
+test('a PI sees who asked; a person finds their lab by its name or its PI', () => {
+  assert.equal(askWho({ name: 'Bo Kim', netid: 'bo' }), 'Bo Kim (bo)')
+  assert.equal(askWho({ netid: 'bo' }), 'bo')
+  const labs = [{ key: 'a', label: "Pat Morgan's lab", pis: ['Pat Morgan'] },
+    { key: 'b', label: 'Biology Teaching Lab', pis: ['Sam Bell', 'Ana Ruiz'] }]
+  assert.deepEqual(labsMatching(labs, '').map((l) => l.key), ['a', 'b'])
+  assert.deepEqual(labsMatching(labs, 'ruiz').map((l) => l.key), ['b'])
+  assert.deepEqual(labsMatching(labs, ' MORGAN ').map((l) => l.key), ['a'])
+})

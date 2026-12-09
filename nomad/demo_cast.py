@@ -69,9 +69,18 @@ CAST = (
            "viewer"),
     Person("grace", "PI", "Leads the Grace Lab: sees its members, one by one, and its work.", "viewer"),
     Person("henry", "Instructor", "Teaches CS 101 this term: sees his class.", "viewer"),
+    Person("ivy", "New student", "No account on the cluster yet: asks for one, and Grace approves it.", "viewer"),
     Person("olive", "Operator", "Runs the systems: sees everything, changes no settings.", "operator"),
     Person("adam", "Admin", "Everything, settings included.", "admin"),
 )
+
+
+# Everyone's full name (1.76.0): the demo's directory, as a list in its
+# nomad.toml (there is no campus directory to ask). jack is no one to sign
+# in as: he asked for an account yesterday, and Grace has yet to decide.
+NAMES = {"adam": "Adam Reyes", "alice": "Alice Moreau", "bob": "Bob Hughes", "charlie": "Charlie Okafor",
+         "diana": "Diana Cruz", "eve": "Eve Lindqvist", "frank": "Frank Weber", "grace": "Grace Ames",
+         "henry": "Henry Park", "ivy": "Ivy Novak", "jack": "Jack Ortiz", "olive": "Olive Grant"}
 
 
 def cast_dicts() -> list[dict]:
@@ -194,6 +203,16 @@ user_email_domain = "demo.example"
 
 [licenses]
 to = ["{SUPPORT}"]
+
+# The demo's directory: a list (1.76.0), so nomad can say who each person is.
+[directory]
+people = {{ {", ".join(f'{k} = "{v}"' for k, v in sorted(NAMES.items()))} }}
+
+# People ask for their own account; their PI approves it first (1.76.0).
+[console.labs.accounts]
+people_ask = true
+notify = ["{SUPPORT}"]
+welcome = "https://hpc.demo.example/start"
 {policies}"""
 
 

@@ -9,6 +9,8 @@
 // Fix 108 (nomad 1.44.0): each request's number (REQ-0012), a search by number,
 // NetID, name, lab or PI, and the report for a period, downloadable as one row
 // per account. GET /all?q=, /report, /report.csv.
+// nomad 1.76.0: where people ask for their own account, the asks still
+// waiting for their PI, read only (the PI decides; staff see the queue).
 import { useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { Download, Loader2, Search, UserPlus, X } from 'lucide-react'
@@ -310,8 +312,25 @@ export function LabAccountsAdmin() {
       ) : (
         <p className="text-sm text-muted-foreground">
           PIs ask on {data.sites.join(', ')}; new requests are emailed to {data.notify.join(', ') || 'no one (set notify)'}.
+          {data.people_ask ? ' People ask for their own too, and their PI approves each first.' : ''}
           {data.reviewing ? ' The emails to PIs go for review for now ([console.labs.check] review_to).' : ''}
         </p>
+      )}
+      {(data.asks_waiting || []).length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            Asked for by people themselves, waiting for their PI ({data.asks_waiting.length})
+          </summary>
+          <ul className="mt-1">
+            {data.asks_waiting.map((a) => (
+              <li key={a.id} className="border-t border-border/50 py-1 break-words">
+                <span className="font-mono">{refOf(a)}</span> · {a.name ? `${a.name} (${a.netid})` : a.netid} · {a.lab}
+                {' '}· on {(a.sites || []).join(', ')} · asked {whenOf(a.at)}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-muted-foreground">Their PI approves or not on My lab; approved, it comes here as a request.</p>
+        </details>
       )}
       {(data.problems || []).map((p) => <p key={p} className="text-amber-300">{p}</p>)}
       {data.numbered && <FindBox example={data.example} finding={finding} onFind={setFinding} />}

@@ -305,3 +305,10 @@ test('fix 135: My files, under Me, only where a cluster lets files be moved and 
   assert.equal(whereAmI(s, '/files', '?site=c1&dir=/home/s').label, 'My files')
   assert.ok(shownLabels(menuFor({ role: 'operator', me: 'o', files: true })).includes('My files'))
 })
+
+test('My accounts: where people ask for their own, or theirs is asked for (1.76.0); never for staff', () => {
+  const item = (ctx) => menuFor(ctx)[0].items.find((i) => i.to === '/accounts')
+  assert.equal(item({ role: 'viewer', me: 'bo', accounts: true }).hidden, false)
+  assert.equal(item({ role: 'viewer', me: 'bo' }).hidden, true)
+  assert.equal(item({ role: 'admin', me: 'adam', accounts: true }).hidden, true)
+})

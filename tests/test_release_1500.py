@@ -268,6 +268,10 @@ def test_nomad_ml_preview_on_the_hub(tmp_path, monkeypatch):
     from click.testing import CliRunner
 
     from nomad.cli import cli
+    # the preview looks as of today; these jobs are of NOW's weeks (1.75.1: a year on,
+    # they were too old to be asked of)
+    build = D.build
+    monkeypatch.setattr(D, "build", lambda conn, plan, now=None: build(conn, plan, NOW))
     _db(tmp_path / "combined.db").close()
     cfg = tmp_path / "nomad.toml"
     cfg.write_text(f'[hub]\noutput_db = "{tmp_path / "combined.db"}"\nsites = [{{ name = "s", host = "localhost" }}]\n'

@@ -40,7 +40,9 @@ function ask() {
       json('/api/files/config'),
       // Admin > Shell, where [console.shell] turns it on (nomad 1.69.0): administrators only.
       isAdmin() ? json('/api/admin/shell') : null,
-    ]).then(([scope, course, cloud, open, policies, help, files, shell]) => ({
+      // My accounts (nomad 1.76.0): where people ask for their own, or theirs is asked for.
+      staff ? null : json('/api/v1/lab/accounts/mine?brief=true'),
+    ]).then(([scope, course, cloud, open, policies, help, files, shell, accounts]) => ({
       // Every lab they see as its PI does; of those, the ones they lead and
       // the ones they are a research assistant of (fix 59).
       labs: staff ? [] : (scope?.labs || []),
@@ -59,6 +61,7 @@ function ask() {
       team: (help && help.available !== false && help.team) || null,
       files: Boolean(files?.available && files.may && files.clusters?.length),
       shell: Boolean(shell?.enabled),
+      accounts: Boolean(accounts?.ask || accounts?.any),
     }))
   }
   return asked
@@ -88,9 +91,9 @@ export function useMenu() {
     role, me, hasLab: facts.labs.length > 0, leadsLab: facts.led.length > 0,
     hasCourse: facts.hasCourse, hasCloud: facts.hasCloud, submit: facts.submit,
     labWorkstations: facts.labWorkstations, labStorage: facts.labStorage, policies: facts.policies,
-    team: facts.team, files: facts.files, shell: facts.shell,
+    team: facts.team, files: facts.files, shell: facts.shell, accounts: facts.accounts,
   }), [role, me, facts.labs.length, facts.led.length, facts.hasCourse, facts.hasCloud, facts.submit,
-      facts.labWorkstations, facts.labStorage, facts.policies, facts.team, facts.files, facts.shell])
+      facts.labWorkstations, facts.labStorage, facts.policies, facts.team, facts.files, facts.shell, facts.accounts])
   return { sections, facts }
 }
 

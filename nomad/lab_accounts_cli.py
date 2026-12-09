@@ -54,6 +54,7 @@ def accounts_group():
     nomad lab accounts show REQ-0012     one request
     nomad lab accounts close REQ-0012 NETID SITE made|not_made [--note "..."]   research computing made it, or not (why)
     nomad lab accounts report [--since DATE] [--until DATE] [--cluster C] [--json | --csv]
+    nomad lab accounts people-ask on|off [--welcome URL] [--apply]   people ask for their own account; their PI approves
 
     Settings: [directory] and [console.labs.accounts] in the hub's nomad.toml
     (docs/lab-accounts.md). Run as the account the Console runs as
@@ -160,16 +161,22 @@ def accounts_list(ctx, open_only, lab, days, find, as_json):
             got = [r for r in got if r["open"]]
     else:
         got = A.requests(rec, lab=lab, open_only=open_only, days=days, s=s)
+    waiting = [] if find else A.asks(rec, lab=lab, state="waiting", s=s)
     if as_json:
-        click.echo(json.dumps(got, indent=2))
+        click.echo(json.dumps(got if find else {"requests": got, "waiting_for_pi": waiting}, indent=2))
         return
     if not got:
         click.echo("No requests" + (f" found by {find!r}." if find else
                                     " with accounts still to make." if open_only else "."))
-        return
-    _print_requests(got)
-    if find and len(got) >= A.FIND_MOST:
-        click.echo(f"(the newest {A.FIND_MOST}: say more to find fewer)")
+    else:
+        _print_requests(got)
+        if find and len(got) >= A.FIND_MOST:
+            click.echo(f"(the newest {A.FIND_MOST}: say more to find fewer)")
+    if waiting:
+        click.echo(f"\nAsked by people themselves, waiting for their PI ({len(waiting)}):")
+        for a in waiting:
+            click.echo(f"    {a['ref']} {a['at'][:16].replace('T', ' ')} {a['netid']:<12} "
+                       f"{(a.get('name') or '')[:30]:<30} {a['lab']} on {', '.join(a['sites'])}")
 
 
 @accounts_group.command("show")
@@ -219,6 +226,77 @@ def accounts_close(ctx, request, netid, site, state, note, no_email, by):
     click.echo(f"{req['ref']} {done['netid']} on {site}: {A.SAID[state]}.")
     if not no_email:
         click.echo(f"Email to {req['by']}: {A.tell_pi(config, cs, s, req, [done])}.")
+        person = A.person_of(rec, number, s)
+        if person is not None:
+            click.echo(f"Email to {person['netid']}, who asked: {A.tell_person(config, cs, s, person, [done])}.")
+
+
+ACCOUNTS = ("console", "labs", "accounts")
+
+
+@accounts_group.command("people-ask")
+@click.argument("state", type=click.Choice(["on", "off"]))
+@click.option("--welcome", metavar="URL", help="How to start, linked in the email saying an account is ready.")
+@click.option("--apply", is_flag=True, help="Write it (else only say what would change).")
+@click.pass_context
+def accounts_people_ask(ctx, state, welcome, apply):
+    """Let people ask for their own account in the Console (on), or only
+    their PI (off): [console.labs.accounts] people_ask. A person's ask waits
+    for their PI, who approves it on My lab; then it goes to research
+    computing as the PI's request. The Console reads it at each request: no
+    restart."""
+    from nomad.cli import _lab_edit
+    from nomad.config.edit import loads
+    want: dict = {"people_ask": state == "on"}
+    if welcome is not None:
+        want["welcome"] = welcome
+    probe = A.settings({"console": {"labs": {"accounts": dict(want, enabled=False)}}})
+    bad = [p for p in probe.problems if "people_ask" in p or "welcome" in p]
+    if bad:
+        raise click.UsageError("; ".join(bad))
+    edit = _lab_edit(ctx)
+    if edit.assigned(ACCOUNTS):
+        raise click.ClickException("[console.labs.accounts] is set inside another table here: change it by hand")
+    now = (((edit.data.get("console") or {}).get("labs") or {}).get("accounts") or {})
+    now = now if isinstance(now, dict) else {}
+    if all(now.get(k) == v for k, v in want.items()):
+        click.echo(f"People asking for their own account is {state} already. Nothing to change.")
+        return
+    for i in sorted((i for i, table, k in edit.key_lines() if table == ACCOUNTS and k and k[0] in want),
+                    reverse=True):
+        try:
+            edit.remove_line(i)
+        except ValueError:
+            raise click.ClickException("a [console.labs.accounts] setting goes on over several lines: "
+                                       "set it by hand") from None
+    for k in reversed(list(want)):
+        edit.insert_key(ACCOUNTS, k, want[k])
+
+    def check(d):
+        got = (((d.get("console") or {}).get("labs") or {}).get("accounts") or {})
+        return isinstance(got, dict) and all(got.get(k) == v for k, v in want.items())
+
+    after = loads(edit.text)
+    if not check(after):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    s = A.settings(after)
+    words = ", ".join(f"{k} = {str(v).lower() if isinstance(v, bool) else repr(v)}".replace("'", '"')
+                      for k, v in want.items())
+    if not apply:
+        click.echo(f"Would set, in {edit.path} [console.labs.accounts]: {words}")
+        if state == "on" and not s.enabled:
+            click.echo("note: account requests are off here ([console.labs.accounts] enabled, or [directory]): "
+                       "nobody could ask until they are on")
+        click.echo("Run again with --apply to write it.")
+        return
+    try:
+        keep = edit.save(check, tag="people-ask")
+    except ValueError as e:
+        raise click.ClickException(f"nothing written: {e}") from None
+    click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
+    click.echo("People " + ("may now ask for their own account; their PI approves each."
+                            if state == "on" else "no longer ask for their own account: only PIs ask."))
+    click.echo("The Console reads it at each request: no restart needed.")
 
 
 def _day(text: str | None, default: date) -> date:

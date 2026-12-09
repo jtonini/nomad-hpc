@@ -13,6 +13,7 @@ job is on, and Home asks only those machines.
 """
 import time
 import types
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -24,6 +25,10 @@ from nomad.console.app.services.access import require_user
 H = "c" * 64
 USERS = {"amy": {"source": "directory"}, "sam": {"source": "directory"}}
 SITES = [{"name": "hpc1", "host": "hpc1.example.edu", "ssh_user": "hpcadmin", "submit": "gate"}]
+# The fake gate's times: an hour ago, not a fixed day (1.75.1). The day it had,
+# 24 November 2026, fell out of Home's two weeks on 8 December.
+STARTED = (datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds")
+ENDED = (datetime.now() - timedelta(minutes=55)).isoformat(timespec="seconds")
 
 
 @pytest.fixture
@@ -39,16 +44,16 @@ def world(monkeypatch, tmp_path):
         if op == "machine":
             return {"ok": True, "machine": site["name"], "cpus": 16, "share": opts.get("share"), "free_cpus": 8}
         if op == "start":
-            jobs[(site["name"], user)] = {"run": "r0123456789", "state": "running", "started": "2026-11-24T10:00:00",
+            jobs[(site["name"], user)] = {"run": "r0123456789", "state": "running", "started": STARTED,
                                           "script": opts.get("script"), "cpus": opts.get("cpus"), "mem": 1}
-            return {"ok": True, "run": "r0123456789", "cores": [15], "started": "2026-11-24T10:00:00",
+            return {"ok": True, "run": "r0123456789", "cores": [15], "started": STARTED,
                     "output": "/home/amy/nomad-run-r0123456789.out"}
         if op == "runs":
             r = jobs.get((site["name"], user))
             return {"ok": True, "runs": [r] if r else []}
         if op == "stop":
-            jobs[(site["name"], user)].update(state="ended", why="stopped", ended="2026-11-24T10:05:00")
-            return {"ok": True, "run": opts["run"], "state": "ended", "why": "stopped", "ended": "2026-11-24T10:05:00"}
+            jobs[(site["name"], user)].update(state="ended", why="stopped", ended=ENDED)
+            return {"ok": True, "run": opts["run"], "state": "ended", "why": "stopped", "ended": ENDED}
         return {"ok": True, "jobs": []}
     fake = types.SimpleNamespace(hub_sites=lambda: (SITES, {}), site_named=real.site_named, mode=real.mode,
                                  editing=real.editing, request=real.request, call=call)
@@ -126,7 +131,7 @@ def test_a_start_carries_the_hubs_share_and_is_audited_and_kept(world):
     assert sorted(c[:2] for c in world.calls[n:]) == [("labws01", "runs"), ("labws02", "runs")]
     a = _ask(world, site="labws01", op="stop", run="r0123456789")
     assert a["ok"] and world.audit[-2]["action"] == "gate_stop"
-    assert {r["machine"]: r["ended"] for r in world.store.mine("sam")}["labws01"] == "2026-11-24T10:05:00"
+    assert {r["machine"]: r["ended"] for r in world.store.mine("sam")}["labws01"] == ENDED
 
 
 def test_what_a_machine_and_a_cluster_are_not_asked(world):

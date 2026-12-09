@@ -7,16 +7,19 @@
 // before anything is sent. Research Computing makes the accounts and the PI is
 // emailed as each is made. The lab's requests are listed, with what became of
 // each. GET /api/v1/lab/accounts?group=, POST /check, /request, /withdraw.
+// People who ask for their own account (nomad 1.76.0) are listed for the PI
+// to approve, or not with a note: approved, it is the PI's request
+// (POST /ask/decide), with the number the person's ask took.
 import { useEffect, useRef, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
-import { CheckCircle2, Loader2, UserPlus } from 'lucide-react'
+import { CheckCircle2, Hand, Loader2, UserPlus } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { whenOf } from '@/lib/labCheck'
-import { FILE_TYPES, MOST_BYTES, STATE_LABELS, coveredOn, firstPicks, hintsOf, needsLook, picked, refOf, statusOf,
-  stillToMake, summaryOf, toBase64 } from '@/lib/labAccounts'
+import { FILE_TYPES, MOST_BYTES, STATE_LABELS, askWho, coveredOn, firstPicks, hintsOf, needsLook, picked, refOf,
+  statusOf, stillToMake, summaryOf, toBase64 } from '@/lib/labAccounts'
 
 const HELP = 'Ask Research Computing for accounts for the people in your lab. nomad looks each one up in the ' +
   'campus directory first, so you can see it is the right person, and says who has an account already. ' +
@@ -240,7 +243,7 @@ function Request({ req, may, onWithdrawn }) {
       </button>
       {open && (
         <div className="mt-1 space-y-1 pl-3">
-          {req.note && <p className="text-muted-foreground">Your note: {req.note}</p>}
+          {req.note && <p className="text-muted-foreground">{req.their_own ? 'Note' : 'Your note'}: {req.note}</p>}
           <ul>
             {req.people.map((p) => (
               <li key={`${p.netid}|${p.site}`} className="flex flex-wrap gap-x-3 py-0.5">
@@ -267,6 +270,121 @@ function Request({ req, may, onWithdrawn }) {
   )
 }
 
+// A person's own ask, waiting for the PI (nomad 1.76.0): approve it (it goes to
+// Research Computing as the PI's request), or not, with a note they read.
+function Waiting({ a, may, onDone }) {
+  const [no, setNo] = useState(false)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const decide = async (approve) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const got = await post('ask/decide', { ask: a.id, approve, note: note.trim() || null })
+      forgetAnswers()
+      onDone(got)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <li className="border-t border-border/50 py-1.5 space-y-1">
+      <p className="break-words">
+        <span className="font-medium">{askWho(a)}</span>
+        <span className="text-muted-foreground"> · on {(a.sites || []).join(', ')} · asked {whenOf(a.at)} · <span className="font-mono">{refOf(a)}</span></span>
+      </p>
+      {a.note && <p className="text-muted-foreground break-words">Their note: {a.note}</p>}
+      {a.has?.length > 0 && <p className="text-amber-300">nomad sees an account of theirs on {a.has.join(', ')} already.</p>}
+      {may && !no && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => decide(true)}
+                  className="rounded-md bg-brand-600 px-2.5 py-1 font-medium text-white hover:bg-brand-700 disabled:opacity-50">
+            Approve
+          </button>
+          <button type="button" disabled={busy} onClick={() => setNo(true)}
+                  className="rounded-md border border-border px-2.5 py-1 hover:bg-accent disabled:opacity-50">
+            Don't approve…
+          </button>
+          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+        </div>
+      )}
+      {may && no && (
+        <div className="space-y-1">
+          <input type="text" value={note} maxLength={600} disabled={busy} autoFocus
+                 aria-label={`Why not, for ${a.name || a.netid}`}
+                 placeholder={`Why not: ${a.name || a.netid} reads this`}
+                 onChange={(e) => setNote(e.target.value)}
+                 className="w-full rounded-md border border-border bg-background px-2 py-0.5" />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || !note.trim()} onClick={() => decide(false)}
+                    className="rounded-md border border-border px-2.5 py-1 hover:bg-accent disabled:opacity-50">
+              Don't approve it
+            </button>
+            <button type="button" disabled={busy} onClick={() => { setNo(false); setNote('') }}
+                    className="text-muted-foreground hover:text-foreground">Cancel</button>
+          </div>
+        </div>
+      )}
+      {error && <p className="text-destructive">{error}</p>}
+    </li>
+  )
+}
+
+const ASK_DONE = { approved: 'approved', declined: 'not approved', withdrawn: 'withdrawn by them' }
+
+function AskedByThem({ asks, may, onChanged }) {
+  const [said, setSaid] = useState(null)
+  const waiting = asks.filter((a) => a.state === 'waiting')
+  const done = asks.filter((a) => a.state !== 'waiting').slice(0, 10)
+  const [open, setOpen] = useState(false)
+  if (!asks.length && !said) return null
+  return (
+    <div className="space-y-1">
+      <p className="inline-flex items-center gap-1.5 font-medium">
+        <Hand className="h-3.5 w-3.5 text-brand-400" />
+        Asked for by people themselves
+        <InfoTip label="Who these are">
+          People who asked for their own account, naming your lab. Nothing goes to Research Computing until you
+          approve it; then it is your request, with the same number. If you don't approve it, they read your note.
+        </InfoTip>
+      </p>
+      {said && (
+        <p className={cn(said.status === 'approved' ? 'text-emerald-400' : 'text-muted-foreground')}>
+          {said.status === 'approved'
+            ? `Approved: sent to Research Computing as ${refOf(said.request)}. You and ${said.ask.name || said.ask.netid} will be emailed when it is made.`
+            : `Not approved: ${said.ask.name || said.ask.netid} is told, with your note.`}
+          {said.email_person === 'demo' && ' (The demo sends no email.)'}
+        </p>
+      )}
+      {waiting.length > 0 && (
+        <ul>{waiting.map((a) => <Waiting key={a.id} a={a} may={may} onDone={(got) => { setSaid(got); onChanged() }} />)}</ul>
+      )}
+      {!waiting.length && !said && <p className="text-muted-foreground">None waiting for you.</p>}
+      {done.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+                  className="text-muted-foreground hover:text-foreground hover:underline">
+            {open ? 'Hide' : 'Show'} the ones decided ({done.length})
+          </button>
+          {open && (
+            <ul className="mt-1">
+              {done.map((a) => (
+                <li key={a.id} className="py-0.5 text-muted-foreground break-words">
+                  <span className="font-mono">{refOf(a)}</span> · {askWho(a)} · {ASK_DONE[a.state] || a.state}
+                  {a.decided_at && ` ${whenOf(a.decided_at)}`}{a.decided_note && `: ${a.decided_note}`}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function LabAccountsCard({ v, sites, most, onChanged }) {
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState(null)
@@ -276,7 +394,9 @@ export function LabAccountsCard({ v, sites, most, onChanged }) {
   // vanish when the lab had no requests yet, so the one looking saw nothing.
   const shown = Boolean(v.leads) && viewing
   const open = v.requests.reduce((n, r) => n + r.open, 0)
-  if (!may && !shown && !v.requests.length) return null
+  const asks = v.asks || []
+  const waiting = asks.filter((a) => a.state === 'waiting').length
+  if (!may && !shown && !v.requests.length && !asks.length) return null
   return (
     <div className="rounded-md border border-border px-3 py-2.5 text-xs space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -285,8 +405,12 @@ export function LabAccountsCard({ v, sites, most, onChanged }) {
           Request accounts
           <InfoTip label="How it works">{HELP}</InfoTip>
         </span>
-        {open > 0 && <span className="text-muted-foreground">{stillToMake(open)}</span>}
+        <span className="flex flex-wrap gap-x-3">
+          {waiting > 0 && <span className="text-amber-300">{waiting} waiting for you</span>}
+          {open > 0 && <span className="text-muted-foreground">{stillToMake(open)}</span>}
+        </span>
       </div>
+      <AskedByThem asks={asks} may={may} onChanged={onChanged} />
       {sent && (
         <p className="text-emerald-400">
           <CheckCircle2 className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Sent as request {refOf(sent)}. You will be emailed as each account is made.

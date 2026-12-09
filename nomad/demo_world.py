@@ -36,7 +36,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from nomad.demo_cast import LAB_GROUP, LAB_WORKSTATIONS, SITE
+from nomad.demo_cast import LAB_GROUP, LAB_WORKSTATIONS, NAMES, SITE
 
 
 def _now_of(conn) -> datetime:
@@ -263,6 +263,33 @@ def lab_check(conn, config: dict, now: datetime) -> int:
     return n
 
 
+# -- account requests (1.76.0) --------------------------------------------------------------------
+
+def account_asks(conn, config: dict, now: datetime) -> int:
+    """Jack asked yesterday for an account on the demo cluster, naming the
+    Grace Lab: it waits for Grace, on My lab. (Ivy has none yet: she asks.)"""
+    from nomad import account_requests as A
+    s = A.settings(config)
+    if not s.enabled or not s.people_ask:
+        return 0
+    sites = list(s.sites) or A.sites_with_nodes(conn, now=now)
+    if SITE not in sites:
+        return 0
+    path = _records_path(config)
+    _records(path).close()
+    rec = A.open_records(path, write=True)
+    try:
+        with _clock(A, now - timedelta(days=1)):
+            A.ask_own(rec, "jack", NAMES["jack"], LAB_GROUP, [SITE], s, allowed_sites=sites,
+                      note="Summer research with the Grace Lab: protein folding runs, until August.",
+                      now=now - timedelta(days=1))
+    except A.RequestError:
+        return 0
+    finally:
+        rec.close()
+    return 1
+
+
 # -- the Console's activity log ---------------------------------------------------------------------
 
 def activity(now: datetime) -> int:
@@ -369,6 +396,7 @@ def run(where) -> dict:
         done = {"licences": licences(conn, now), "license_tries": license_tries(conn, now),
                 "policy_watch": policy_watch(conn, now), "maintenance": maintenance(config, now),
                 "help_requests": help_requests(config, now), "lab_check": lab_check(conn, config, now),
+                "account_asks": account_asks(conn, config, now),
                 "activity": activity(now), "databases": databases(conn, db, now)}
     finally:
         conn.close()

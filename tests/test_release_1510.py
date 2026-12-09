@@ -161,8 +161,13 @@ def test_jobs_that_ran_out_of_time_or_memory(tmp_path, insights):
 
 # -- a job's first minutes, kept (job_live) ---------------------------------------------------------
 
+# A day ago, not a fixed day (1.75.1): the first minutes are kept 90 days, and
+# 16 November 2026, the day this had, fell out of that on 14 February 2027.
+EARLY = (datetime.now() - timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+
+
 def _row(job, elapsed, at, **kw):
-    return {"job_id": job, "slurm_id": job, "user": "kim", "cpus": 4, "nodes": 1, "start": "2026-11-16T10:00:00",
+    return {"job_id": job, "slurm_id": job, "user": "kim", "cpus": 4, "nodes": 1, "start": EARLY.isoformat(),
             "sampled_at": at.isoformat(), "elapsed_s": elapsed, "measured": 1, "tasks": 1, "steps": "batch",
             "cpu_s": 4.0 * elapsed, "busy_avg": 4.0, "rss_now_mb": 1000.0 + elapsed, "peak_rss_mb": 1000.0 + elapsed,
             "peaks_sum_mb": 1000.0 + elapsed, **kw}
@@ -173,7 +178,7 @@ def test_a_jobs_first_minutes_are_kept(tmp_path):
     db = tmp_path / "s.db"
     c = J.JobLiveCollector({"sstat_as": "slurm"}, db)
     assert (c.early_minutes, c.early_keep_days) == (30, 90)
-    t = datetime(2026, 11, 16, 10, 5)
+    t = EARLY + timedelta(minutes=5)
     c.store([_row("7", 300, t), _row("8", 4000, t)])                 # 8 has run over an hour: not kept
     c.store([_row("7", 600, t + timedelta(minutes=5))])
     c.store([_row("7", 1800, t + timedelta(minutes=25)), _row("9", 60, t + timedelta(minutes=25))])

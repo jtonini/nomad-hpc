@@ -468,17 +468,22 @@ def test_a_site_database_without_source_site(tmp_path):
     assert cl["cores"]["load"]["peak"] is None and cl["memory"]["held"] is None
 
 
-def test_the_command(data):
+def test_the_command(data, monkeypatch):
     path, _ = data
+    import importlib
+
     from nomad.cli import cli
-    # the command reads up to now: a window that reaches back to the data (written a month ago or more)
-    days = str((datetime.now() - NOW).days + 30)
-    r = CliRunner().invoke(cli, ["facts", "busy", "--db", str(path), "--days", days, "--each"])
+    # the command reads up to today; this data is of NOW's week, so it reads up to NOW
+    # (1.75.1: a window reaching back to NOW was past the 365 days --days allows from
+    # September 2027)
+    B = importlib.import_module("nomad.facts.busy")
+    monkeypatch.setattr(B, "busy", lambda conn, **k: busy(conn, **dict(k, now=NOW)))
+    r = CliRunner().invoke(cli, ["facts", "busy", "--db", str(path), "--days", "30", "--each"])
     assert r.exit_code == 0, r.output
     assert "hpc1 (cluster)" in r.output and "most CPUs allocated at once" in r.output
     assert "not tracked" in r.output and "teach (interactive)" in r.output
     assert "lab (workstations in no lab, collected by lab)" in r.output and "ws-c" in r.output
-    r = CliRunner().invoke(cli, ["facts", "busy", "--db", str(path), "--days", days, "--mask", "--each"])
+    r = CliRunner().invoke(cli, ["facts", "busy", "--db", str(path), "--days", "30", "--mask", "--each"])
     assert r.exit_code == 0 and "ws-" not in r.output and str(path) not in r.output
     r = CliRunner().invoke(cli, ["facts", "busy", "--db", str(path), "--json"])
     assert json.loads(r.output)["kind"] == "busy"
