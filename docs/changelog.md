@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.75.0 (December 2026)
+
+- **Admin > Shell: paste on a phone.** Pressing and holding the terminal now
+  offers the phone's own **Paste**, as in other apps (the terminal's
+  invisible input field covers it on a phone, so the phone treats it as a
+  text field; a tap, typing and swiping work as before). The row of keys has
+  a **Paste** key too, and a computer a **Paste** button above the terminal:
+  they read what was copied, or, when the browser doesn't let the page read
+  it, open a box to paste into. Pasted text goes to the shell as if typed;
+  bash gets it marked as pasted, so pasted lines wait for Enter
+  ([Shell](console-shell.md#on-a-phone)).
+
 ## v1.74.0 (December 2026)
 
 - **The setup, tried in the demo:** the demo's sign-in page offers **Set

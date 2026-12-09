@@ -52,8 +52,11 @@ export function timeLeft(ms) {
   return m ? `${h} h ${m} min` : `${h} h`
 }
 
-// The keys a phone's keyboard lacks, as the terminal sends them.
+// The keys a phone's keyboard lacks, as the terminal sends them; and Paste
+// (1.75.0), which a phone can't do in the terminal itself (press and hold
+// doesn't offer it there): the clipboard, or a box to paste into.
 export const PHONE_KEYS = [
+  { label: 'Paste', paste: true, name: 'Paste' },
   { label: 'Esc', send: '\x1b', name: 'Escape' },
   { label: 'Tab', send: '\t', name: 'Tab' },
   { label: 'Ctrl', ctrl: true, name: 'Control (then a letter)' },
@@ -75,6 +78,13 @@ export function withCtrl(text) {
   if (c >= 64 && c <= 95) return String.fromCharCode(c - 64)      // @ A-Z [ \ ] ^ _
   if (text === '?') return '\x7f'
   return text
+}
+
+// What a paste sends (1.75.0): the text as copied, with Windows line endings
+// made the terminal's; nothing when there is nothing to send.
+export function pasteText(text) {
+  if (typeof text !== 'string') return ''
+  return text.replace(/\r\n/g, '\n')
 }
 
 // The terminal's connection, on this page's own address.

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PHONE_KEYS, STATES, arrowsFor, detailOf, stateOf, swipeLines, timeLeft, withCtrl, wsUrl } from './shell.js'
+import { PHONE_KEYS, STATES, arrowsFor, detailOf, pasteText, stateOf, swipeLines, timeLeft, withCtrl, wsUrl } from './shell.js'
 
 test('each state has words, not only a colour', () => {
   for (const [name, s] of Object.entries(STATES)) {
@@ -72,4 +72,11 @@ test('in a full-screen program a swipe sends arrows', () => {
   assert.equal(arrowsFor(1, true), '\x1bOA')                          // less and vim's cursor keys
   assert.equal(arrowsFor(0, false), '')
   assert.equal(arrowsFor(500, false), '\x1b[A'.repeat(30))
+})
+
+test('a phone can paste: a key for it, and the text as copied', () => {
+  assert.ok(PHONE_KEYS[0].paste && PHONE_KEYS[0].label === 'Paste')
+  assert.equal(pasteText('ls -l\r\ncd /tmp'), 'ls -l\ncd /tmp')
+  assert.equal(pasteText('squeue -u me'), 'squeue -u me')
+  assert.equal(pasteText(null), '')
 })

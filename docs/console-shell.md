@@ -160,6 +160,14 @@ does on a computer; a flick glides on. In a full-screen program (`less`,
 `top`, an editor), which keeps no scrollback, a swipe sends the arrow keys
 instead. Typing brings you back to the end. A tap brings up the keyboard.
 
+To paste, press and hold the terminal: the phone offers **Paste**, as in
+other apps. The **Paste** key in the row does the same; when the browser
+doesn't let the page read what you copied, it opens a box to paste into, with
+**Send to the shell**. On a computer, Ctrl-V (⌘-V on a Mac) pastes, and so
+does the **Paste** button above the terminal. Pasted text goes to the shell
+as if typed; a shell that asks for it (bash does) gets it marked as pasted,
+so pasted lines wait for Enter.
+
 ## What it can't guard against
 
 The risk every web terminal shares: whoever controlled the hub while you typed

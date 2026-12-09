@@ -7,9 +7,9 @@
 // then keys go one way and the machine's output the other. Closing the page
 // ends the shell. Nothing typed is kept anywhere.
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Square } from 'lucide-react'
+import { ClipboardPaste, Loader2, Square } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { PHONE_KEYS, arrowsFor, swipeLines, timeLeft, withCtrl, wsUrl } from '@/lib/shell'
+import { PHONE_KEYS, arrowsFor, pasteText, swipeLines, timeLeft, withCtrl, wsUrl } from '@/lib/shell'
 import { noteActivity, offset, TOKEN } from '@/lib/sessionKeeper'
 
 const THEME = {
@@ -108,6 +108,8 @@ export function ShellTerminal({ ticket, session, onEnded, onEnd }) {
   const [now, setNow] = useState(Date.now())
   const keysRef = useRef(null)
   const [phoneHeight, setPhoneHeight] = useState(null)
+  // Paste (1.75.0): null, or the box's text when the clipboard can't be read.
+  const [pasteBox, setPasteBox] = useState(null)
 
   // On a phone (1.69.1): the terminal fills what is left of the screen below
   // its header, with the row of keys under it, so the prompt is in view; and
@@ -233,7 +235,29 @@ export function ShellTerminal({ ticket, session, onEnded, onEnd }) {
     }
   }, [ticket])
 
+  // What was copied, into the shell as if typed (xterm's paste: a shell that
+  // asks for bracketed paste gets it, so pasted lines wait for Enter). The
+  // clipboard when the browser lets the page read it (it may ask first);
+  // else a box to paste into, which every phone can do.
+  const pasteInto = (text) => {
+    const sent = pasteText(text)
+    if (sent) termRef.current?.paste(sent)
+    setPasteBox(null)
+    termRef.current?.focus()
+  }
+  const paste = async () => {
+    try {
+      const text = navigator.clipboard?.readText ? await navigator.clipboard.readText() : ''
+      if (text) { pasteInto(text); return }
+    } catch { /* not allowed here, or refused: the box */ }
+    setPasteBox('')
+  }
+
   const phoneKey = (k) => {
+    if (k.paste) {
+      paste()
+      return
+    }
     if (k.ctrl) {
       ctrlRef.current = !ctrlRef.current
       setCtrl(ctrlRef.current)
@@ -249,9 +273,16 @@ export function ShellTerminal({ ticket, session, onEnded, onEnd }) {
       <div className="flex items-center gap-x-3 text-sm">
         <span className="font-medium">{session?.machine}</span>
         <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{session?.at}</span>
+        {phase === 'ready' && (
+          <button type="button" onClick={paste} title="Paste what you copied (or Ctrl-V / ⌘-V in the terminal)"
+                  className="ml-auto hidden shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent md:inline-flex">
+            <ClipboardPaste className="h-3 w-3" aria-hidden="true" />Paste
+          </button>
+        )}
         {phase !== 'ended' && (
           <button type="button" onClick={onEnd}
-                  className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent">
+                  className={cn('inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent',
+                                phase === 'ready' ? 'ml-auto md:ml-0' : 'ml-auto')}>
             <Square className="h-3 w-3" aria-hidden="true" />End the shell
           </button>
         )}
@@ -267,8 +298,26 @@ export function ShellTerminal({ ticket, session, onEnded, onEnd }) {
         </p>
       )}
       <div ref={box} role="application" aria-label="Terminal"
-           className="h-[60vh] w-full overflow-hidden rounded-lg border border-border p-1 md:min-h-[18rem]"
+           className="nomad-shell h-[60vh] w-full overflow-hidden rounded-lg border border-border p-1 md:min-h-[18rem]"
            style={{ backgroundColor: THEME.background, ...(phoneHeight ? { height: phoneHeight } : {}) }} />
+      {phase === 'ready' && pasteBox !== null && (
+        <form className="space-y-2 rounded-lg border border-border bg-card p-3"
+              onSubmit={(e) => { e.preventDefault(); pasteInto(pasteBox) }}>
+          <label htmlFor="shell-paste" className="block text-xs text-muted-foreground">
+            This browser doesn't let the page read what you copied: paste it here (press and hold, then Paste), then
+            Send. It goes to the shell as if typed.
+          </label>
+          <textarea id="shell-paste" rows={3} autoFocus value={pasteBox} onChange={(e) => setPasteBox(e.target.value)}
+                    autoCapitalize="off" autoCorrect="off" spellCheck={false}
+                    className="w-full rounded-md border border-border bg-background p-2 font-mono text-sm" />
+          <div className="flex gap-2">
+            <button type="submit" disabled={!pasteBox}
+                    className="rounded-md bg-brand-500 px-3 py-1.5 text-sm text-white disabled:opacity-50">Send to the shell</button>
+            <button type="button" onClick={() => { setPasteBox(null); termRef.current?.focus() }}
+                    className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">Cancel</button>
+          </div>
+        </form>
+      )}
       {phase === 'ready' && (
         <div ref={keysRef} className="flex gap-1 overflow-x-auto pb-1 md:hidden" aria-label="Keys a phone lacks">
           {PHONE_KEYS.map((k) => (

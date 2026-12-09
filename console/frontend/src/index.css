@@ -176,3 +176,30 @@ input, select, textarea {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select, textarea { font-size: 16px !important; }
 }
+
+/* Admin > Shell on a phone (1.75.0): pressing and holding the terminal offers
+   Paste, as in other apps. A phone shows that only on a text field, so there
+   xterm's own (invisible) input field covers the terminal: a tap still brings
+   the keyboard up, typing still goes to xterm, a swipe still scrolls (the
+   page's handlers are on the box around it), and Paste in the phone's menu
+   reaches xterm's own paste handling. 16px keeps the page from zooming. */
+@media (hover: none) and (pointer: coarse) {
+  .nomad-shell .xterm .xterm-helpers {
+    inset: 0;
+  }
+  .nomad-shell .xterm .xterm-helper-textarea {
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 10 !important;
+    opacity: 0 !important;
+    font-size: 16px !important;
+    color: transparent !important;
+    caret-color: transparent !important;
+    background: transparent !important;
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
