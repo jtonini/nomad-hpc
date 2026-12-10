@@ -55,6 +55,7 @@ def accounts_group():
     nomad lab accounts close REQ-0012 NETID SITE made|not_made [--note "..."]   research computing made it, or not (why)
     nomad lab accounts report [--since DATE] [--until DATE] [--cluster C] [--json | --csv]
     nomad lab accounts people-ask on|off [--welcome URL] [--apply]   people ask for their own account; their PI approves
+    nomad lab accounts run [SITE] [--make CMD] [--remove CMD] ... [--apply]   what the Console's buttons run (1.77.0)
 
     Settings: [directory] and [console.labs.accounts] in the hub's nomad.toml
     (docs/lab-accounts.md). Run as the account the Console runs as
@@ -373,3 +374,115 @@ def accounts_report(ctx, since, until, site, as_json, as_csv):
     click.echo("\nStill to make now" + (f" on {site}" if site else "") + ": "
                + (f"{o['accounts']} accounts in {o['requests']} requests; the oldest {o['oldest']['ref']}, "
                   f"asked {o['oldest']['days']:g} days ago." if o["accounts"] else "none."))
+
+
+RUN = ("console", "labs", "accounts", "run")
+_RUN_KEYS = ("make", "make_preview", "remove", "remove_preview", "add", "add_preview", "check")
+
+
+@accounts_group.command("run")
+@click.argument("site", required=False)
+@click.option("--machine", metavar="NAME", help="The machine in [console.shell] machines (default: SITE).")
+@click.option("--folder", metavar="PATH", help="Where the commands run (default: the account's home).")
+@click.option("--login/--no-login", default=None, help="Through a login shell, for the account's profile (default).")
+@click.option("--make", "make_", metavar="COMMAND", help="Makes the account a request asks for.")
+@click.option("--make-preview", metavar="COMMAND", help="Its dry run: shows what it would do.")
+@click.option("--remove", metavar="COMMAND", help="Takes someone out of the lab's group.")
+@click.option("--remove-preview", metavar="COMMAND")
+@click.option("--add", metavar="COMMAND", help="Puts someone in the lab's group.")
+@click.option("--add-preview", metavar="COMMAND")
+@click.option("--check", metavar="COMMAND", help='Run after each; default "id -nG {netid}"; "" for none.')
+@click.option("--off", is_flag=True, help="Take SITE's commands out: no buttons there.")
+@click.option("--apply", is_flag=True, help="Write it (else only say what would change).")
+@click.pass_context
+def accounts_run(ctx, site, machine, folder, login, make_, make_preview, remove, remove_preview, add,
+                 add_preview, check, off, apply):
+    """The commands the Console's buttons run on SITE (1.77.0): Make it, on
+    Account requests; Take out and Put in, on the lab check's to-do.
+    [console.labs.accounts.run.SITE] in nomad.toml.
+
+    Write each COMMAND as you would type it, with {netid}, {pi} (the lab's
+    PI), {group} (the lab's group) and {site} where those go, all in quotes
+    so your shell passes it whole: it is kept as a list of words and each
+    run fills in the fields, each quoted on its own; no shell reads the
+    line itself. "" takes a command out. Without options: what SITE (or
+    every cluster) has now. Each runs as the admin account the Shell opens
+    as on that machine, with the administrator's own Shell key: their
+    Console password unlocks it for each run."""
+    import shlex
+
+    from nomad import staff_runs as R
+    from nomad.cli import _lab_edit
+    from nomad.config.edit import loads, table_text
+    edit = _lab_edit(ctx)
+    now = (((edit.data.get("console") or {}).get("labs") or {}).get("accounts") or {}).get("run") or {}
+    now = now if isinstance(now, dict) else {}
+    given = {"make": make_, "make_preview": make_preview, "remove": remove, "remove_preview": remove_preview,
+             "add": add, "add_preview": add_preview, "check": check}
+    changes = {k: v for k, v in given.items() if v is not None}
+    if machine is not None or folder is not None or login is not None:
+        changes.update({k: v for k, v in (("machine", machine), ("folder", folder), ("login", login))
+                        if v is not None})
+    if site is None or (not changes and not off):
+        shown = {site: now.get(site)} if site else now
+        if not any(shown.values()):
+            click.echo(f"No commands for {site} here." if site else "No cluster has commands here: no buttons run anything.")
+            click.echo("Set them with: nomad lab accounts run SITE --make COMMAND [--remove COMMAND] ... --apply")
+            return
+        for name, t in shown.items():
+            click.echo(table_text(RUN + (name,), t if isinstance(t, dict) else {}))
+        got = R.settings(edit.data)
+        for p in got.problems:
+            click.echo(f"problem: {p}")
+        return
+    if edit.assigned(RUN + (site,)) or edit.assigned(RUN):
+        raise click.ClickException("[console.labs.accounts.run] is set inside another table here: change it by hand")
+    old = now.get(site) if isinstance(now.get(site), dict) else {}
+    if off:
+        body: dict = {}
+    else:
+        body = dict(old)
+        for k, v in changes.items():
+            if k in _RUN_KEYS:
+                if v.strip() == "":
+                    if k == "check":
+                        body[k] = []
+                    else:
+                        body.pop(k, None)
+                    continue
+                try:
+                    body[k] = shlex.split(v)
+                except ValueError as e:
+                    raise click.UsageError(f"--{k.replace('_', '-')}: {e}") from None
+            elif k == "folder" and v == "":
+                body.pop(k, None)
+            else:
+                body[k] = v
+        order = ("machine", "folder", "login") + _RUN_KEYS
+        body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
+        probe = R.settings({"console": {"labs": {"accounts": {"run": {site: body}}}}})
+        if probe.problems:
+            raise click.UsageError("; ".join(probe.problems))
+    if body == old:
+        click.echo(f"{site}'s commands are so already. Nothing to change.")
+        return
+    edit.set_table(RUN + (site,), body)
+
+    def check_back(d):
+        got = ((((d.get("console") or {}).get("labs") or {}).get("accounts") or {}).get("run") or {}).get(site)
+        return (got or {}) == body
+
+    if not check_back(loads(edit.text)):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    if not apply:
+        click.echo(f"Would write, in {edit.path}:" if body else f"Would take [console.labs.accounts.run.{site}] out of {edit.path}.")
+        if body:
+            click.echo(table_text(RUN + (site,), body))
+        click.echo("Run again with --apply to write it.")
+        return
+    try:
+        keep = edit.save(check_back, tag="accounts-run")
+    except ValueError as e:
+        raise click.ClickException(f"nothing written: {e}") from None
+    click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
+    click.echo("The Console reads it at each request: no restart needed.")

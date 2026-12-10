@@ -144,7 +144,7 @@ def test_what_happened_in_the_demo_shows_on_its_pages(demo):
     # The Grace Lab: its workstations, this term's check half answered
     assert len(_json(base, "/api/diagnostics/workstation", grace)["workstations"]) == 2
     check = _json(base, "/api/v1/lab/check", grace)["labs"][0]
-    assert sum(1 for q in check["questions"] if q["answer"]) == 2
+    assert sum(1 for q in check["questions"] if q["answer"]) == 4          # alice and eve here; kim and omar left (1.77.0)
     # Everyone's own: the instructor's jobs, a month of storage, groups weighed against each other
     assert _json(base, "/api/home", henry)["finished"]
     assert _json(base, "/api/storage/me", bob)["me"]["paths"]

@@ -23,7 +23,7 @@ def test_the_demo_has_its_cast_and_says_it_is_a_demo(made):
     assert [p["user"] for p in cast] == [p.user for p in CAST] == ["bob", "eve", "grace", "henry", "ivy", "olive", "adam"]
     assert {p["role"] for p in cast} == {"viewer", "operator", "admin"}
     lab = {r[0] for r in c.execute("SELECT username FROM group_membership WHERE group_name = 'grace$'")}
-    assert lab == {"alice", "charlie", "eve", "grace"}
+    assert lab == {"alice", "charlie", "eve", "grace", "kim", "omar"}      # kim and omar have left (1.77.0)
     now = c.execute("SELECT user_name, state, pending_reason FROM jobs WHERE end_time IS NULL ORDER BY job_id").fetchall()
     assert ("bob", "RUNNING", None) in now and ("bob", "PENDING", "Priority") in now
     assert c.execute("SELECT COUNT(*) FROM node_state WHERE cluster = 'demo-cluster'").fetchone()[0] > 0

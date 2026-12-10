@@ -5,8 +5,11 @@
 // what the PIs' answers leave staff to do, a cluster at a time. A group change
 // is done once nomad's groups reading shows it; anything else is marked done
 // here, with a note. GET /api/v1/lab/check/todo, POST /api/v1/lab/check/done.
+// nomad 1.77.0: Take out (and Put in), where the hub's nomad.toml has that
+// cluster's command ([console.labs.accounts.run]): it runs with the
+// administrator's own Shell key, then marks the item done.
 import { Fragment, useState } from 'react'
-import { ClipboardCheck, Loader2 } from 'lucide-react'
+import { CheckCircle2, ClipboardCheck, Loader2 } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
@@ -14,6 +17,8 @@ import { READ_ONLY, viewingAs } from '@/lib/session'
 import { fmtSize } from '@/lib/storage'
 import { KIND_LABELS, bySite, whenOf } from '@/lib/labCheck'
 import { LabCheckCard } from '@/components/LabCheck'
+import { RunPanel } from '@/components/RunPanel'
+import { ACTION, ACTION_MANY, canRun, resultWords } from '@/lib/staffRuns'
 
 const HELP = 'Each term (nomad.toml [console.labs.check] opens), each lab\'s PI is asked on My lab who is ' +
   'still in the lab: each member of its group, and each person who used its condo without being in its group. ' +
@@ -31,8 +36,21 @@ function LabAnswers({ group, onAnswered }) {
     : <p className="text-muted-foreground">Nothing to ask about now.</p>
 }
 
-function Item({ i, onDone }) {
+// A to-do item as the Take out / Put in panel runs it (nomad 1.77.0).
+function runItem(i) {
+  return { key: `${i.round}|${i.lab}|${i.netid}|${i.kind}|${i.site}`, label: i.what, kind: i.kind, site: i.site,
+           fields: { netid: i.netid, group: i.lab, site: i.site }, path: 'lab',
+           body: { round: i.round, lab: i.lab, netid: i.netid, site: i.site, kind: i.kind } }
+}
+
+function ranLines(done) {
+  return done.map(({ item, result }) => `${item.label}: ${result.failed ? result.failed : resultWords(result)}`)
+}
+
+function Item({ i, onDone, runs, onRan }) {
   const [open, setOpen] = useState(false)
+  const [running, setRunning] = useState(false)
+  const runnable = (i.kind === 'remove' || i.kind === 'add') && canRun(runs, i.site, i.kind)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -64,11 +82,23 @@ function Item({ i, onDone }) {
         </span>
         <span>{i.what}</span>
         <span className="text-muted-foreground">({i.lab}, term of {i.round}{i.by ? `, said by ${i.by}` : ''})</span>
-        {!open && (
-          <button type="button" disabled={viewing} title={viewing ? READ_ONLY : undefined} onClick={() => setOpen(true)}
-                  className="ml-auto text-brand-400 hover:underline disabled:opacity-50">Mark done…</button>
+        {!open && !running && (
+          <span className="ml-auto flex gap-3">
+            {runnable && (
+              <button type="button" disabled={viewing} title={viewing ? READ_ONLY : `Run ${i.site}'s command for it`}
+                      onClick={() => setRunning(true)}
+                      className="text-brand-400 hover:underline disabled:opacity-50">{ACTION[i.kind]}…</button>
+            )}
+            <button type="button" disabled={viewing} title={viewing ? READ_ONLY : undefined} onClick={() => setOpen(true)}
+                    className="text-brand-400 hover:underline disabled:opacity-50">Mark done…</button>
+          </span>
         )}
       </div>
+      {running && (
+        <RunPanel runs={runs} items={[runItem(i)]}
+                  onDone={async (done) => { onRan?.(ranLines(done)); await onDone() }}
+                  onCancel={() => setRunning(false)} />
+      )}
       {i.note && <p className="text-muted-foreground">PI's note: {i.note}</p>}
       {i.kind === 'data' && (
         <p className="text-muted-foreground">
@@ -97,6 +127,9 @@ function Item({ i, onDone }) {
 
 export function LabCheckAdmin() {
   const { data, error, refetch } = useApi('/v1/lab/check/todo')
+  const { data: runs } = useApi('/admin/runs')            // administrators only: no buttons for others
+  const [ran, setRan] = useState(null)                     // what the last button did: its item has moved on
+  const [batch, setBatch] = useState(null)                 // "site|kind": all of a cluster's at once
   const [opened, setOpened] = useState(null)
   if (error) return null                   // an older nomad, or not staff: nothing to show
   if (!data) return null
@@ -165,10 +198,35 @@ export function LabCheckAdmin() {
       )}
       <div className="space-y-2">
         <h3 className="text-sm font-medium">To do</h3>
+        {ran?.length > 0 && (
+          <div className="flex items-start gap-1.5 text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <ul className="space-y-0.5">{ran.map((line) => <li key={line}>{line}</li>)}</ul>
+            <button type="button" onClick={() => setRan(null)} className="ml-auto text-muted-foreground hover:text-foreground">Hide</button>
+          </div>
+        )}
         {!todo.items.length ? <p className="text-muted-foreground">Nothing to do.</p> : bySite(todo.items).map(([site, items]) => (
           <div key={site || 'everywhere'}>
-            <p className="font-medium">{site || 'Everywhere'}</p>
-            <ul>{items.map((i) => <Item key={`${i.round}|${i.lab}|${i.netid}|${i.kind}|${i.site}`} i={i} onDone={refetch} />)}</ul>
+            <p className="flex flex-wrap items-baseline gap-x-3 font-medium">
+              {site || 'Everywhere'}
+              {/* All of a cluster's at once: one password for all of them (1.77.0). */}
+              {['remove', 'add'].map((kind) => {
+                const these = items.filter((i) => i.kind === kind && canRun(runs, i.site, kind))
+                return these.length > 1 && batch !== `${site}|${kind}` && !viewingAs() ? (
+                  <button key={kind} type="button" onClick={() => setBatch(`${site}|${kind}`)}
+                          className="font-normal text-brand-400 hover:underline">
+                    {ACTION_MANY[kind]}: all {these.length} here…
+                  </button>
+                ) : null
+              })}
+            </p>
+            {['remove', 'add'].map((kind) => batch === `${site}|${kind}` && (
+              <RunPanel key={kind} runs={runs}
+                        items={items.filter((i) => i.kind === kind && canRun(runs, i.site, kind)).map(runItem)}
+                        onDone={async (done) => { setRan(ranLines(done)); await refetch() }}
+                        onCancel={() => setBatch(null)} />
+            ))}
+            <ul>{items.map((i) => <Item key={`${i.round}|${i.lab}|${i.netid}|${i.kind}|${i.site}`} i={i} onDone={refetch} runs={runs} onRan={setRan} />)}</ul>
           </div>
         ))}
         {todo.done?.length > 0 && (

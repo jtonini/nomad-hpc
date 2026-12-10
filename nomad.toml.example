@@ -665,6 +665,16 @@ leads = {}                   # e.g. { NETID = ["chemlab$"] }
 # people_ask = true                    # (1.76.0) people ask for their own account on My accounts;
 #                                       # their PI approves it first (default: false, only PIs ask)
 # welcome = "https://hpc.example.edu/start"   # (1.76.0) how to start, in the email saying it is ready
+#
+# (1.77.0) The commands the Console's buttons run on a cluster (Make it; Take out and Put in on the
+# lab check's to-do), through the Shell with the administrator's own key: your own scripts, as lists
+# of words; {netid}, {pi}, {group}, {site} are filled in and quoted. `nomad lab accounts run` writes it.
+# [console.labs.accounts.run.hpc1]
+# machine = "hpc1"
+# folder = "/usr/local/sw/addusers"
+# make = ["python3", "addusers.py", "-f", "{pi}", "-i", "{netid}", "--do-it"]
+# make_preview = ["python3", "addusers.py", "-f", "{pi}", "-i", "{netid}"]
+# remove = ["sudo", "-n", "/usr/sbin/gpasswd", "-d", "{netid}", "{group}"]
 
 # Request numbers, as a ticket system's: every account request (and every
 # case Research Computing opens, later) gets one from one sequence, shown

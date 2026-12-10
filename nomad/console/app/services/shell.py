@@ -967,6 +967,73 @@ class Shells:
 SHELLS = Shells()
 
 
+# ── One command, no terminal (nomad 1.77.0) ──
+
+async def run_once(user: str, machine: Machine, key, remote: str, seconds: float = 180,
+                   most: int = 256 * 1024, known_hosts: Path = None) -> dict:
+    """One command on the machine, as its admin account, with this
+    administrator's key unlocked for it alone (the same settings file and
+    one-key agent a shell uses, no terminal): what it wrote (stdout and
+    stderr together, the first ``most`` bytes), its exit code (None when it
+    ran out of time and was stopped), and whether it did. ``remote`` is the
+    command line the machine's shell runs: the caller quotes every word."""
+    ssh = _ssh_binary()
+    if not ssh:
+        raise ShellKeyError("ssh isn't installed on this machine")
+    known_hosts = known_hosts or KNOWN_HOSTS
+    folder = Path(tempfile.mkdtemp(prefix="nomad-run-"))
+    agent = None
+    try:
+        os.chmod(folder, 0o700)
+        agent = OneKeyAgent(key, folder, signs=machine.hops, seconds=max(AGENT_SECONDS, 15))
+        pub = folder / "key.pub"
+        pub.write_text(public_line(agent.blob, user) + "\n")
+        conf = folder / "ssh_config"
+        conf.write_text(ssh_config(machine, pub, str(agent.path), known_hosts))
+        os.chmod(conf, 0o600)
+        await agent.start()
+        proc = await asyncio.create_subprocess_exec(
+            ssh, "-F", str(conf), "-T", "--", TARGET, remote,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            env=_ssh_env(), start_new_session=True, close_fds=True)
+        agent.for_ssh(proc.pid)
+        chunks, size, timed_out = [], 0, False
+
+        async def read_all():
+            nonlocal size
+            while True:
+                data = await proc.stdout.read(65536)
+                if not data:
+                    return
+                if size < most:
+                    chunks.append(data[:most - size])
+                size += len(data)
+
+        try:
+            await asyncio.wait_for(asyncio.gather(read_all(), proc.wait()), seconds)
+        except asyncio.TimeoutError:
+            timed_out = True
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                try:
+                    await asyncio.wait_for(proc.wait(), 3)
+                    break
+                except asyncio.TimeoutError:
+                    continue
+        text = b"".join(chunks).decode("utf-8", "replace")
+        if size > most:
+            text += f"\n… ({size - most} more bytes not kept) …\n"
+        return {"rc": None if timed_out else proc.returncode, "output": text, "timed_out": timed_out,
+                "signed": agent.signed}
+    finally:
+        if agent is not None:
+            agent.close()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # ── Is the key set up on each machine? (asked without the password) ──
 
 _PROBED: dict = {}

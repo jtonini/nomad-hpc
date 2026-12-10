@@ -9,16 +9,21 @@
 // Fix 108 (nomad 1.44.0): each request's number (REQ-0012), a search by number,
 // NetID, name, lab or PI, and the report for a period, downloadable as one row
 // per account. GET /all?q=, /report, /report.csv.
+// nomad 1.77.0: Make it, beside an account still to make, where the hub's
+// nomad.toml has that cluster's command ([console.labs.accounts.run]): it runs
+// with the administrator's own Shell key, then closes the account as made.
 // nomad 1.76.0: where people ask for their own account, the asks still
 // waiting for their PI, read only (the PI decides; staff see the queue).
 import { useState } from 'react'
 import { useWords } from '@/hooks/useWords'
-import { Download, Loader2, Search, UserPlus, X } from 'lucide-react'
+import { CheckCircle2, Download, Loader2, Search, UserPlus, X } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { whenOf } from '@/lib/labCheck'
+import { RunPanel } from '@/components/RunPanel'
+import { canRun, resultWords } from '@/lib/staffRuns'
 import { STATE_LABELS, figuresWords, monthWords, openNowWords, periodProblem, periods, refOf, reportQuery,
   speedWords, summaryOf } from '@/lib/labAccounts'
 
@@ -29,8 +34,21 @@ const HELP = 'A lab\'s PI asks on My lab for accounts for their students; nomad 
 
 const key = (p) => `${p.netid}|${p.site}`
 
-function Request({ req, onDone }) {
+// One account still to make, as the Make it panel runs it (nomad 1.77.0).
+function makeItem(req, p) {
+  return { key: `${req.id}|${key(p)}`, label: `${refOf(req)}: ${p.netid}${p.name ? ` (${p.name})` : ''} on ${p.site}`,
+           kind: 'make', site: p.site, fields: { netid: p.netid, group: req.lab, site: p.site }, path: 'request',
+           body: { request: req.id, netid: p.netid, site: p.site }, who: req.by }
+}
+
+// What a run (or a batch) did, a line each: their rows have moved on.
+function ranLines(done) {
+  return done.map(({ item, result }) => `${item.label}: ${result.failed ? result.failed : resultWords(result, item.who)}`)
+}
+
+function Request({ req, onDone, runs, onRan }) {
   const waiting = req.people.filter((p) => p.state === 'asked')
+  const [running, setRunning] = useState(null)
   const [chosen, setChosen] = useState(() => new Set(waiting.map(key)))
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,6 +81,8 @@ function Request({ req, onDone }) {
     }
   }
   const n = waiting.filter((p) => chosen.has(key(p))).length
+  // Several at once (a PI often asks for a few): one password for all of them.
+  const batch = waiting.filter((p) => chosen.has(key(p)) && canRun(runs, p.site, 'make')).map((p) => makeItem(req, p))
   return (
     <li className="border-t border-border/50 py-2 space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -90,6 +110,18 @@ function Request({ req, onDone }) {
               {p.closed_note && `: ${p.closed_note}`}
               {p.seen && <span className="ml-1 text-emerald-400/80">· nomad sees an account there now</span>}
             </span>
+            {p.state === 'asked' && canRun(runs, p.site, 'make') && !running && (
+              <button type="button" disabled={busy || viewing} onClick={() => setRunning(key(p))}
+                      title={viewing ? READ_ONLY : `Run ${p.site}'s command for it`}
+                      className="text-brand-400 hover:underline disabled:opacity-50">Make it…</button>
+            )}
+            {running === key(p) && (
+              <div className="basis-full">
+                <RunPanel runs={runs} items={[makeItem(req, p)]}
+                          onDone={async (done) => { onRan?.(ranLines(done)); await onDone() }}
+                          onCancel={() => setRunning(null)} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -108,8 +140,17 @@ function Request({ req, onDone }) {
                   className="rounded-md border border-amber-500/50 px-2.5 py-0.5 text-amber-300 hover:bg-amber-500/10 disabled:opacity-50">
             Not made{n > 1 ? ` (${n})` : ''}
           </button>
+          {batch.length > 1 && !running && (
+            <button type="button" disabled={busy || viewing} onClick={() => setRunning('batch')}
+                    title={viewing ? READ_ONLY : 'Run the clusters\' commands for the ones ticked: one password for all'}
+                    className="text-brand-400 hover:underline disabled:opacity-50">Make them ({batch.length})…</button>
+          )}
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
         </div>
+      )}
+      {running === 'batch' && (
+        <RunPanel runs={runs} items={batch} onDone={async (done) => { onRan?.(ranLines(done)); await onDone() }}
+                  onCancel={() => setRunning(null)} />
       )}
       {said && <p className="text-muted-foreground">{said}</p>}
       {error && <p className="text-destructive">{error}</p>}
@@ -291,10 +332,15 @@ export function LabAccountsAdmin() {
   const [finding, setFinding] = useState(null)
   const [reporting, setReporting] = useState(false)       // the report is asked for only once opened
   const all = useApi('/v1/lab/accounts/all')
+  const { data: runs } = useApi('/admin/runs')            // administrators only: no buttons for others
+  const [ran, setRan] = useState(null)                     // what the last button did: its row has moved on
+  const [every, setEvery] = useState(false)                // Make every account still to make
   const found = useApi(finding ? `/v1/lab/accounts/all?q=${encodeURIComponent(finding)}` : null)
   const { data, error, refetch } = all
   if (error || !data) return null              // an older nomad, or not staff: nothing to show
   const open = data.requests.filter((r) => r.open > 0)
+  const everyone = open.flatMap((r) => r.people.filter((p) => p.state === 'asked' && canRun(runs, p.site, 'make'))
+    .map((p) => makeItem(r, p)))
   const closed = data.requests.filter((r) => r.open === 0)
   const onDone = async () => { await refetch(); if (finding) await found.refetch() }
   return (
@@ -345,19 +391,36 @@ export function LabAccountsAdmin() {
                   ? `The newest ${found.data.most} found by “${found.data.q}”: say more to find fewer.`
                   : `${found.data.requests.length} found by “${found.data.q}”, newest first.`}
               </p>
-              <ul>{found.data.requests.map((r) => <Request key={r.id} req={r} onDone={onDone} />)}</ul>
+              <ul>{found.data.requests.map((r) => <Request key={r.id} req={r} onDone={onDone} runs={runs} onRan={setRan} />)}</ul>
             </>
           ) : <p className="text-muted-foreground">Nothing found by “{found.data.q}”.</p>)}
         </div>
       ) : (
         <>
+          {ran?.length > 0 && (
+            <div className="flex items-start gap-1.5 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <ul className="space-y-0.5">{ran.map((line) => <li key={line}>{line}</li>)}</ul>
+              <button type="button" onClick={() => setRan(null)} className="ml-auto text-muted-foreground hover:text-foreground">Hide</button>
+            </div>
+          )}
+          {everyone.length > 1 && !every && !viewingAs() && (
+            <button type="button" onClick={() => setEvery(true)} className="text-brand-400 hover:underline">
+              Make every account still to make ({everyone.length})…
+            </button>
+          )}
+          {every && (
+            <RunPanel runs={runs} items={everyone}
+                      onDone={async (done) => { setRan(ranLines(done)); await onDone() }}
+                      onCancel={() => setEvery(false)} />
+          )}
           {!open.length ? <p className="text-muted-foreground">No account still to make.</p> : (
-            <ul>{open.map((r) => <Request key={r.id} req={r} onDone={onDone} />)}</ul>
+            <ul>{open.map((r) => <Request key={r.id} req={r} onDone={onDone} runs={runs} onRan={setRan} />)}</ul>
           )}
           {closed.length > 0 && (
             <details>
               <summary className="cursor-pointer text-muted-foreground">Closed in the last 90 days ({closed.length})</summary>
-              <ul className="mt-1">{closed.map((r) => <Request key={r.id} req={r} onDone={onDone} />)}</ul>
+              <ul className="mt-1">{closed.map((r) => <Request key={r.id} req={r} onDone={onDone} runs={runs} onRan={setRan} />)}</ul>
             </details>
           )}
         </>

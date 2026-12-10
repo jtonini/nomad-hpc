@@ -238,7 +238,10 @@ def help_requests(config: dict, now: datetime) -> int:
 
 def lab_check(conn, config: dict, now: datetime) -> int:
     """This term's check of the Grace Lab: grace has said two of her
-    people are still in the lab; the rest is still to answer."""
+    people are still in the lab, and that kim and omar have left (keep
+    their data for the lab): staff's to-do has "take kim out" and "take
+    omar out" (1.77.0: Take out buttons, one at a time or both at once);
+    the rest is still to answer."""
     from nomad import lab_check as L
     s = L.settings(config)
     rnd = L.round_of(s, now.date())
@@ -252,9 +255,10 @@ def lab_check(conn, config: dict, now: datetime) -> int:
     n = 0
     try:
         with _clock(L, now - timedelta(days=2)):
-            for netid in ("alice", "eve"):
+            for netid, answer in (("alice", "here"), ("eve", "here"), ("kim", "left"), ("omar", "left")):
                 try:
-                    L.record(rec, rnd, lab, netid, "here", by="grace", as_role="pi")
+                    L.record(rec, rnd, lab, netid, answer, by="grace", as_role="pi",
+                             **({"data": "keep", "note": "Graduated in December."} if answer == "left" else {}))
                     n += 1
                 except L.CheckError:
                     pass
@@ -283,11 +287,16 @@ def account_asks(conn, config: dict, now: datetime) -> int:
             A.ask_own(rec, "jack", NAMES["jack"], LAB_GROUP, [SITE], s, allowed_sites=sites,
                       note="Summer research with the Grace Lab: protein folding runs, until August.",
                       now=now - timedelta(days=1))
+        # Grace asked for Leo's and Mia's accounts this morning: research computing's
+        # to make (Make it, one at a time, or Make them for both).
+        with _clock(A, now - timedelta(hours=3)):
+            A.ask(rec, LAB_GROUP, [{"netid": n, "name": NAMES[n]} for n in ("leo", "mia")], [SITE], s, by="grace",
+                  as_role="pi", note="Two new lab members from January.", allowed_sites=sites)
     except A.RequestError:
         return 0
     finally:
         rec.close()
-    return 1
+    return 2
 
 
 # -- the Console's activity log ---------------------------------------------------------------------

@@ -20,7 +20,7 @@ password:
 | henry | the instructor of CS 101 | his class, and his own jobs |
 | ivy | a new student, with no account yet | My accounts: she asks for one, naming the Grace Lab; sign in as grace to approve it |
 | olive | an operator | everything; changes no settings |
-| adam | an admin | everything, settings included |
+| adam | an admin | everything, settings included; on Admin, Labs and groups: Make it (or Make them) for Leo's and Mia's accounts, and Take out for Kim and Omar, who left the Grace Lab (the demo says what would run, and runs nothing) |
 
 Beside them, **Set nomad up: try it on the demo's machines** walks through
 the setup a PI goes through for a lab (`nomad init --web`'s pages): what

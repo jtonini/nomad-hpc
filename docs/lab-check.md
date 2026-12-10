@@ -61,6 +61,12 @@ latest answer as the change it calls for:
 Mark an item done with a note: `nomad lab check done LAB NETID KIND
 [--site S] --note "..."` (NETID `-` for no_answer).
 
+*nomad 1.77.0.* Where the hub's nomad.toml has the cluster's command for it,
+a remove item has a **Take out…** button (and an add item **Put in…**), for
+administrators: it runs that command on the cluster with their own Shell key
+(their Console password unlocks it), checks that it took, and marks the item
+done ([Account requests: Make it, from the Console](lab-accounts.md#make-it-from-the-console)).
+
 Each item comes from the answer given last for that person. Someone put
 back in the group after they were said to have left is someone to ask
 about again, not to take out. A mark made before the PI changed their

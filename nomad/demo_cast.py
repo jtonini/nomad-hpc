@@ -35,7 +35,7 @@ from pathlib import Path
 DEMO_INFO = "demo_info"
 LAB_GROUP = "grace$"
 LAB_NAME = "Grace Lab"
-LAB_MEMBERS = ("alice", "charlie", "eve", "grace")
+LAB_MEMBERS = ("alice", "charlie", "eve", "grace", "kim", "omar")   # kim and omar have left: Grace says so
 COURSE = "cs101"
 COURSE_NAME = "Introduction to Computing"
 FACULTY_GROUP = "faculty"
@@ -80,7 +80,8 @@ CAST = (
 # in as: he asked for an account yesterday, and Grace has yet to decide.
 NAMES = {"adam": "Adam Reyes", "alice": "Alice Moreau", "bob": "Bob Hughes", "charlie": "Charlie Okafor",
          "diana": "Diana Cruz", "eve": "Eve Lindqvist", "frank": "Frank Weber", "grace": "Grace Ames",
-         "henry": "Henry Park", "ivy": "Ivy Novak", "jack": "Jack Ortiz", "olive": "Olive Grant"}
+         "henry": "Henry Park", "ivy": "Ivy Novak", "jack": "Jack Ortiz", "kim": "Kim Ito", "olive": "Olive Grant",
+         "leo": "Leo Marsh", "mia": "Mia Santos", "omar": "Omar Haddad"}
 
 
 def cast_dicts() -> list[dict]:
@@ -213,6 +214,16 @@ people = {{ {", ".join(f'{k} = "{v}"' for k, v in sorted(NAMES.items()))} }}
 people_ask = true
 notify = ["{SUPPORT}"]
 welcome = "https://hpc.demo.example/start"
+
+# The commands the buttons run (1.77.0): Make it, Take out. The demo runs
+# nothing: it shows what would run, and where.
+[console.labs.accounts.run.{SITE}]
+machine = "{SITE}"
+folder = "/usr/local/sw/addusers"
+make = ["python3", "addusers.py", "-f", "{{pi}}", "-i", "{{netid}}", "--do-it"]
+make_preview = ["python3", "addusers.py", "-f", "{{pi}}", "-i", "{{netid}}"]
+remove = ["sudo", "/usr/sbin/gpasswd", "-d", "{{netid}}", "{{group}}"]
+remove_preview = ["id", "-nG", "{{netid}}"]
 {policies}"""
 
 

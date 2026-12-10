@@ -274,7 +274,7 @@ def test_the_demo_has_someone_to_ask_and_an_ask_waiting(tmp_path):
     from nomad.demo_cast import CAST, NAMES
     where = tmp_path / "d"
     made = make_console_demo(where, n_jobs=40, days=2, seed=3)
-    assert made["world"]["account_asks"] == 1
+    assert made["world"]["account_asks"] == 2            # Jack's ask, and (1.77.0) Grace's request for Leo
     assert "ivy" in [p.user for p in CAST] and {p.user for p in CAST} <= set(NAMES)
     rec = sqlite3.connect(where / ".local" / "share" / "nomad" / "lab_check.db")
     assert rec.execute("SELECT netid, lab, state FROM account_asks").fetchall() == [("jack", "grace$", "waiting")]

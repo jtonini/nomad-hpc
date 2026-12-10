@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.77.0 (December 2026)
+
+- **Make it, Take out: buttons that run your own commands.** Where the hub's
+  nomad.toml has a cluster's commands (`[console.labs.accounts.run.SITE]`:
+  your own scripts, as lists of words, with `{netid}`, `{pi}`, `{group}`
+  filled in and quoted), each account still to make has a **Make it…**
+  button, and the lab check's to-do a **Take out…** (and **Put in…**) for
+  each person to take out of (or put in) a lab's group. For administrators:
+  the button shows the command, where it runs and as which account; asks
+  your Console password, which unlocks your own Shell key for that one
+  command; can first run the command's own dry run; then runs it, shows
+  what it wrote, and checks that it took (`id -nG`): then the account is
+  closed as made (the PI emailed) or the item marked done. An error closes
+  nothing. Each run is in the audit log first and kept with its output
+  ([Make it, from the Console](lab-accounts.md#make-it-from-the-console)).
+- **Several at once, one password:** **Make them (N)** for the accounts
+  ticked in a request (a PI often asks for a few), **Make every account
+  still to make**, and on the to-do **Take them out: all N here** for a
+  cluster. The password is typed once for the batch; each one runs in
+  turn, with its own output and check, and one's error doesn't stop the
+  others (a wrong password does). **Stop after this one** stops a batch.
+- `nomad lab accounts run SITE --make ... --remove ...` writes a cluster's
+  commands (a dry run first; `--apply` writes it).
+- **The demo:** Leo's and Mia's accounts to make, and Kim and Omar, who
+  left the Grace Lab, to take out of its group: as Adam, the buttons say
+  what would run, and where (the demo runs nothing).
+
 ## v1.76.0 (December 2026)
 
 - **People ask for their own account; their PI approves it.** Where

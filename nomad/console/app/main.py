@@ -195,6 +195,13 @@ app.include_router(shell_routes.router, prefix="/api/admin/shell", tags=["shell"
                    dependencies=[Depends(require_admin)])
 app.include_router(shell_routes.ws_router, prefix="/api/admin/shell", tags=["shell"])
 
+# Buttons that run a site's own commands (nomad 1.77.0): make an account a request
+# asks for, take someone out of a lab's group, through the Shell's keys; for
+# administrators, nothing unless [console.labs.accounts.run] names commands.
+from nomad.console.app.api.routes import staff_runs as staff_runs_routes  # noqa: E402
+app.include_router(staff_runs_routes.router, prefix="/api/admin/runs", tags=["runs"],
+                   dependencies=[Depends(require_admin)])
+
 
 def _on_shutdown(handler):
     for register in (lambda: app.router.on_shutdown.append(handler),

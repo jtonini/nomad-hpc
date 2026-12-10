@@ -110,6 +110,80 @@ sudo -u nomad nomad lab accounts lookup "Jane Doe" jdoe --file students.csv
 sudo -u nomad nomad lab accounts check
 ```
 
+## Make it, from the Console
+
+*nomad 1.77.0.* Where the hub's nomad.toml has a cluster's own command for
+making an account, each account still to make on that cluster has a **Make
+it…** button, for administrators. It shows the command it will run, on which
+machine and as which account; asks your Console password; can first run the
+command's own dry run (**Show what it would do**), when it has one; then runs
+it and shows what it wrote. After it, a check (`id -nG NETID`, unless set
+otherwise) says whether the person is now in the lab's group: then the
+account is closed as made, and the PI (and the person, when they asked for
+it themselves) are emailed. An error, or a check that doesn't show it,
+closes nothing: the output says why. The lab check's to-do has the same for
+taking someone out of a lab's group (**Take out…**), and for putting them in
+(**Put in…**), when the cluster has those commands: done and checked, the
+item is marked done ([Lab membership check](lab-check.md)).
+
+**Several at once, one password.** A PI often asks for a few accounts in one
+request: tick them, then **Make them (N)…**; or **Make every account still
+to make…**, above the list. On the lab check's to-do, **Take them out: all N
+here…** does a cluster's at once. You type your password once for the
+batch; each one then runs in turn (the password unlocks your key again for
+each, as for one), with its own output and check, and is closed when its
+check shows it. One's error doesn't stop the others; a wrong password stops
+the batch at once. **Stop after this one** ends it after the one running.
+
+nomad knows nothing of how a site makes accounts: each cluster's commands
+are the site's own scripts, written in nomad.toml as lists of words (the
+program, then its arguments), never as a line for a shell to read. The
+fields `{netid}`, `{pi}` (the lab's PI), `{group}` (the lab's group) and
+`{site}` are filled in, each checked first and quoted on its own; nothing
+else is.
+
+```toml
+[console.labs.accounts.run.hpc1]
+machine = "hpc1"                          # in [console.shell] machines (default: the cluster's name)
+folder = "/usr/local/sw/addusers"         # where they run (default: the account's home)
+login = true                              # through a login shell, so the account's profile is read (default)
+make = ["python3", "addusers.py", "-f", "{pi}", "-i", "{netid}", "--do-it"]
+make_preview = ["python3", "addusers.py", "-f", "{pi}", "-i", "{netid}"]
+remove = ["sudo", "-n", "/usr/sbin/gpasswd", "-d", "{netid}", "{group}"]
+remove_preview = ["sudo", "-n", "-l", "/usr/sbin/gpasswd", "-d", "{netid}", "{group}"]
+add = ["sudo", "-n", "/usr/sbin/gpasswd", "-a", "{netid}", "{group}"]
+check = ["id", "-nG", "{netid}"]          # [] for none
+```
+
+Or, as the account the Console runs as (a dry run first; `--apply` writes it,
+with a copy of the file before; `""` takes a command out; `--off` takes the
+cluster out):
+
+```
+sudo -u nomad nomad lab accounts run hpc1 --machine hpc1 --folder /usr/local/sw/addusers --make "python3 addusers.py -f {pi} -i {netid} --do-it" --remove "sudo -n /usr/sbin/gpasswd -d {netid} {group}"
+sudo -u nomad nomad lab accounts run
+```
+
+**How it runs, and what keeps it safe.** The Console runs as an account that
+can't make accounts or change groups, and stays so. Each command runs
+through the [Shell](console-shell.md): as the machine's admin account, with
+your own Shell key, which your Console password unlocks for that one command
+(and the check after it). So the Shell must be on, with the machine in
+`[console.shell] machines`, and you must have set up your key; a Console
+signed in to with the campus sign-in can't ask your password again, so it
+can't run them. Wrong passwords are counted and told to staff as the
+Shell's are. Each run is in the audit log before it starts (who, which
+command, where), and kept with its output in lab_check.db (table
+`staff_runs`). A command that runs past three minutes is no longer waited
+for: it may still finish on the machine, so look before running it again.
+
+`{pi}` is the PI who asked, when they lead the lab, else the lab's one PI: a
+lab with several PIs and a request by someone else has no `{pi}`, and a
+command that needs one says so instead of running.
+
+In the demo, nothing runs and no password is asked: the buttons say what
+would run, and where.
+
 ## Request numbers
 
 Each request has a number, shown as `REQ-0012`: on the PI's card, first in
