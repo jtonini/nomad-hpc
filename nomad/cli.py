@@ -1979,10 +1979,10 @@ def status(ctx: click.Context, db: str) -> None:
                 """
             ).fetchall()
 
-            for dev in device_rows:
-                util = dev['util_percent']
+            for row in device_rows:
+                util = row['util_percent']
                 util_color = 'green' if util < 50 else 'yellow' if util < 80 else 'red'
-                click.echo(f"  {dev['device']:<12} util: {click.style(f'{util:.1f}%', fg=util_color):<8} write: {dev['write_kb_per_sec']:.0f} KB/s  latency: {dev['write_await_ms']:.1f}ms")
+                click.echo(f"  {row['device']:<12} util: {click.style(f'{util:.1f}%', fg=util_color):<8} write: {row['write_kb_per_sec']:.0f} KB/s  latency: {row['write_await_ms']:.1f}ms")
         else:
             click.echo("  No iostat data (run: nomad collect -C iostat --once)")
     except sqlite3.OperationalError:

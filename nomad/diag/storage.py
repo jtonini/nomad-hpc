@@ -100,12 +100,12 @@ def get_storage_state(db_path: str, hostname: str) -> dict | None:
             if result.get('usage_percent') is None and 'usage_pct' in result:
                 result['usage_percent'] = result['usage_pct']
             # Parse JSON fields
-            for field in ['pools_json', 'arc_stats_json', 'nfs_exports_json']:
-                if result.get(field):
+            for key in ['pools_json', 'arc_stats_json', 'nfs_exports_json']:
+                if result.get(key):
                     try:
-                        result[field.replace('_json', '')] = json.loads(result[field])
+                        result[key.replace('_json', '')] = json.loads(result[key])
                     except json.JSONDecodeError:
-                        result[field.replace('_json', '')] = None
+                        result[key.replace('_json', '')] = None
             return result
         return None
     except Exception as e:
