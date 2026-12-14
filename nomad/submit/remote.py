@@ -362,11 +362,23 @@ def install_jump_key(pubkey: str, *, to: list, origins: str | None, apply: bool 
 
 
 def install_key(pubkey: str, *, origins: str | None, gate_path: str, apply: bool = False,
-                path: Path | None = None, edit: bool = False, runs: bool = False) -> tuple:
+                path: Path | None = None, edit: bool = False, runs: bool = False,
+                backup: dict | None = None) -> tuple:
     """What adding the hub's gate key to authorized_keys changes (and, with
     apply, changing it): restricted to ``gate_path serve`` (``serve --edit``
-    with edit, ``--runs`` with runs), from ``origins``."""
+    with edit, ``--runs`` with runs), from ``origins``. ``backup`` (1.80.0):
+    a lab's NAS key instead, {roots, name, lead}: ``serve --backup``, to
+    copy those folders as their owners and nothing else (nomad.submit.gate_backup)."""
     from nomad.actions.agent import install_key as install
+    if backup is not None:
+        from nomad.submit import gate_backup
+        if not origins:
+            raise ValueError("--from: the NAS's address as this machine sees it (a NAS key is let in from there alone)")
+        forced_command(gate_path, {0, os.getuid()})               # the same checks of the gate's path
+        command = gate_backup.forced_command(gate_path, backup["roots"], backup["name"], backup.get("lead"))
+        return install(pubkey, from_pattern=origins, apply=apply, path=path, command=command,
+                       what=f"`{gate.GATE} serve --backup` (copying {', '.join(backup['roots'])} for "
+                            f"{backup['name']}, nothing else)", tag="nomad-gate-backup")
     said = "serve" + (" --edit" if edit else "") + (" --runs" if runs else "")
     return install(pubkey, from_pattern=origins, apply=apply, path=path,
                    command=forced_command(gate_path, {0, os.getuid()}, edit=edit, runs=runs),

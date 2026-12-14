@@ -60,3 +60,25 @@ test('a night as a local date, and the PI cell in two parts', () => {
   assert.equal(what, 'S3: ~/backedup and ~/shared only')
   assert.match(when, /14/)
 })
+
+test("a lab's NAS copying the lab's folders (1.80.0)", () => {
+  const N = { system: 'nas1', covers: ['/scratch/lab1', '/scratch/lab2'], finished_at: '2026-12-15T01:10:00', summary: true,
+              uploaded: 2, bytes: 4e6, failed: 0, errors: 0, ok: true, late: false, format: 'nomad', in_folders: true, told: false }
+  assert.match(personLine(N).text, /^nas1: your folders in \/scratch\/lab1 and \/scratch\/lab2 are copied every night\. Last run .+: 2 files \(4\.0 MB\) copied\.$/)
+  const soft = personLine({ ...N, ok: false, failed: 3 })
+  assert.equal(soft.tone, 'warn')
+  assert.match(soft.text, /2 files \(4\.0 MB\) copied, 3 files it couldn't read \(someone else's\)\.$/)
+  const hard = personLine({ ...N, ok: false, errors: 1, told: true })
+  assert.match(hard.text, /1 folder not copied\. Research Computing is told\.$/)
+  const unread = personLine({ system: 'S3', covers: ['~/backedup'], finished_at: '2026-12-15T00:30:00', unread: true, ok: false })
+  assert.equal(unread.tone, 'muted')
+  assert.match(unread.text, /its result can't be read here, so NØMAÐ can't say how it went\.$/)
+  assert.deepEqual(cellParts({ system: 'nas1', folders: true, covers: ['/scratch/lab1'], said: 'nas1: /scratch/lab1', ok: true, at: '2026-12-15T01:10:00' })[0],
+    'nas1: /scratch/lab1')
+  assert.equal(cellParts({ system: 'S3', covers: ['~/b'], unread: true, ok: false })[1], "result can't be read")
+  const n = { started: 4, results: 3, files: 2, bytes: 4e6, problems: [], missing: [], unread: 1, notes: ["a folder of the cluster couldn't be listed"] }
+  assert.equal(nightWords(n), "4 started · 3 with a result · 2 files (4.0 MB) copied · 1 result NØMAÐ can't read · a folder of the cluster couldn't be listed")
+  assert.equal(nightTone(n), 'warn')
+  assert.equal(backupSentence({ known: 1, systems: [{ name: 'nas1', covers: ['/scratch/lab1'] }] }),
+    'Part of it is backed up (/scratch/lab1 to nas1); the rest has no backup NØMAÐ knows of.')
+})

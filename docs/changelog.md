@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.80.0 (December 2026)
+
+- **A lab's NAS copies the lab's folders from a cluster, every night.** A
+  new script for the NAS, `nomad-backup.py` (`nomad storage script
+  --nas-backup`), keeps a copy of a lab's folders on a cluster (its shared
+  folders on scratch, say) on the lab's own NAS, with the same layout, and
+  never deletes there. The NAS pulls it with a key only it holds; on the
+  cluster, nomad-gate gets a backup mode for that key alone (`nomad-gate
+  install-key KEY --from NAS --backup FOLDERS --name NAS`): it lists those
+  folders and lets rsync read each one as the person it belongs to (so
+  students' private files are copied too), through a short list of rsync
+  options that only read, and keeps the night's report. Nothing on the
+  cluster can write to the NAS. The reports go to the `backup_results`
+  collector (format `nomad`): each person sees "your folders in
+  /scratch/lab1 are copied every night" on My storage, the PI's line
+  holding those folders is marked with how the night went, staff see each
+  night, and a warning goes out for a folder not copied or listed, or no
+  report ([A lab's NAS copying its folders](storage.md#a-labs-nas-copying-its-folders-1800)).
+- **A result file nomad can't read is said as that.** A backup tool's
+  result file the collecting account can't read (a person's own, private)
+  was left out, so that person looked as if they had no result. It is now
+  counted apart ("2 results NØMAÐ can't read"), with no alert. The staff
+  section is now called **Backups**.
+
 ## v1.79.0 (December 2026)
 
 - **Backups another tool makes, in the Console.** A new collector,

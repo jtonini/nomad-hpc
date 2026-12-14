@@ -1270,6 +1270,8 @@ def storage_group():
 
     \b
     nomad storage script > nomad-storage.sh    the part that runs on the server
+    nomad storage script --nas-backup > nomad-backup.py
+                                               a lab's NAS copying the lab's folders from a cluster
     nomad storage cron /home /scratch          how to run it there, and nomad.toml's part
     nomad storage use                          who holds what, growth, what is old
     nomad storage status                       what was read from each server, when
@@ -1287,9 +1289,17 @@ def storage_group():
 @click.option('--find', 'find_wrapper', is_flag=True,
               help="Print nomad-storage-find instead: the only command sudo need allow for --run-as owners "
                    "(nomad storage cron --run-as owners --find-wrapper).")
-def storage_script(find_wrapper):
+@click.option('--nas-backup', 'nas_backup', is_flag=True,
+              help="Print nomad-backup.py instead (1.80.0): on a lab's NAS, the nightly copy of the lab's folders "
+                   "from a cluster, through its nomad-gate (docs/storage.md, A lab's NAS copying its folders).")
+def storage_script(find_wrapper, nas_backup):
     """Print nomad-storage.sh, to install on a storage server."""
+    if find_wrapper and nas_backup:
+        raise click.UsageError("--find or --nas-backup, not both")
     from nomad.storage import FIND_WRAPPER, script_text
+    if nas_backup:
+        click.echo(script_text("nas_pull.py"), nl=False)
+        return
     click.echo(script_text(FIND_WRAPPER if find_wrapper else None), nl=False)
 
 
@@ -1675,9 +1685,10 @@ def storage_use_cmd(ctx, db, only_server, only_path, top_n, groups, projects, da
 @click.option('--db', type=click.Path(dir_okay=False), help="Database (default: as for use).")
 @click.pass_context
 def storage_backups_cmd(ctx, days, person, db):
-    """Backups another tool makes (1.79.0), as the backup_results collector
-    read them: each night, whom it started, who has a result, what was
-    copied, who has a problem or left no result."""
+    """Backups another tool makes (1.79.0), and a lab's NAS copying the
+    lab's folders (1.80.0), as the backup_results collector read them: each
+    night, whom it started, who has a result, what was copied, who has a
+    problem or left no result, and results it can't read."""
     from nomad.storage import backups
     from nomad.usage import sources
     conn = sources.open_db(_usage_db(ctx, db))
@@ -1691,7 +1702,8 @@ def storage_backups_cmd(ctx, days, person, db):
             if not got:
                 click.echo(f"{person}: no backup result read")
             for b in got:
-                state = "late" if b["late"] else ("ok" if b["ok"] else (b["problem"] or "a problem"))
+                state = ("late" if b["late"] else "its result can't be read here" if b.get("unread")
+                         else "ok" if b["ok"] else (b["problem"] or "a problem"))
                 covers = ", ".join(b["covers"]) or "their folders"
                 click.echo(f"{b['system']} ({covers}): last {str(b['finished_at'])[:16].replace('T', ' ')}, "
                            f"{b['uploaded'] or 0} files ({(b['bytes'] or 0) / 1e9:.2f} GB) copied, "
@@ -1712,6 +1724,10 @@ def storage_backups_cmd(ctx, days, person, db):
                     line += f"  problems {len(n['problems'])}"
                 if n["missing"]:
                     line += f"  no result {len(n['missing'])}"
+                if n.get("unread"):
+                    line += f"  unreadable {n['unread']}"
+                for note in n.get("notes") or []:
+                    line += f"  ({note})"
                 click.echo(line)
     finally:
         conn.close()
@@ -1719,12 +1735,16 @@ def storage_backups_cmd(ctx, days, person, db):
 
 @storage_group.command('backup-system')
 @click.argument('name')
-@click.option('--results', metavar='PATTERN', help="Each person's result file, with {user}: /tmp/.backup.*.{user}")
-@click.option('--covers', multiple=True, metavar='FOLDER', help="What it copies, in people's words (repeat): ~/backedup")
+@click.option('--results', metavar='PATTERN', help="Each person's result file, with {user}: /tmp/.backup.*.{user}; "
+              "for --format nomad, the NAS's reports the gate keeps: ~ACCOUNT/.local/state/nomad-gate/backups/NAS/*.json")
+@click.option('--covers', multiple=True, metavar='FOLDER', help="What it copies, in people's words (repeat): ~/backedup; "
+              "for a NAS copying a lab's folders, their full paths (/scratch/lab1)")
 @click.option('--on', 'place', metavar='SERVER:/PATH', help="Where those folders are, as the storage scans name it.")
 @click.option('--runs', metavar='PATTERN', help="Each run's own log, naming whom it started.")
 @click.option('--started', metavar='TEXT', help="How that log names each one, with {user} (default u='{user}').")
-@click.option('--format', 'fmt', type=click.Choice(['clusterbackup']), help="How a result reads (default clusterbackup).")
+@click.option('--format', 'fmt', type=click.Choice(['clusterbackup', 'nomad']),
+              help="How a result reads (default clusterbackup); nomad: a lab's NAS copying the lab's folders "
+                   "(nomad storage script --nas-backup, 1.80.0).")
 @click.option('--off', is_flag=True, help="Take NAME out (the collector stays on for any other).")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
@@ -1732,7 +1752,9 @@ def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, 
     """A backup another tool makes, for the backup_results collector to read
     on this machine (1.79.0): [[collectors.backup_results.systems]] NAME in
     nomad.toml, and [collectors.backup_results] enabled. The same command
-    again with other options changes NAME; --off takes it out."""
+    again with other options changes NAME; --off takes it out. A lab's NAS
+    copying the lab's folders (1.80.0): --format nomad, --results the
+    reports nomad-gate keeps for it, --covers each folder's full path."""
     from nomad.cli import _lab_edit
     from nomad.collectors.backup_results import systems_from
     from nomad.config.edit import loads, table_text

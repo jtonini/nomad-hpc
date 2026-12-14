@@ -63,7 +63,7 @@ def test_staff_see_each_night(client):
     assert [s["name"] for s in got["systems"]] == ["S3"]
     n = got["nights"][0]
     assert n["started"] == 3 and n["results"] == 2 and n["ok"] == 1 and n["missing"] == ["cy"]
-    assert n["problems"] == [{"user": "bo", "problem": "3 files not copied", "failed": 3}]
+    assert n["problems"] == [{"user": "bo", "problem": "3 files not copied", "failed": 3, "told": True}]
 
 
 def test_a_pi_or_a_person_is_refused_the_nights(client):

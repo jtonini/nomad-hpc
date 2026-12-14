@@ -22,8 +22,10 @@ one night, or folders it couldn't read) says so on its row.
 Backups (1.79.0): a backup another tool makes (the backup_results
 collector, nomad.storage.backups) marks a person's line on the place its
 ``on`` names: which system, what it copies (often only some folders: said),
-when it last did, whether that went well and whether it is late. Every
-other line keeps ``backup`` None: nomad knows of no backup of it.
+when it last did, whether that went well and whether it is late. A lab's NAS
+copying the lab's folders (1.80.0) marks the line holding those folders,
+with how its whole night went. Every other line keeps ``backup`` None:
+nomad knows of no backup of it.
 """
 from __future__ import annotations
 
@@ -150,14 +152,34 @@ def _mark_backups(conn, out: dict, now: datetime) -> None:
     if not backups.available(conn):
         return
     got = backups.latest(conn, {r["person"] for r in out["rows"]}, now=now)
+    systems = backups.systems(conn)
+    # Systems that copy folders named by path (a lab's NAS, 1.80.0): a line is
+    # theirs when it holds one of those folders, whoever's result it is.
+    by_folder = {n: s for n, s in systems.items() if backups.folders_of(s) and s.get("place")}
+    nights = {n: backups.last_night(conn, n, now=now) for n in by_folder}
     used: dict[str, dict] = {}
     for r in out["rows"]:
+        for name, s in sorted(by_folder.items()):
+            night = nights.get(name)
+            if not night or s["place"] != f"{r['server']}:{r['path']}":
+                continue
+            mine = [c for c in backups.folders_of(s) if c in {f"{r['path'].rstrip('/')}/{t}" for t in r["folders"]}]
+            if not mine:
+                continue
+            rest = len(r["folders"]) > len(mine)
+            r["backup"] = {"system": name, "covers": mine, "at": night["finished_at"], "ok": night["ok"],
+                           "late": night["late"], "problem": night["problem"], "folders": True,
+                           "said": f"{name}: {', '.join(mine)}" + (" only" if rest else "")}
+            used[name] = {"name": name, "covers": backups.folders_of(s)}
+            break
+        if r["backup"]:
+            continue
         for b in got.get(r["person"], ()):
-            if not b.get("place") or b["place"] != f"{r['server']}:{r['path']}":
+            if not b.get("place") or b["place"] != f"{r['server']}:{r['path']}" or b.get("in_folders"):
                 continue
             covers = ", ".join(b["covers"]) or "their folders"
             r["backup"] = {"system": b["system"], "covers": b["covers"], "at": b["finished_at"], "ok": b["ok"],
-                           "late": b["late"], "problem": b["problem"],
+                           "late": b["late"], "problem": b["problem"], "unread": b.get("unread", False),
                            "said": f"{b['system']}: {covers} only" if b["covers"] else b["system"]}
             used[b["system"]] = {"name": b["system"], "covers": b["covers"]}
             break

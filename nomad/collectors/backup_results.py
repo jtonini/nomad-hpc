@@ -33,12 +33,24 @@ summary). Formats:
   (uploaded, size, nochange, failed, nomatch, excluded, hardlink) and an
   ``upload of FILE failed`` line for each file that didn't go. A file's
   names are never kept: only counts.
+* ``nomad`` (1.80.0): the night's report a lab's NAS sends through
+  nomad-gate (nomad.storage.nas_pull, kept by the gate as JSON, one file a
+  night): ``results`` is then a pattern of those files, with no {user}.
+  Each person's folders are added up: files copied, bytes, files it
+  couldn't read, folders not copied. Folder names stay in the report.
+
+A result file this account can't read (a person's own, private) is kept as
+that: a result nomad can't read, said apart from those it read and from
+people with no result (1.80.0).
 
 Tables: backup_results (a person's run), backup_runs (a run's log: when,
-how many it started, whom), backup_systems (each system's name, what it
-copies, where; a new row only when that changes). A failed upload, a run
-that stopped before its summary, or no result for ``late_hours`` raises a
-warning once a night.
+how many it started, whom; for a NAS's report, the folders it couldn't
+list), backup_systems (each system's name, what it copies, where, its
+format; a new row only when that changes). A failed upload, a run that
+stopped before its summary, a folder a NAS couldn't copy or list, or no
+result for ``late_hours`` raises a warning once a night. (Files a NAS
+couldn't read in someone's folder are shown, not alerted: they are
+someone else's, kept from that person.)
 """
 from __future__ import annotations
 
@@ -73,8 +85,14 @@ CREATE TABLE IF NOT EXISTS backup_systems (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     system TEXT NOT NULL, covers TEXT, place TEXT, late_hours REAL, host TEXT, seen_at TEXT NOT NULL);
 """
+# Columns added since (1.80.0): a result this account can't read; a NAS's
+# folders it couldn't list; each system's format.
+ADDED = {"backup_results": [("unread", "INTEGER DEFAULT 0")], "backup_runs": [("problems", "TEXT")],
+         "backup_systems": [("format", "TEXT")]}
 
-FORMATS = ("clusterbackup",)
+FORMATS = ("clusterbackup", "nomad")
+UNREAD_AFTER = 3600                        # a result file unchanged this long that can't be read: said so
+KEEP_REPORTS_DAYS = 21                     # a NAS's reports read back this far
 USER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SETTLE_HOURS = 20.0
 LATE_HOURS = 30.0
@@ -106,11 +124,15 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
         if name in names:
             problems.append(f"{where}: {name} twice")
             continue
-        if not results.startswith("/") or results.count("{user}") != 1:
-            problems.append(f"{name}: results, a full path pattern with {{user}} once, e.g. /tmp/.backup.*.{{user}}")
-            continue
         if fmt not in FORMATS:
             problems.append(f"{name}: format, one of {', '.join(FORMATS)}")
+            continue
+        if fmt == "nomad" and (not results.startswith("/") or "{user}" in results):
+            problems.append(f"{name}: results, a full path pattern of the NAS's reports (no {{user}}), e.g. "
+                            "/home/hpcadmin/.local/state/nomad-gate/backups/nas1/*.json")
+            continue
+        if fmt != "nomad" and (not results.startswith("/") or results.count("{user}") != 1):
+            problems.append(f"{name}: results, a full path pattern with {{user}} once, e.g. /tmp/.backup.*.{{user}}")
             continue
         covers = s.get("covers") or []
         if isinstance(covers, str):
@@ -191,6 +213,61 @@ def parse_clusterbackup(text: str) -> dict:
 
 PARSERS = {"clusterbackup": parse_clusterbackup}
 
+OK_EXITS = (0, 23, 24)                     # rsync: done; done but some files unreadable; some vanished
+
+
+def _iso_text(v) -> str | None:
+    try:
+        return datetime.fromisoformat(str(v)).isoformat(timespec="seconds") if v else None
+    except ValueError:
+        return None
+
+
+def parse_nomad(doc: dict) -> tuple[list[dict], dict]:
+    """A NAS's night (nomad.storage.nas_pull's report): each person's
+    results (counts only) and the run (whom it read, what it couldn't list)."""
+    people: dict[str, dict] = {}
+    for c in doc.get("copies") or []:
+        if not isinstance(c, dict):
+            continue
+        user = str(c.get("owner") or "")
+        if not USER.match(user):
+            continue
+        p = people.setdefault(user, {"uploaded": 0, "bytes": 0, "unchanged": 0, "skipped": 0, "failed": 0,
+                                     "errors": 0, "folders": 0})
+        sent, files = _count(c.get("sent")), _count(c.get("files"))
+        p["uploaded"] += sent
+        p["bytes"] += _count(c.get("bytes"))
+        p["unchanged"] += max(0, files - sent)
+        p["failed"] += _count(c.get("unreadable"))
+        p["folders"] += 1
+        try:
+            rc = int(c.get("rc"))
+        except (TypeError, ValueError):
+            rc = -1
+        if rc not in OK_EXITS:
+            p["errors"] += 1
+    out = []
+    for user, p in sorted(people.items()):
+        if p["errors"]:
+            problem = (f"{p['errors']} of {p['folders']} {'folder' if p['folders'] == 1 else 'folders'} "
+                       "not copied")
+        elif p["failed"]:
+            problem = f"{p['failed']} {'file' if p['failed'] == 1 else 'files'} it couldn't read (someone else's)"
+        else:
+            problem = None
+        out.append(dict(p, user_name=user, previous_run=None, summary=True, ok=not p["errors"] and not p["failed"],
+                        problem=problem))
+    problems = []
+    for r in doc.get("roots") or []:
+        if isinstance(r, dict) and r.get("error"):
+            problems.append("a folder of the cluster couldn't be listed" if not r.get("listed")
+                            else "a folder of the cluster wasn't copied")
+    if not isinstance(doc.get("roots"), list):
+        problems.append("the report names no folders")
+    run = {"people": sorted(people), "problems": problems}
+    return out, run
+
 
 def judge(r: dict) -> tuple[bool, str | None]:
     """(ok, the problem in words)."""
@@ -217,6 +294,8 @@ class BackupResultsCollector(BaseCollector):
     # -- reading ------------------------------------------------------------------
 
     def _results(self, s: dict, now: float) -> list[dict]:
+        if s["format"] == "nomad":
+            return self._reports(s, now)[0]
         pattern, rx = _pattern(s["results"])
         out = []
         for path in glob.glob(pattern):
@@ -227,19 +306,55 @@ class BackupResultsCollector(BaseCollector):
                 st = os.stat(path)
                 if not os.path.isfile(path) or st.st_size > 4 * 1024 * 1024:
                     continue
+            except OSError:
+                continue
+            try:
                 with open(path, encoding="utf-8", errors="replace") as f:
                     text = f.read()
             except OSError:
-                continue                  # another person's file this account can't read
+                # Another person's file this account can't read (1.80.0): said
+                # as that, once it has stopped changing, so the night counts it
+                # neither as a result nor as no result.
+                if now - st.st_mtime >= UNREAD_AFTER:
+                    out.append({"system": s["name"], "user_name": m.group("user"), "finished_at": _iso(st.st_mtime),
+                                "previous_run": None, "uploaded": None, "bytes": None, "unchanged": None,
+                                "skipped": None, "failed": 0, "errors": 0, "summary": False, "ok": False,
+                                "problem": None, "unread": 1})
+                continue
             got = PARSERS[s["format"]](text)
             if not got["summary"] and now - st.st_mtime < s["settle_hours"] * 3600:
                 continue                  # still running, or not settled: read later
             ok, problem = judge(got)
             out.append(dict(got, system=s["name"], user_name=m.group("user"), finished_at=_iso(st.st_mtime),
-                            ok=ok, problem=problem))
+                            ok=ok, problem=problem, unread=0))
         return out
 
+    def _reports(self, s: dict, now: float) -> tuple[list[dict], list[dict]]:
+        """A NAS's nightly reports (format nomad): (results, runs)."""
+        results, runs = [], []
+        for path in sorted(glob.glob(s["results"])):
+            try:
+                st = os.stat(path)
+                if (not os.path.isfile(path) or st.st_size > 4 * 1024 * 1024
+                        or now - st.st_mtime > KEEP_REPORTS_DAYS * 86400):
+                    continue
+                with open(path, encoding="utf-8") as f:
+                    doc = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(doc, dict) or doc.get("nomad_backup") != 1 or doc.get("dry_run"):
+                continue
+            finished = _iso_text(doc.get("finished")) or _iso(st.st_mtime)
+            people, run = parse_nomad(doc)
+            for r in people:
+                results.append(dict(r, system=s["name"], finished_at=finished, unread=0))
+            runs.append({"system": s["name"], "run_at": finished, "started": len(run["people"]),
+                         "people": json.dumps(run["people"]), "problems": json.dumps(run["problems"])})
+        return results, runs
+
     def _runs(self, s: dict, now: float) -> list[dict]:
+        if s["format"] == "nomad":
+            return self._reports(s, now)[1]
         if not s["runs"]:
             return []
         rx = re.compile(re.escape(s["started"]).replace(re.escape("{user}"), r"(?P<user>[A-Za-z0-9][A-Za-z0-9._-]{0,63})"))
@@ -257,7 +372,7 @@ class BackupResultsCollector(BaseCollector):
                 continue
             people = sorted({m.group("user") for m in rx.finditer(text)})
             out.append({"system": s["name"], "run_at": _iso(st.st_mtime), "started": len(people),
-                        "people": json.dumps(people)})
+                        "people": json.dumps(people), "problems": None})
         return out
 
     def collect(self) -> list[dict[str, Any]]:
@@ -267,42 +382,55 @@ class BackupResultsCollector(BaseCollector):
         now = datetime.now().timestamp()
         out = []
         for s in self.systems:
-            out.extend({"kind": "result", **r} for r in self._results(s, now))
-            out.extend({"kind": "run", **r} for r in self._runs(s, now))
+            if s["format"] == "nomad":
+                results, runs = self._reports(s, now)
+            else:
+                results, runs = self._results(s, now), self._runs(s, now)
+            out.extend({"kind": "result", **r} for r in results)
+            out.extend({"kind": "run", **r} for r in runs)
         if self.problems:
             self.note = "; ".join(self.problems)
         return out
 
     # -- keeping ------------------------------------------------------------------
 
+    @staticmethod
+    def migrate(conn) -> None:
+        conn.executescript(SCHEMA)
+        for table, cols in ADDED.items():
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for col, kind in cols:
+                if col not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+
     def store(self, data: list[dict[str, Any]]) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         conn = self.get_db_connection()
         try:
-            conn.executescript(SCHEMA)
+            self.migrate(conn)
             new_results = 0
             for r in data:
                 if r.get("kind") == "result":
                     cur = conn.execute(
                         "INSERT OR IGNORE INTO backup_results (system, user_name, finished_at, previous_run, uploaded, "
-                        "bytes, unchanged, skipped, failed, errors, summary, ok, problem, read_at, host) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "bytes, unchanged, skipped, failed, errors, summary, ok, problem, read_at, host, unread) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (r["system"], r["user_name"], r["finished_at"], r["previous_run"], r["uploaded"], r["bytes"],
                          r["unchanged"], r["skipped"], r["failed"], r["errors"], int(r["summary"]), int(r["ok"]),
-                         r["problem"], now, self.host))
+                         r["problem"], now, self.host, int(r.get("unread") or 0)))
                     new_results += cur.rowcount
                 elif r.get("kind") == "run":
-                    conn.execute("INSERT OR IGNORE INTO backup_runs (system, run_at, started, people, host) "
-                                 "VALUES (?, ?, ?, ?, ?)",
-                                 (r["system"], r["run_at"], r["started"], r["people"], self.host))
+                    conn.execute("INSERT OR IGNORE INTO backup_runs (system, run_at, started, people, host, problems) "
+                                 "VALUES (?, ?, ?, ?, ?, ?)",
+                                 (r["system"], r["run_at"], r["started"], r["people"], self.host, r.get("problems")))
             for s in self.systems:
                 covers = json.dumps(s["covers"])
-                last = conn.execute("SELECT covers, place, late_hours FROM backup_systems WHERE system = ? "
+                last = conn.execute("SELECT covers, place, late_hours, format FROM backup_systems WHERE system = ? "
                                     "ORDER BY seen_at DESC, id DESC LIMIT 1", (s["name"],)).fetchone()
-                if last is None or tuple(last) != (covers, s["on"] or None, s["late_hours"]):
-                    conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at) "
-                                 "VALUES (?, ?, ?, ?, ?, ?)",
-                                 (s["name"], covers, s["on"] or None, s["late_hours"], self.host, now))
+                if last is None or tuple(last) != (covers, s["on"] or None, s["late_hours"], s["format"]):
+                    conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                 (s["name"], covers, s["on"] or None, s["late_hours"], self.host, now, s["format"]))
             conn.commit()
             self._alerts(conn)
         finally:
@@ -310,10 +438,15 @@ class BackupResultsCollector(BaseCollector):
 
     def _alerts(self, conn) -> None:
         """A warning once a night for each system: files not copied, runs that
-        stopped before their summary, or no result for late_hours."""
+        stopped before their summary, a NAS's folders not copied or listed, or
+        no result for late_hours."""
         for s in self.systems:
             row = conn.execute("SELECT MAX(finished_at) FROM backup_results WHERE system = ?", (s["name"],)).fetchone()
             last = row[0] if row else None
+            if s["format"] == "nomad":
+                r2 = conn.execute("SELECT MAX(run_at) FROM backup_runs WHERE system = ?", (s["name"],)).fetchone()
+                if r2 and r2[0] and (not last or r2[0] > last):
+                    last = r2[0]                   # a night that listed nothing still came
             if not last:
                 continue
             try:
@@ -326,8 +459,29 @@ class BackupResultsCollector(BaseCollector):
                            f"late {datetime.now().date().isoformat()}")
                 continue
             since = (last_t - timedelta(hours=12)).isoformat(timespec="seconds")
+            if s["format"] == "nomad":
+                bad = conn.execute("SELECT COUNT(*), COALESCE(SUM(errors), 0) FROM backup_results WHERE system = ? "
+                                   "AND finished_at > ? AND errors > 0", (s["name"], since)).fetchone()
+                notes = []
+                for (problems,) in conn.execute("SELECT problems FROM backup_runs WHERE system = ? AND run_at > ?",
+                                                (s["name"], since)):
+                    try:
+                        notes += [p for p in json.loads(problems or "[]") if isinstance(p, str)]
+                    except ValueError:
+                        pass
+                if (bad and bad[0]) or notes:
+                    said = []
+                    if bad and bad[0]:
+                        said.append(f"{bad[1]} {'folder' if bad[1] == 1 else 'folders'} of "
+                                    f"{bad[0]} {'person' if bad[0] == 1 else 'people'} not copied")
+                    if notes:
+                        said.append(f"{len(notes)} of the cluster's folders not listed or copied")
+                    self._send(s, f"{s['name']} backup of {night}: {'; '.join(said)}; the Console's Storage page "
+                                  "says whose", f"night {night}")
+                continue
             bad = conn.execute("SELECT COUNT(*), COALESCE(SUM(failed), 0) FROM backup_results WHERE system = ? "
-                               "AND finished_at > ? AND ok = 0", (s["name"], since)).fetchone()
+                               "AND finished_at > ? AND ok = 0 AND COALESCE(unread, 0) = 0",
+                               (s["name"], since)).fetchone()
             if bad and bad[0]:
                 self._send(s, f"{s['name']} backup of {night}: {bad[0]} {'person' if bad[0] == 1 else 'people'} "
                               f"with a problem ({bad[1]} files not copied); the Console's Storage page says whose",

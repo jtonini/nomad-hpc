@@ -68,6 +68,15 @@ nomad-gate install-key --runs there), and never where Slurm is:
     run    --run ID             one of them, with the end of its output
     stop   --run ID             one of them stopped
 
+For a lab's NAS, only with `serve --backup FOLDERS --name NAS` (its own
+key's line, nomad-gate install-key --backup; 1.80.0), and nothing else:
+
+    backup-list --root ROOT     what one of those folders holds at its top, as the lab's lead
+    backup-send --as PERSON -- rsync --server --sender ...
+                                one folder sent by rsync, read as its owner (or the lead), with
+                                rsync's options that only read (nomad.submit.gate_backup)
+    backup-report               the night's report, kept for the backup_results collector
+
 Every value is checked here, twice (as the cluster account, then as the
 person); nothing is handed to a shell; the script sent must be the
 person's own file, with the very text they were shown (--sha256, 1.25.1):
@@ -2297,6 +2306,9 @@ USAGE = """usage: nomad-gate serve            (run by sshd for the hub's key)
        nomad-gate install-key KEY --from ADDRESS [--edit] [--runs] [--apply]
                                     (as this account: the hub's gate key let in for this gate
                                      alone, as nomad gate install-key does; 1.58.0)
+       nomad-gate install-key KEY --from ADDRESS --backup ROOTS --name NAS [--lead PERSON] [--apply]
+                                    (a lab's NAS key, to copy those folders each night as their
+                                     owners, and nothing else; 1.80.0)
        nomad-gate exec NAME ARGS    (squeue, scancel, scontrol, sacct: as your PATH finds it,
                                      unless someone else could have put it there)
 """
@@ -2308,6 +2320,17 @@ def main(argv: list | None = None, me: str | None = None) -> int:
     me = os.path.abspath(me or sys.argv[0])
     if argv[:1] == ["serve"] and argv[1:] in ([], ["--edit"], ["--runs"], ["--edit", "--runs"]):
         return serve(me, edit="--edit" in argv[1:], runs="--runs" in argv[1:])
+    if argv[:1] == ["serve"] and "--backup" in argv[1:]:
+        # A lab's NAS copying the lab's folders (1.80.0): its key's mode alone.
+        from nomad.submit import gate_backup
+        try:
+            b = gate_backup.backup_argv(argv[1:])
+        except ValueError as e:
+            return refuse(str(e))
+        return gate_backup.serve(me, b["roots"], b["name"], b["lead"])
+    if argv[:1] == ["run"] and argv[1:2] in (["backup-list"], ["backup-send"]):
+        from nomad.submit import gate_backup
+        return gate_backup.run(argv[1:], me)
     if argv[:1] == ["run"]:
         return run(argv[1:], me)
     if argv[:1] == ["exec"]:
@@ -2336,12 +2359,28 @@ def install_key_main(argv: list, me: str) -> int:
     p.add_argument("--edit", action="store_true", help="serve --edit: files moved and saved as people (My files)")
     p.add_argument("--runs", action="store_true", help="serve --runs: jobs started here as people, on a lab "
                    "machine with no scheduler (1.67.0)")
+    p.add_argument("--backup", default=None, metavar="ROOTS",
+                   help="a lab's NAS key instead (1.80.0): serve --backup, to copy these folders (comma between) "
+                        "each night as their owners, and nothing else; with --name")
+    p.add_argument("--name", default=None, help="with --backup: the NAS's name (where its reports are kept)")
+    p.add_argument("--lead", default=None, help="with --backup: whom the folders are listed as (the PI); "
+                   "default: each folder's owner")
     p.add_argument("--apply", action="store_true", help="write it (otherwise show what would change)")
     a = p.parse_args(argv)
     from nomad.submit import remote
+    if (a.name or a.lead) and not a.backup:
+        sys.stderr.write("nomad-gate install-key: --name and --lead go with --backup\n")
+        return 2
+    if a.backup and (a.edit or a.runs):
+        sys.stderr.write("nomad-gate install-key: a NAS key (--backup) is for that alone: not --edit or --runs\n")
+        return 2
     try:
+        backup = None
+        if a.backup:
+            from nomad.submit import gate_backup
+            backup = {"roots": gate_backup.roots_from(a.backup), "name": a.name or "", "lead": a.lead}
         _status, lines = remote.install_key(a.pubkey, origins=a.origins, gate_path=me, apply=a.apply, edit=a.edit,
-                                            runs=a.runs)
+                                            runs=a.runs, backup=backup)
     except (ValueError, OSError) as e:
         sys.stderr.write(f"nomad-gate install-key: {e}\n")
         return 1

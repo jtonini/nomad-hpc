@@ -124,7 +124,7 @@ def test_nights_and_a_persons_line(tool, monkeypatch):
     last = nights[0]
     assert last["system"] == "S3" and last["started"] == 4 and last["results"] == 2 and last["ok"] == 1
     assert last["files"] == 4 and last["failed"] == 2
-    assert last["problems"] == [{"user": "bo", "problem": "2 files not copied", "failed": 2}]
+    assert last["problems"] == [{"user": "bo", "problem": "2 files not copied", "failed": 2, "told": True}]
     assert last["missing"] == ["cy", "dee"]
     assert len(nights) == 2 and nights[1]["started"] is None and nights[1]["results"] == 1
     got = backups.latest(conn, ["ann", "bo", "zed"])
@@ -192,11 +192,12 @@ def test_the_demo_has_a_backup(tmp_path):
     conn = sqlite3.connect(tmp_path / "d.db")
     demo_cast._backups(conn, datetime(2026, 12, 14, 9, 0))
     from nomad.storage import backups
-    nights = backups.nights(conn, days=7, now=datetime(2026, 12, 14, 9, 0))
+    nights = [n for n in backups.nights(conn, days=7, now=datetime(2026, 12, 14, 9, 0)) if n["system"] == "S3"]
     assert len(nights) == 7 and nights[0]["missing"] == ["frank"]
     assert any(p["user"] == "henry" for n in nights for p in n["problems"])
     got = backups.latest(conn, ["grace"], now=datetime(2026, 12, 14, 9, 0))
-    assert got["grace"][0]["place"] == "nas-01:/home" and got["grace"][0]["ok"] is True
+    s3 = [b for b in got["grace"] if b["system"] == "S3"]
+    assert s3[0]["place"] == "nas-01:/home" and s3[0]["ok"] is True
 
 
 def test_writing_a_backup_system(tmp_path):

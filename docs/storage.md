@@ -473,11 +473,13 @@ didn't go. nomad keeps counts only, never a file's name.
 
 What it shows:
 
-- **Staff** (Diagnostics > Storage, **Backups other tools make**): each
+- **Staff** (Diagnostics > Storage, **Backups**): each
   night, how many people the run started, how many have a result, what was
   copied, and, opened, who had a problem (files not copied, a run that
   stopped before its summary) and whom the run started that left no
-  result.
+  result. A result file the collecting account can't read (a person's own,
+  kept private) is counted apart (1.80.0): "2 results NØMAÐ can't read",
+  neither a result nor none, and no alert.
 - **Each person** (Me > My storage): "S3: ~/backedup and ~/shared are copied
   every night. Last run Dec 14, 00:01: 3 files (120 MB) copied." A problem,
   or no copy for `late_hours`, is said in amber.
@@ -492,6 +494,94 @@ nomad storage backups              # each system's nights: started, results, cop
 nomad storage backups --days 30
 nomad storage backups --person NETID   # one person's latest line on each system
 ```
+
+## A lab's NAS copying its folders (1.80.0)
+
+A lab with its own NAS can keep a copy of its folders on a cluster (its
+shared folders on scratch, say) there, made every night, with the same
+layout: `/scratch/lab1/ann` on the cluster is `/mnt/pool/lab1/ann` on the
+NAS. The NAS pulls the copy; nothing on the cluster can write to the NAS,
+and the copy never deletes there: a file deleted on the cluster stays on
+the NAS (its snapshots keep the older versions, as long as they are set to).
+
+How it reads, and what it can't do:
+
+- The NAS holds a key of its own. Its line in the cluster account's
+  `authorized_keys` runs `nomad-gate serve --backup FOLDERS --name NAS`,
+  from the NAS's address only. With it the NAS can ask three things:
+  the list of what each of those folders holds at its top (listed as the
+  lab's lead: `--lead PI`, or the folder's owner), one folder sent by
+  rsync, and the night's report kept on the cluster. Nothing else: not the
+  Console's requests, not a shell.
+- Each folder is read **as the person it belongs to** (`sudo -u PERSON
+  nomad-gate run`, the gate's usual sudo rule), so a student's private
+  files are copied too, and nothing anyone couldn't read themselves is. A
+  folder whose owner can't reach the lab's folder (someone who has left the
+  lab's group, an account that no longer exists), and the files at the
+  top, are read as the lead. Files in a person's folder that they can't
+  read (someone else's, kept private) are read again as the lead; those
+  neither can read are counted, never copied.
+- rsync's own request is checked against a short list of options that only
+  read: no `-s` (which would let the NAS send more arguments), no
+  `--remove-source-files`, `--log-file` or `--files-from`, nothing that
+  follows links out of the folder. A folder is named by an id (the sha256
+  of its name), never by its name, so no name passes through a shell.
+- The NAS's script never passes `--delete`. Deleting on the NAS is the
+  PI's or an administrator's, on the NAS itself.
+
+### Setting it up
+
+On the NAS (TrueNAS: the script on a pool, beside `nomad-storage.sh`, since
+the system disk is replaced at upgrades), as root:
+
+```bash
+nomad storage script --nas-backup > nomad-backup.py      # where nomad is; copy it to the NAS
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py setup --cluster hpcadmin@hpc1.example.edu \
+    --host-key "$(ssh hpcadmin@hpc1.example.edu cat /etc/ssh/ssh_host_ed25519_key.pub)" \
+    --name nas1 --copy /scratch/lab1=/mnt/POOL/lab1 --copy /scratch/lab2=/mnt/POOL/lab2 --apply
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py address   # the NAS's address as the cluster sees it
+```
+
+`setup` writes its settings in `nomad-backup.d/` beside the script (root's
+only), makes the NAS's key there once, and prints the key's public line.
+The NAS folders must already be there (TrueNAS: the datasets). Then, on
+the cluster, as the account with nomad-gate:
+
+```bash
+/usr/local/sw/nomad/bin/nomad-gate install-key "PUBLIC LINE" --from NAS-ADDRESS \
+    --backup /scratch/lab1,/scratch/lab2 --name nas1 --lead PI --apply
+```
+
+(without `--apply`: what would change; the hub's own gate key is left as
+it is). Back on the NAS:
+
+```bash
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py check      # each folder listed through the gate (counts)
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py run --dry-run
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py cron --at 23:40 --apply   # TrueNAS: its Cron Job
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py run --background          # the first copy, now
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py status
+```
+
+On another NAS, `cron` prints root's crontab line instead. Each night's log
+(with folder names) stays in `nomad-backup.d/logs`, root's only, for 60
+nights. The report (counts per folder) goes to the cluster, where the gate
+keeps it in its account's `~/.local/state/nomad-gate/backups/NAS/`, and the
+`backup_results` collector reads it there:
+
+```bash
+nomad -c ~/.config/nomad/nomad.toml storage backup-system nas1 --format nomad \
+    --results '/home/hpcadmin/.local/state/nomad-gate/backups/nas1/*.json' \
+    --covers /scratch/lab1 --covers /scratch/lab2 --on fs1:/scratch --apply
+```
+
+`covers` are the folders' full paths, and `on` the place the storage scans
+name. What people see is as for any backup above, in the NAS's words:
+"nas1: your folders in /scratch/lab1 are copied every night", the PI's line
+holding those folders marked with how the whole night went, and staff's
+nights. A warning goes out for a folder not copied, a folder of the cluster
+the NAS couldn't list, or no report for `late_hours`; files someone's
+folder holds that they couldn't read are shown, not alerted.
 
 ## Data unchanged for a year
 

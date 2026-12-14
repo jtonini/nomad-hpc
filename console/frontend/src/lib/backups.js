@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 João Tonini
 // Backups another tool makes (nomad 1.79.0), in words: a person's own line,
-// a night for staff, and a PI's line on What could be cleaned up.
+// a night for staff, and a PI's line on What could be cleaned up. A lab's NAS
+// copying the lab's folders (1.80.0): "your folders in /scratch/lab1", the
+// files it couldn't read (someone else's) said apart from folders not copied,
+// and a result NØMAÐ can't read said as that.
 import { fmtSize } from './storage.js'
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
@@ -24,21 +27,32 @@ function day(t) {
 // What the last run did: "3 files (120.0 MB) copied", "nothing new to copy".
 export function didWords(b, binary = false) {
   if (!b) return ''
+  if (b.unread) return "its result can't be read here, so NØMAÐ can't say how it went"
   if (!b.summary) return 'it stopped before saying what it copied'
   const n = b.uploaded || 0
   const copied = n ? `${plural(n, 'file', 'files')} (${fmtSize(b.bytes || 0, binary)}) copied` : 'nothing new to copy'
+  if (b.format === 'nomad') {
+    const parts = [copied]
+    if (b.errors) parts.push(`${plural(b.errors, 'folder', 'folders')} not copied`)
+    if (b.failed) parts.push(`${plural(b.failed, 'file', 'files')} it couldn't read (someone else's)`)
+    return parts.join(', ')
+  }
   return b.failed ? `${copied}, ${plural(b.failed, 'file', 'files')} not copied` : copied
 }
 
 // A person's own line: { tone, text }.
 export function personLine(b, binary = false) {
   const what = coversWords(b.covers)
-  const head = `${b.system}: ${what} ${b.covers?.length === 1 ? 'is' : 'are'} copied every night.`
+  const head = b.in_folders
+    ? `${b.system}: your folders in ${what} are copied every night.`
+    : `${b.system}: ${what} ${b.covers?.length === 1 ? 'is' : 'are'} copied every night.`
   if (b.late) {
     return { tone: 'warn', text: `${head} The last copy was ${day(b.finished_at)}: none since. Research Computing is told.` }
   }
+  if (b.unread) return { tone: 'muted', text: `${head} Last run ${day(b.finished_at)}: ${didWords(b, binary)}.` }
   if (!b.ok) {
-    return { tone: 'warn', text: `${head} Last run ${day(b.finished_at)}: ${didWords(b, binary)}. Research Computing is told.` }
+    const told = b.told === undefined ? true : b.told
+    return { tone: 'warn', text: `${head} Last run ${day(b.finished_at)}: ${didWords(b, binary)}.${told ? ' Research Computing is told.' : ''}` }
   }
   return { tone: 'ok', text: `${head} Last run ${day(b.finished_at)}: ${didWords(b, binary)}.` }
 }
@@ -51,16 +65,19 @@ export function nightWords(n, binary = false) {
   parts.push(n.files ? `${plural(n.files, 'file', 'files')} (${fmtSize(n.bytes, binary)}) copied` : 'nothing new copied')
   if (n.problems?.length) parts.push(`${plural(n.problems.length, 'person', 'people')} with a problem`)
   if (n.missing?.length) parts.push(`${plural(n.missing.length, 'person', 'people')} left no result`)
+  if (n.unread) parts.push(`${plural(n.unread, 'result', 'results')} NØMAÐ can't read`)
+  for (const note of n.notes || []) parts.push(note)
   return parts.join(' · ')
 }
 
-export const nightTone = (n) => (n.problems?.length || n.missing?.length ? 'warn' : 'ok')
+export const nightTone = (n) => (n.problems?.length || n.missing?.length || n.unread || n.notes?.length ? 'warn' : 'ok')
 
 // The cell on a PI's line, in two parts: ["S3: ~/backedup and ~/shared only", "Dec 14, 12:04 AM"].
 export function cellParts(backup) {
   if (!backup) return ['none known', '']
+  const state = backup.late ? 'late' : backup.unread ? "result can't be read" : backup.ok ? day(backup.at) : 'a problem'
+  if (backup.folders) return [backup.said || `${backup.system}: ${coversWords(backup.covers)}`, state]
   const what = backup.covers?.length ? `${coversWords(backup.covers)} only` : 'copied'
-  const state = backup.late ? 'late' : backup.ok ? day(backup.at) : 'a problem'
   return [`${backup.system}: ${what}`, state]
 }
 

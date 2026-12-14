@@ -504,10 +504,13 @@ function BackupLines({ backups, binary }) {
       {backups.map((b) => {
         const line = personLine(b, binary)
         return (
-          <li key={b.system} className={cn('flex items-start gap-2', line.tone === 'warn' && 'text-amber-700 dark:text-amber-300')}>
+          <li key={b.system} className={cn('flex items-start gap-2', line.tone === 'warn' && 'text-amber-700 dark:text-amber-300',
+                                          line.tone === 'muted' && 'text-muted-foreground')}>
             {line.tone === 'warn'
               ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              : <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+              : line.tone === 'muted'
+                ? <span className="w-4 shrink-0" aria-hidden="true" />
+                : <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
             <span>{line.text}</span>
           </li>
         )
@@ -798,8 +801,8 @@ export function BackupNights() {
   const bySystem = {}
   for (const n of data.nights || []) (bySystem[n.system] ||= []).push(n)
   return (
-    <Section title="Backups other tools make" extra={<Units binary={binary} setBinary={setBinary} />}
-             help="Each backup that another tool makes (a nightly copy to S3, say), as NØMAÐ reads the results it leaves: each night, whom it started, who has a result, what was copied, and who had a problem or left no result. NØMAÐ doesn't run these backups; it reads them.">
+    <Section title="Backups" extra={<Units binary={binary} setBinary={setBinary} />}
+             help="Each backup NØMAÐ reads the results of: a nightly copy another tool makes (to S3, say), and a lab's NAS copying the lab's folders from a cluster. Each night: whom it started, who has a result, what was copied, and who had a problem or left no result.">
       {data.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
       {(data.systems || []).map((sys) => {
         const nights = bySystem[sys.name] || []

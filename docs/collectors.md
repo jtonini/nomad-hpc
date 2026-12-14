@@ -31,7 +31,7 @@ enabled = false
 | `oom` | off | shared hosts without per-user memory limits (login nodes, interactive servers) | `journalctl`, and reading the kernel's messages | `oom_kills` |
 | `storage` | off | a host reaching ZFS/NFS servers over SSH | `ssh` | `storage_state` |
 | `storage_use` | off | a site or the hub reading the files `nomad-storage.sh` writes on storage servers | `ssh`, or the files on this machine | `storage_owners`, `storage_paths`, `storage_tops`, `storage_folders`, ... |
-| `backup_results` | off | the host where another backup tool leaves its results (1.79.0) | — | `backup_results`, `backup_runs`, `backup_systems` |
+| `backup_results` | off | the host where another backup tool leaves its results (1.79.0), or where nomad-gate keeps a lab NAS's reports (1.80.0) | — | `backup_results`, `backup_runs`, `backup_systems` |
 | `network_perf` | off | any host; tests paths that start there | `ping`; `iperf3` for throughput | `network_perf` |
 | `cloud.aws` | off | sites with AWS resources | Python `boto3` | `cloud_metrics` |
 
@@ -925,6 +925,6 @@ Reached over SSH with `BatchMode` (a key, no password prompt) unless `hostname` 
 
 Who holds a server's space (each owner's use, quotas, and how old their folders are) is the `storage_use` collector's: see [Storage use](storage.md).
 
-What another backup tool copied each night, person by person, is the `backup_results` collector's: see [Backups another tool makes](storage.md#backups-another-tool-makes-1790).
+What another backup tool copied each night, person by person, is the `backup_results` collector's: see [Backups another tool makes](storage.md#backups-another-tool-makes-1790), and, for a lab's NAS copying the lab's folders, [A lab's NAS copying its folders](storage.md#a-labs-nas-copying-its-folders-1800).
 
 `[[storage_devices]]` and `[[network_tests]]` at the top level of `nomad.toml`, where older examples put them, are still read, with a warning to move them.

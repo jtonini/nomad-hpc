@@ -512,8 +512,8 @@ def _storage_use(conn, now: datetime) -> int:
 # collector. Grace's and Henry's copies; three nights ago two of Henry's files
 # didn't go, and last night Frank (started, a faculty member too) left no result.
 def _backups(conn, now: datetime) -> None:
-    from nomad.collectors.backup_results import SCHEMA
-    conn.executescript(SCHEMA)
+    from nomad.collectors.backup_results import BackupResultsCollector
+    BackupResultsCollector.migrate(conn)
     conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at) "
                  "VALUES ('S3', ?, 'nas-01:/home', 30, 'hpc1', ?)",
                  (json.dumps(["~/backedup", "~/shared"]), (now - timedelta(days=20)).isoformat(timespec="seconds")))
@@ -538,6 +538,27 @@ def _backups(conn, now: datetime) -> None:
                 (user, done, (start - timedelta(days=1)).isoformat(timespec="seconds"), files,
                  mb * 10 ** 6 if files else 0, 120, 2000, failed, int(not failed),
                  f"{failed} files not copied" if failed else None, done))
+    # The Grace Lab's own NAS copies the lab's folder on hpc1's scratch each
+    # night (1.80.0, nomad-backup.py through the gate): each person's folders
+    # in it, read as their owner; four nights back, two files in Frank's
+    # folder were someone else's, private, and couldn't be read.
+    conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
+                 "VALUES ('nas-02', ?, 'hpc1:/scratch', 30, 'hpc1', ?, 'nomad')",
+                 (json.dumps(["/scratch/grace-lab"]), (now - timedelta(days=9)).isoformat(timespec="seconds")))
+    for back in range(7):
+        start = today - timedelta(days=back) - timedelta(minutes=20)
+        done = (start + timedelta(minutes=95)).isoformat(timespec="seconds")
+        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
+                     "VALUES ('nas-02', ?, 3, ?, 'hpc1', '[]')", (done, json.dumps(["frank", "grace", "henry"])))
+        for user, files, mb, unchanged in (("grace", 12 if back % 3 else 0, 2400, 18_000),
+                                           ("frank", 30, 640, 9_500), ("henry", 2, 3, 700)):
+            failed = 2 if (user == "frank" and back == 4) else 0
+            conn.execute(
+                "INSERT INTO backup_results (system, user_name, finished_at, previous_run, uploaded, bytes, unchanged, "
+                "skipped, failed, errors, summary, ok, problem, read_at, host, unread) "
+                "VALUES ('nas-02', ?, ?, NULL, ?, ?, ?, 0, ?, 0, 1, ?, ?, ?, 'hpc1', 0)",
+                (user, done, files, mb * 10 ** 6 if files else 0, unchanged, failed, int(not failed),
+                 "2 files it couldn't read (someone else's)" if failed else None, done))
 
 
 def is_demo_db(db_path) -> bool:

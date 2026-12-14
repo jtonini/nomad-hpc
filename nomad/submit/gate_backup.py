@@ -1,0 +1,500 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 João Tonini
+"""nomad-gate's backup mode (1.80.0): a lab's own storage server (its NAS)
+copies the lab's folders from this cluster every night, reading each one as
+the person it belongs to, and can do nothing else.
+
+The NAS holds a key of its own. Its line in the cluster account's
+authorized_keys (``nomad-gate install-key KEY --from NAS --backup
+/scratch/lab1,/scratch/lab2 --name NAS``) runs
+
+    nomad-gate serve --backup /scratch/lab1,/scratch/lab2 --name NAS [--lead PI]
+
+and the gate then answers three requests, and only these:
+
+    backup-list --root ROOT     what ROOT holds at its top (each folder's owner,
+                                and whom it is read as), listed as the lab's
+                                lead: the PI named by --lead, or ROOT's owner
+    backup-send --as PERSON -- rsync --server --sender FLAGS . ROOT/@ID/
+                                one folder of ROOT sent by rsync, read as
+                                PERSON: its owner, or the lead (a folder whose
+                                owner can't reach it, one of someone who has
+                                left); @files instead of @ID: the files (not
+                                folders) at ROOT's top, as the lead
+    backup-report               the night's report (JSON on standard input, at
+                                most 4 MB), kept for the backup_results collector
+
+A folder is named by an id (@ and 24 of 0-9 a-f: the sha256 of its name),
+never by its name, so no name ever passes through a shell. rsync's own
+options are checked against a short list that only reads (no -s, which
+would let the other side send more arguments, no --remove-source-files,
+--log-file or --files-from, no option that follows links out of ROOT): the
+NAS reads, as each person, what that person can read, and nothing on the
+cluster changes. The gate never deletes anything there or on the NAS: the
+NAS's copy script never passes --delete.
+"""
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import shlex
+import stat
+import subprocess
+import sys
+import time
+
+ROOT_RE = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
+TOKEN_RE = re.compile(r"@[0-9a-f]{24}")
+FILES = "@files"
+MAX_ROOTS = 12
+# rsync's single-letter options a sender may be given here: they only shape
+# what is read and how it is sent (-v -n -q; -l -o -g -D -t -p -r, as -a
+# gives; -H -A -X -S -x -z -c -d -I -W -O -J -C). Not -s (more arguments
+# over the connection), -L/-k/-K (links followed out of the folder), -R.
+SHORT_OK = frozenset("vnqlogDtprHAXSxzcdIWOJC")
+_COMPACT = re.compile(r"-([A-Za-z]*?)(e[.A-Za-z0-9]{0,40})?")
+LONG_OK = frozenset({"--numeric-ids", "--ignore-errors"})
+LONG_VALUE = {"--timeout": re.compile(r"[0-9]{1,6}"), "--compress-level": re.compile(r"[0-9]"),
+              "--bwlimit": re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,3})?[KMGkmg]?"),
+              "--info": re.compile(r"[A-Za-z0-9,]{1,80}")}
+MAX_FLAGS = 12
+MAX_REPORT = 4 * 1024 * 1024
+KEEP_REPORTS = 120
+LIST_TIMEOUT = 600
+MAX_ENTRIES = 20000
+RSYNC_PLACES = ("/usr/bin/rsync", "/bin/rsync", "/usr/local/bin/rsync")
+
+
+def _g():
+    from nomad.submit import gate
+    return gate
+
+
+# ── what the key's line says ────────────────────────────────────────────────
+
+def roots_from(text: str) -> list:
+    """The folders a NAS may copy (``--backup``): full paths in letters,
+    digits and . _ -, comma between, none of them / alone."""
+    out = []
+    for r in str(text or "").split(","):
+        r = r.strip()
+        if not ROOT_RE.fullmatch(r) or any(x in (".", "..") for x in r.split("/")[1:]):
+            raise ValueError(f"--backup {r[:80]!r}: a full path in letters, digits and . _ - "
+                             "(the folder a NAS copies), comma between")
+        if r not in out:
+            out.append(r)
+    if not out or len(out) > MAX_ROOTS:
+        raise ValueError(f"--backup: 1 to {MAX_ROOTS} folders, comma between")
+    return out
+
+
+def backup_argv(rest: list):
+    """serve's words after `serve`, when they ask for the backup mode:
+    {roots, name, lead}; None when they don't; ValueError when they do, wrongly."""
+    if "--backup" not in rest:
+        return None
+    got, i = {}, 0
+    while i < len(rest):
+        w = rest[i]
+        if w not in ("--backup", "--name", "--lead") or w in got or i + 1 >= len(rest):
+            raise ValueError(f"serve --backup ROOTS --name NAME [--lead PERSON] ({w[:40]!r} isn't that)")
+        got[w] = rest[i + 1]
+        i += 2
+    if "--name" not in got or not NAME_RE.fullmatch(got["--name"]):
+        raise ValueError("serve --backup needs --name, the NAS's name (letters, digits . _ -)")
+    lead = got.get("--lead")
+    if lead is not None and not _g()._NAME.fullmatch(lead):
+        raise ValueError("--lead: a user name")
+    return {"roots": roots_from(got["--backup"]), "name": got["--name"], "lead": lead}
+
+
+def forced_command(gate_path: str, roots: list, name: str, lead: str | None = None) -> str:
+    roots = roots_from(",".join(roots))
+    if not NAME_RE.fullmatch(name or ""):
+        raise ValueError("--name: the NAS's name (letters, digits . _ -)")
+    if lead is not None and not _g()._NAME.fullmatch(lead):
+        raise ValueError("--lead: a user name")
+    return (f"{gate_path} serve --backup {','.join(roots)} --name {name}"
+            + (f" --lead {lead}" if lead else ""))
+
+
+# ── rsync's words ───────────────────────────────────────────────────────────
+
+def check_flags(flags: list) -> list:
+    if len(flags) > MAX_FLAGS:
+        raise _g().Refused("too many rsync options")
+    compact = 0
+    for f in flags:
+        if f.startswith("--"):
+            key, eq, val = f.partition("=")
+            if (eq and key in LONG_VALUE and LONG_VALUE[key].fullmatch(val)) or (not eq and f in LONG_OK):
+                continue
+            raise _g().Refused(f"rsync {f[:40]}: not an option the gate lets a NAS use")
+        m = _COMPACT.fullmatch(f)
+        if not m or compact:
+            raise _g().Refused(f"rsync {f[:40]}: not an option the gate lets a NAS use")
+        compact += 1
+        bad = sorted(set(m.group(1)) - SHORT_OK)
+        if bad:
+            raise _g().Refused(f"rsync -{''.join(bad)}: not an option the gate lets a NAS use "
+                               "(only those that read)")
+    return list(flags)
+
+
+def rsync_words(words: list, roots: list) -> tuple:
+    """(flags, root, id) from `rsync --server --sender FLAGS . ROOT/ID/`."""
+    Refused = _g().Refused
+    if words[:3] != ["rsync", "--server", "--sender"] or len(words) < 6 or words[-2] != ".":
+        raise Refused("backup-send takes rsync --server --sender OPTIONS . ROOT/ID/ (rsync's own request)")
+    flags, path = words[3:-2], words[-1]
+    check_flags(flags)
+    if not path.endswith("/"):
+        raise Refused("backup-send: the folder ends in / (its contents)")
+    root, _, token = path[:-1].rpartition("/")
+    if root not in roots:
+        raise Refused("backup-send: not a folder this key may copy")
+    if token != FILES and not TOKEN_RE.fullmatch(token):
+        raise Refused("backup-send: a folder is named by its id (@ and 24 of 0-9 a-f, from backup-list)")
+    return flags, root, token
+
+
+def token_of(name) -> str:
+    raw = name if isinstance(name, bytes) else os.fsencode(name)
+    return "@" + hashlib.sha256(raw).hexdigest()[:24]
+
+
+# ── as the lead or a folder's owner (run) ───────────────────────────────────
+
+def _root_ok(root: str) -> os.stat_result:
+    Refused = _g().Refused
+    if not ROOT_RE.fullmatch(root or ""):
+        raise Refused("--root: a full path in letters, digits and . _ -")
+    if os.path.realpath(root) != root:
+        raise Refused(f"{root}: has a link in it (give its real path)")
+    try:
+        st = os.lstat(root)
+    except OSError as e:
+        raise Refused(f"{root}: {e.strerror}")
+    if not stat.S_ISDIR(st.st_mode):
+        raise Refused(f"{root}: not a folder")
+    return st
+
+
+def _lead_uid(lead: str) -> int:
+    try:
+        return pwd.getpwnam(lead).pw_uid
+    except (KeyError, TypeError):
+        raise _g().Refused(f"--lead: no account {str(lead)[:40]} here") from None
+
+
+def _a_person(pw) -> bool:
+    g = _g()
+    return bool(pw and pw.pw_uid >= g.MIN_UID and pw.pw_uid not in g.NOBODY_UIDS
+                and pw.pw_name not in g.NEVER and g._NAME.fullmatch(pw.pw_name))
+
+
+def reaches(pw, st) -> bool:
+    """Whether account ``pw`` may list and go through a folder (r and x) by
+    its mode: its owner's bits, its group's (a member, or the account's own
+    group), or everyone's. (An ACL could say otherwise: the copy script then
+    asks again as the lead.)"""
+    need_u, need_g, need_o = stat.S_IRUSR | stat.S_IXUSR, stat.S_IRGRP | stat.S_IXGRP, stat.S_IROTH | stat.S_IXOTH
+    if pw.pw_uid == st.st_uid:
+        return st.st_mode & need_u == need_u
+    try:
+        members = set(grp.getgrgid(st.st_gid).gr_mem)
+    except KeyError:
+        members = set()
+    if pw.pw_gid == st.st_gid or pw.pw_name in members:
+        return st.st_mode & need_g == need_g
+    return st.st_mode & need_o == need_o
+
+
+def list_root(root: str, lead: str) -> dict:
+    """ROOT's top, as the lead: each entry's kind, owner, and whom it is read
+    as (a folder: its owner, when it is a person who can reach it; else, and
+    for files, links and the rest, the lead, in one @files pass)."""
+    g = _g()
+    st_root = _root_ok(root)
+    if g._uid() != _lead_uid(lead):
+        raise g.Refused("backup-list is run as the lab's lead")
+    rows, more = [], False
+    try:
+        with os.scandir(root) as it:
+            for e in it:
+                if len(rows) >= MAX_ENTRIES:
+                    more = True
+                    break
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                kind = ("link" if stat.S_ISLNK(st.st_mode) else "dir" if stat.S_ISDIR(st.st_mode)
+                        else "file" if stat.S_ISREG(st.st_mode) else "other")
+                try:
+                    pw = pwd.getpwuid(st.st_uid)
+                except KeyError:
+                    pw = None
+                owner = pw.pw_name if pw else str(st.st_uid)
+                if kind == "dir":
+                    as_ = owner if _a_person(pw) and reaches(pw, st_root) else lead
+                    token = token_of(e.name)
+                else:
+                    as_, token = lead, FILES
+                rows.append({"name": e.name, "raw": os.fsencode(e.name).hex(), "kind": kind, "owner": owner,
+                             "uid": st.st_uid, "as": as_, "id": token, "size": st.st_size if kind != "dir" else None})
+    except OSError as e:
+        raise g.Refused(f"{root}: {e.strerror}")
+    rows.sort(key=lambda r: (r["kind"] != "dir", r["raw"]))
+    return {"root": root, "lead": lead, "entries": rows, "more": more}
+
+
+def _rsync() -> str:
+    g = _g()
+    for p in RSYNC_PLACES:
+        if os.path.isfile(p) and os.access(p, os.X_OK) and not g.unsafe(p, {0}):
+            return p
+    raise g.Refused("no rsync here that only root could have changed (/usr/bin/rsync)")
+
+
+def send(root: str, token: str, lead: str, flags: list, exec_=None) -> None:
+    """rsync's sender for one folder of ROOT (or its loose files), as whoever
+    runs this: the folder's owner, or the lead. It replaces this process."""
+    g = _g()
+    _root_ok(root)
+    check_flags(flags)
+    me, lead_uid = g._uid(), _lead_uid(lead)
+    if token == FILES:
+        if me != lead_uid:
+            raise g.Refused("the files at the top are read as the lab's lead")
+        path = root + "/"
+    elif TOKEN_RE.fullmatch(token or ""):
+        found = None
+        try:
+            with os.scandir(root) as it:
+                for e in it:
+                    if token_of(e.name) == token:
+                        found = e
+                        break
+        except OSError as e:
+            raise g.Refused(f"can't list {root} as {g._account()}: {e.strerror}")
+        if found is None:
+            raise g.Refused(f"no such folder in {root} now (removed or renamed since it was listed)")
+        try:
+            st = found.stat(follow_symlinks=False)
+        except OSError as e:
+            raise g.Refused(f"{e.strerror}")
+        if not stat.S_ISDIR(st.st_mode):
+            raise g.Refused("not a folder (a link, or a file): it goes with the files at the top")
+        if st.st_uid != me and me != lead_uid:
+            raise g.Refused(f"read as its owner or the lab's lead, not as {g._account()}")
+        path = os.path.join(root, found.name) + "/"
+    else:
+        raise g.Refused("--entry: @files, or a folder's id")
+    rsync = _rsync()
+    os.chdir("/")
+    argv = [b"rsync", b"--server", b"--sender"] + [f.encode() for f in flags] + [b".", os.fsencode(path)]
+    (exec_ or os.execve)(rsync, argv, {"PATH": g.TOOL_PATH, "LANG": "C", "LC_ALL": "C"})
+
+
+def run(words: list, me: str, exec_=None) -> int:
+    """The run side: `nomad-gate run backup-list ...` / `backup-send ...`, as a person."""
+    g = _g()
+    op, rest = words[0], words[1:]
+    try:
+        if g._uid() < g.MIN_UID:
+            raise g.Refused("run is for a person's own account")
+        if op == "backup-list":
+            if len(rest) != 4 or rest[0] != "--root" or rest[2] != "--lead":
+                raise g.Refused("backup-list --root ROOT --lead PERSON")
+            return g.answer({"ok": True, **list_root(rest[1], rest[3])})
+        if len(rest) < 7 or rest[0] != "--root" or rest[2] != "--entry" or rest[4] != "--lead" or rest[6] != "--":
+            raise g.Refused("backup-send --root ROOT --entry ID --lead PERSON -- RSYNC-OPTIONS")
+        send(rest[1], rest[3], rest[5], rest[7:], exec_=exec_)
+    except g.Refused as e:
+        if op == "backup-list":
+            return g.refuse(str(e))
+        sys.stderr.write(f"nomad-gate: {g.clean(str(e))}\n")
+        return 2
+    return 2
+
+
+# ── serve: as the cluster's account, for the NAS's key ──────────────────────
+
+def _lead(root: str, lead: str | None):
+    g = _g()
+    if lead:
+        return g.person(lead)
+    try:
+        st = os.stat(root)
+    except OSError as e:
+        raise g.Refused(f"{root}: {e.strerror}")
+    try:
+        name = pwd.getpwuid(st.st_uid).pw_name
+    except KeyError:
+        raise g.Refused(f"{root} belongs to no account here: the key's line needs --lead PERSON") from None
+    try:
+        return g.person(name)
+    except g.Refused:
+        raise g.Refused(f"{root} belongs to {name}, not a person: the key's line needs --lead PERSON") from None
+
+
+def _report_dir(name: str) -> str:
+    return os.path.join(_g().state_dir(), "backups", name)
+
+
+def keep_report(name: str, data: bytes, now: float | None = None) -> str:
+    """The night's report, kept as this account (0600) for the collector;
+    the newest KEEP_REPORTS kept."""
+    g = _g()
+    if len(data) > MAX_REPORT:
+        raise g.Refused(f"the report is over {MAX_REPORT // (1024 * 1024)} MB")
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise g.Refused("the report isn't JSON") from None
+    if not isinstance(doc, dict) or doc.get("nomad_backup") != 1:
+        raise g.Refused("not a nomad backup report (nomad_backup: 1)")
+    place = _report_dir(name)
+    os.makedirs(place, mode=0o700, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.localtime(now or time.time()))
+    final = os.path.join(place, f"{stamp}.json")
+    n = 0
+    while os.path.exists(final):
+        n += 1
+        final = os.path.join(place, f"{stamp}-{n}.json")
+    tmp = os.path.join(place, f".{stamp}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, final)
+    kept = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith("."))
+    for old in kept[:-KEEP_REPORTS]:
+        try:
+            os.unlink(os.path.join(place, old))
+        except OSError:
+            pass
+    return os.path.basename(final)
+
+
+def _fail(why: str, code: int = 2) -> int:
+    """A refusal said where rsync shows it (its standard error): standard
+    output is rsync's own stream."""
+    sys.stderr.write(f"nomad-gate: {_g().clean(why)}\n")
+    sys.stderr.flush()
+    return code
+
+
+def serve(me: str, roots: list, name: str, lead: str | None = None, env=None, run_=None, exec_=None,
+          check_=None, stdin=None) -> int:
+    g = _g()
+    env = os.environ if env is None else env
+    run_ = run_ or subprocess.run
+    original = env.get("SSH_ORIGINAL_COMMAND")
+    if original is None:
+        return g.refuse("serve is for sshd (the NAS key's authorized_keys command=)")
+    try:
+        words = shlex.split(original)
+    except ValueError:
+        return g.refuse("the request's quotes don't close")
+    if words and os.path.basename(words[0]) == g.GATE:
+        words = words[1:]
+    op = words[0] if words else ""
+    plain = {"PATH": g.TOOL_PATH, "LANG": "C", "LC_ALL": "C"}
+    if op == "version" and len(words) == 1:
+        return g.answer({**g._version(), "backup": True, "roots": roots, "name": name})
+    if op == "backup-report":
+        if len(words) != 1:
+            return g.refuse("backup-report takes nothing but the report (on standard input)")
+        stream = stdin if stdin is not None else sys.stdin.buffer
+        data = stream.read(MAX_REPORT + 1) or b""
+        if isinstance(data, str):
+            data = data.encode("utf-8", errors="surrogateescape")
+        try:
+            kept = keep_report(name, data)
+        except g.Refused as e:
+            g._log(f"backup {name}: report refused: {e}")
+            return g.refuse(str(e))
+        except OSError as e:
+            return g.refuse(f"the report couldn't be kept: {e.strerror or e}", 4)
+        g._log(f"backup {name}: report kept ({len(data)} bytes)")
+        return g.answer({"ok": True, "kept": kept})
+    if op == "backup-list":
+        if len(words) != 3 or words[1] != "--root" or words[2] not in roots:
+            g._log(f"backup {name}: refused: {original[:200]}")
+            return g.refuse("backup-list --root ROOT, ROOT one of the folders this key may copy")
+        root = words[2]
+        try:
+            pw = _lead(root, lead)
+            sudo = g._sudo()
+        except g.Refused as e:
+            return g.refuse(str(e))
+        why = check_(me) if check_ else g.checked(me, g.state_dir())
+        if why:
+            g._log(f"refused (unsafe install): {why}")
+            return g.refuse(f"the gate won't serve as it is installed: {why}", 3)
+        try:
+            pre = run_([sudo, "-n", "-l", "-u", pw.pw_name, me, "run"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                       timeout=g.PREFLIGHT_TIMEOUT, env=plain)
+            if pre.returncode != 0:
+                return g.refuse(f"this account may not act as {pw.pw_name} here (sudo)", 5)
+            r = run_([sudo, "-n", "-u", pw.pw_name, me, "run", "backup-list", "--root", root, "--lead", pw.pw_name],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                     errors="replace", timeout=LIST_TIMEOUT, env=plain)
+        except subprocess.TimeoutExpired:
+            return g.refuse(f"no list of {root} within {LIST_TIMEOUT} s", 4)
+        except OSError as e:
+            return g.refuse(f"sudo could not run: {e}", 4)
+        doc = None
+        for line in reversed((r.stdout or "").strip().splitlines()):
+            try:
+                doc = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(doc, dict):
+                break
+            doc = None
+        if doc is None:
+            return g.refuse(f"the gate as {pw.pw_name} ended with exit {r.returncode}: "
+                            f"{(r.stderr or '').strip()[-300:] or 'nothing said'}", 4)
+        g._log(f"backup {name}: listed {root} as {pw.pw_name}: "
+               f"{len(doc.get('entries') or [])} entries" if doc.get("ok") else f"backup {name}: {root}: not listed")
+        return g.answer(doc, r.returncode)
+    if op == "backup-send":
+        try:
+            if len(words) < 5 or words[1] != "--as" or words[3] != "--":
+                raise g.Refused("backup-send --as PERSON -- rsync ... (the copy script's --rsync-path)")
+            who = g.person(words[2])
+            flags, root, token = rsync_words(words[4:], roots)
+            pw = _lead(root, lead)
+            sudo = g._sudo()
+        except g.Refused as e:
+            g._log(f"backup {name}: refused: {e} ({original[:200]})")
+            return _fail(str(e))
+        why = check_(me) if check_ else g.checked(me, g.state_dir())
+        if why:
+            g._log(f"refused (unsafe install): {why}")
+            return _fail(f"the gate won't serve as it is installed: {why}", 3)
+        try:
+            pre = run_([sudo, "-n", "-l", "-u", who.pw_name, me, "run"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                       timeout=g.PREFLIGHT_TIMEOUT, env=plain)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return _fail(f"sudo could not be asked: {e}", 4)
+        if pre.returncode != 0:
+            return _fail(f"this account may not act as {who.pw_name} here (sudo)", 5)
+        g._log(f"backup {name}: user={who.pw_name} {root}/{token}")
+        argv = [sudo, "-n", "-u", who.pw_name, me, "run", "backup-send", "--root", root, "--entry", token,
+                "--lead", pw.pw_name, "--"] + flags
+        try:
+            (exec_ or os.execve)(sudo, argv, plain)
+        except OSError as e:
+            return _fail(f"sudo could not run: {e}", 4)
+        return 0                                    # only when exec_ is a test's
+    g._log(f"backup {name}: refused: {original[:200]}")
+    return g.refuse(f"not something this key may ask: {op[:40] or '(nothing)'} (backup-list, backup-send, "
+                    "backup-report)")
