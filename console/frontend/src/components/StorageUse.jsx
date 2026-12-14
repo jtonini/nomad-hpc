@@ -20,6 +20,7 @@ import { nextSort, sortRows } from '@/lib/sort'
 import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
+import { leftWords, summary } from '@/lib/labCleanup'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -375,7 +376,7 @@ function Section({ title, help, days, setDays, extra, children, id }) {
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           {extra}
-          <Period days={days} setDays={setDays} />
+          {setDays && <Period days={days} setDays={setDays} />}
         </div>
       </div>
       {children}
@@ -631,6 +632,119 @@ export function LabStorage() {
             </table>
           </div>
         </>
+      )}
+    </Section>
+  )
+}
+
+// My Lab > Storage, first (nomad 1.78.0): what could be cleaned up. The lab's
+// data on shared storage unchanged for a year, whose it is (with those who
+// have left, as the lab check says), whether NØMAÐ knows of a backup of it,
+// and the room on the lab's own storage. Read only.
+function CleanupRows({ rows, binary }) {
+  return rows.map((r) => {
+    const left = leftWords(r)
+    return (
+      <tr key={`${r.person}:${r.server}:${r.path}`} className="border-t border-border/50 align-top">
+        <td className="py-1 pr-3 whitespace-nowrap">
+          <span className="font-mono">{r.person}</span>
+          {left && (
+            <span className="ml-2 text-[11px] text-amber-700 dark:text-amber-300"
+                  title={r.lab_check ? `The lab check, ${fmtDay(r.lab_check.at)}: ${r.lab_check.said}${r.lab_check.note ? ` (“${r.lab_check.note}”)` : ''}` : undefined}>
+              {left}
+            </span>
+          )}
+          {r.lab_check?.data && (
+            <div className="text-[11px] text-muted-foreground">you said: {r.lab_check.said.split('; ').slice(1).join('; ')}</div>
+          )}
+        </td>
+        <td className="py-1 pr-3">
+          <span className="font-mono whitespace-nowrap"><MachineName name={r.server} />:{r.path}</span>
+          {r.folders?.length > 0 && (
+            <div className="text-[11px] text-muted-foreground font-mono break-all">
+              {r.folders.slice(0, 3).join(', ')}{r.folders.length > 3 ? ` and ${r.folders.length - 3} more` : ''}
+            </div>
+          )}
+        </td>
+        <td className={NUM}>
+          {fmtSize(r.bytes, binary)}
+          {!r.complete && <div className="text-[11px] text-muted-foreground" title="The scan hasn't finished all of it: at least this much.">at least</div>}
+        </td>
+        <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
+        <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{fmtDay(r.last_change)}</td>
+        <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{r.last_job ? fmtDay(r.last_job) : 'none'}</td>
+        <td className="py-1 text-right whitespace-nowrap text-muted-foreground">{r.backup ? r.backup.said : 'none known'}</td>
+      </tr>
+    )
+  })
+}
+
+function CleanupTable({ rows, binary, ageHelp }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead className="text-muted-foreground">
+          <tr>
+            <Head>Whose</Head>
+            <Head help="The folders at the top of the place that are theirs.">Where</Head>
+            <Head right>Size</Head>
+            <Head right help={ageHelp}>Unchanged a year</Head>
+            <Head right help="The latest change to any file in those folders.">Last change</Head>
+            <Head right help="Their latest job on any cluster NØMAÐ collects.">Last job</Head>
+            <Head right help="Backups you turn on in NØMAÐ show here: where it is copied, and when it last was.">Backed up</Head>
+          </tr>
+        </thead>
+        <tbody>
+          <CleanupRows rows={rows} binary={binary} />
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function LabCleanup() {
+  const [binary, setBinary] = useBinary()
+  const [showOwn, setShowOwn] = useState(false)
+  const { data, loading, error } = useApi('/storage/lab/cleanup')
+  if (data?.staff || data?.available === false || (data && !data.error && !(data.labs || []).length)) return null
+  const s = summary(data, binary)
+  const rows = data?.rows || []
+  const shared = rows.filter((r) => !r.own)
+  const own = rows.filter((r) => r.own)
+  const ageHelp = "Bytes in their folders whose last change is a year old or more, as the nightly scans see it: a file read but not changed still counts as unchanged."
+  return (
+    <Section title="What could be cleaned up" extra={<Units binary={binary} setBinary={setBinary} />}
+             help="Your lab's data on shared storage (the clusters' scratch and home), whose it is, and how much of it hasn't changed in a year, with the people the lab check says have left. Then whether NØMAÐ knows of a backup of it, and the room on your lab's own storage. Nothing here changes a file.">
+      {loading && !data && <Loading />}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {data?.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
+      {s && (
+        <div className="space-y-1 text-sm">
+          {s.none && <p className="text-muted-foreground">{s.none}</p>}
+          {s.lead && <p className="font-medium">{s.lead}</p>}
+          {s.left && <p>{s.left}</p>}
+          {s.backup && <p>{s.backup}</p>}
+          {s.room && <p>{s.room}</p>}
+        </div>
+      )}
+      {shared.length > 0 && <CleanupTable rows={shared} binary={binary} ageHelp={ageHelp} />}
+      {own.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setShowOwn(!showOwn)} aria-expanded={showOwn}
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight className={cn('h-3 w-3 transition-transform', showOwn && 'rotate-90')} aria-hidden="true" />
+            On your lab's own storage: {own.length} {own.length === 1 ? 'line' : 'lines'}
+          </button>
+          {showOwn && <div className="mt-2"><CleanupTable rows={own} binary={binary} ageHelp={ageHelp} /></div>}
+        </div>
+      )}
+      {(data?.not_measured || []).length > 0 && (
+        <p className="text-[11px] text-muted-foreground">Not measured: {data.not_measured.join('; ')}.</p>
+      )}
+      {data?.as_of && (
+        <p className="text-[11px] text-muted-foreground">
+          From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.
+        </p>
       )}
     </Section>
   )

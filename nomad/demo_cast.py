@@ -484,10 +484,25 @@ def _storage_use(conn, now: datetime) -> int:
                              "VALUES (?, ?, ?, 'user', ?, ?)", (when, server, path, user, size * gb))
             n += 1
         conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
-                     "older1_bytes, older2_bytes, age1_days, age2_days, complete) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1)",
+                     "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
                      ((now - timedelta(hours=7)).isoformat(), *STORAGE_HOME, user, user, home * gb,
-                      home * 900, min(home, old * 1.2) * gb, old * gb))
+                      home * 900, min(home, old * 1.2) * gb, old * gb, (now - timedelta(days=2)).isoformat()))
+        # The lab's own NAS is scanned too (1.78.0): My lab's "What could be
+        # cleaned up" shows its lines apart, and its room.
+        if lab:
+            conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                         "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
+                         ((now - timedelta(hours=6)).isoformat(), *STORAGE_LAB, user, user, lab * gb,
+                          lab * 500, lab * gb // 2, lab * gb // 4, (now - timedelta(days=9)).isoformat()))
+    # Kim has left the Grace Lab (the lab check says so) and left her data in
+    # her $HOME, untouched for over a year: the PI's to decide about (1.78.0).
+    conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                 "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                 "VALUES (?, ?, ?, 'kim', 'kim', ?, ?, ?, ?, 180, 365, 1, ?)",
+                 ((now - timedelta(hours=7)).isoformat(), *STORAGE_HOME, 700 * gb, 41_000, 700 * gb,
+                  690 * gb, (now - timedelta(days=430)).isoformat()))
     return n
 
 

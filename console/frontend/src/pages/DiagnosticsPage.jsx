@@ -9,7 +9,7 @@ import { LabCheckAdmin } from '@/components/LabCheckAdmin'
 import { PiNames } from '@/components/PiNames'
 import { LabAccountsAdmin } from '@/components/LabAccountsAdmin'
 import { LabShare } from '@/components/LabShare'
-import { LabStorage, ServerSpace } from '@/components/StorageUse'
+import { LabCleanup, LabStorage, ServerSpace } from '@/components/StorageUse'
 import { ColdData } from '@/components/ColdData'
 import { FilesystemHistory } from '@/components/FilesystemHistory'
 import { useApi } from '@/hooks/useApi'
@@ -876,6 +876,7 @@ export function DiagnosticsPage({ lab = false }) {
       {!lab && activeTab === 'network' && <NetworkTab />}
       {activeTab === 'storage' && (
         <div className="space-y-6">
+          {lab && <LabCleanup />}
           {lab && <LabStorage />}
           <StorageTab lab={lab} />
         </div>

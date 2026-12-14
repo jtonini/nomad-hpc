@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.78.0 (December 2026)
+
+- **What could be cleaned up, for a PI.** My lab > Storage now begins with
+  the lab's data on shared storage (scratch, home) that hasn't changed in a
+  year: how much, where, whose, those the lab check says have left the lab
+  (with what the PI said of their data), whether NØMAÐ knows of a backup of
+  it (none yet: backups the PI turns on come next), and the room on the
+  lab's own storage. Read only, from the nightly storage scans; a file's
+  age is its last change ([A lab's storage, for its PI](storage.md#a-labs-storage-for-its-pi-1780)).
+- **The users' install waits for PyPI.** Minutes after a release, PyPI's
+  index can still lack it at some of its mirrors: uv was told there was "no
+  version" of one that pip had just found, and stopped two deploys. The
+  install (scripts/install_nomad_for_users.sh, and the gates' installs
+  through it) now asks again every 30 seconds, for up to 10 minutes, with
+  uv's copy of the index refreshed; any other error still stops at once.
+
 ## v1.77.0 (December 2026)
 
 - **Make it, Take out: buttons that run your own commands.** Where the hub's

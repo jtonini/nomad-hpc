@@ -23,6 +23,7 @@ import logging
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 
 from nomad.console.app.services import storage_use as svc
 from nomad.console.app.services.access import lab_scope, require_user
@@ -258,3 +259,67 @@ async def storage_lab_folders(user_name: str, server: str, path: str, caller: di
         return out
     return dict(out, tops=[dict(t, folders=[{k: v for k, v in f.items() if k != "owner"} for f in t["folders"]])
                            for t in out.get("tops", [])])
+
+
+@mine_router.get("/lab/cleanup")
+async def storage_lab_cleanup(caller: dict = Depends(require_user)):
+    """My lab's storage in one list (1.78.0, nomad.storage.lab_view): every
+    place the lab's people hold data, how much of it hasn't changed in a
+    year, the room on the lab's own servers, and the backups nomad knows of.
+    The people of the labs the caller leads or assists; those the lab check
+    says have left, for the labs the caller leads. Staff: {"staff": true}."""
+    scope = await lab_scope(caller)
+    if scope is None:
+        return {"staff": True}
+    if not scope["labs"]:
+        return {"labs": [], "rows": [], "places": [], "own": []}
+    if not svc.available():
+        return dict(NOT_YET, rows=[], places=[], own=[])
+    led = sorted(lab["group"] for lab in scope["labs"] if lab.get("as") == "pi")
+    members = sorted(scope.get("people") or ())
+    own = sorted(scope.get("storage_whole") or ())
+    names = [lab["name"] for lab in scope["labs"]]
+    from nomad.console.app.api.routes import storage_cold
+
+    def compute():
+        from nomad.storage import lab_view
+        _C, config, s, conn, rec_path = storage_cold._context()
+        rec = None
+        try:
+            try:
+                rec = _C.open_records(rec_path)
+            except Exception:              # noqa: BLE001 -- no lab check kept yet: no answers
+                rec = None
+            return lab_view.overview(conn, rec, config, members, led, own, s.days)
+        finally:
+            for c in (rec, conn):
+                try:
+                    if c is not None:
+                        c.close()
+                except Exception:          # noqa: BLE001
+                    pass
+
+    db = get_combined_db_path()
+    try:
+        _, _, _, _, rec_path = await run_in_threadpool(_paths_for_cleanup)
+        got = await kept(("storage_use", "lab_cleanup", tuple(members), tuple(led), tuple(own)), compute,
+                         paths=[db, rec_path])
+    except FileNotFoundError:
+        return {"error": "No combined database yet: nothing synced from the sites.", "rows": [], "places": []}
+    except sqlite3.Error as e:
+        log.warning("storage_use lab cleanup: %s", e)
+        return {"error": "The storage readings couldn't be read just now (the database is busy or being "
+                         "rebuilt). Try again in a minute.", "rows": [], "places": []}
+    return dict(got, labs=names)
+
+
+def _paths_for_cleanup():
+    """storage_cold's context without keeping its connection: where lab_check.db is."""
+    from nomad.console.app.api.routes import storage_cold
+    got = storage_cold._context()
+    try:
+        if got[3] is not None:
+            got[3].close()
+    except Exception:                      # noqa: BLE001
+        pass
+    return got

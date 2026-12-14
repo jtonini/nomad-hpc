@@ -398,6 +398,38 @@ hard limits beside each owner (`--groups`, `--projects`). A filesystem with
 no accounting has no per-owner figures at all, quotas or not, and is covered
 by the scan.
 
+## A lab's storage, for its PI (1.78.0)
+
+In the Console, **My lab > Storage** begins with **What could be cleaned
+up**: the lab's data on shared storage (a cluster's scratch and home: every
+path that isn't a server of the lab's own, and isn't a copy), whose it is,
+and how much of it hasn't changed in a year. For instance:
+
+```
+11.2 TB of your lab's data on shared storage hasn't changed in a year, on hpc1:/scratch.
+2 of the 5 people holding it have left the lab.
+NØMAÐ knows of no backup of it.
+Your lab's own storage (nas1) has 14.0 TB free: room for all of it.
+```
+
+Then one line for each person and place: the folders at the top of the
+place that are theirs, their size, what hasn't changed in a year, the last
+change, their last job, and whether nomad knows of a backup. The lab's own
+storage (the servers its `[console.labs.resources]` lists as a whole,
+`nomad lab add-nas`) has its lines apart, below, and its free space is the
+room said at the top.
+
+The people are the lab's members now, and anyone the lab check says was in
+the lab: still there, or has left (their data stays where they left it,
+and is the PI's to decide about), with what the PI said of their data
+(keep it for the lab, it can be removed). Those the PI said were never in
+the lab are left out. A research assistant sees the members' lines only.
+
+It is read only, from the scans above: "unchanged" is each file's last
+change, not whether anyone read it, and a folder the scan hasn't finished
+says "at least". Backups a PI turns on come next; until then the column
+says "none known".
+
 ## Data unchanged for a year
 
 One list, on the hub, of everyone holding at least `min_tb` of data that

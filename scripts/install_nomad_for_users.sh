@@ -207,8 +207,37 @@ fi
 # Wheels only: nothing is compiled here, and on an older system (RHEL 7's glibc 2.17) uv takes the newest
 # releases that have wheels for it (numpy 2.2 rather than a 2.3 it would try to build from source).
 # The gate alone (NOMAD_GATE_ONLY): nomad's own files, none of the libraries its other commands need.
-"$UV" pip install --quiet --compile-bytecode --only-binary :all: ${GATE_ONLY:+--no-deps} \
-    --python "$R/venv/bin/python" "nomad-hpc==$V" </dev/null
+# --- installing nomad-hpc (tests run this part alone) ---
+# PyPI's index can lag a few minutes behind a new release at some of its mirrors:
+# uv was told there is "no version" of one minutes after pip had found it. So when
+# this version isn't listed yet, ask again every 30 s, up to 10 minutes, with uv's
+# copy of the index refreshed; any other error stops at once.
+install_nomad() {
+    local tries=0 most="${NOMAD_INDEX_TRIES:-20}" wait="${NOMAD_INDEX_WAIT:-30}" refresh=""
+    local err="$work/uv-install.err"
+    until "$UV" pip install --quiet --compile-bytecode --only-binary :all: ${GATE_ONLY:+--no-deps} \
+            ${refresh:+--refresh-package nomad-hpc} --python "$R/venv/bin/python" "nomad-hpc==$V" \
+            </dev/null 2>"$err"; do
+        if [ "$tries" -lt "$most" ] && grep -q "no version of nomad-hpc==$V" "$err"; then
+            if [ "$tries" -eq 0 ]; then
+                echo "   PyPI's index doesn't list nomad-hpc $V here yet: asking again every ${wait} s"
+            fi
+            tries=$((tries + 1))
+            refresh=1
+            sleep "$wait"
+            continue
+        fi
+        cat "$err" >&2
+        if grep -q "no version of nomad-hpc==$V" "$err"; then
+            stop "PyPI still doesn't list nomad-hpc $V here after $tries tries"
+        fi
+        stop "nomad-hpc $V couldn't be installed in releases/$new"
+    done
+    if [ "$tries" -gt 0 ]; then echo "   listed now, after $tries more tries"; fi
+    cat "$err" >&2
+}
+install_nomad
+# --- end of installing nomad-hpc ---
 chmod -R go-w "$R"
 chmod -R a+rX "$R"
 if [ -n "$(find "$R" -not -type l -perm /022 -print -quit)" ]; then stop "$R: still writable by others"; fi
