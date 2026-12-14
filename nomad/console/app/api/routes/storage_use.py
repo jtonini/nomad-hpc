@@ -173,6 +173,21 @@ async def storage_folders(server: str, path: str, name: str, caller: dict = Depe
         return e.answer
 
 
+@diag_router.get("/backups")
+async def storage_backups(days: int = Query(14, ge=1, le=60), caller: dict = Depends(require_user)):
+    """Backups another tool makes (1.79.0): each system's nights, whom each
+    started, who has a result, what was copied, who has a problem or left
+    no result. Operators and administrators: it names people."""
+    if await lab_scope(caller) is not None:
+        raise HTTPException(status_code=403, detail="Available to operators and administrators")
+    if not svc.available():
+        return dict(NOT_YET, systems=[], nights=[])
+    try:
+        return await _answer(("backup_nights", days), lambda db: svc.backup_nights(db, days))
+    except Unreadable as e:
+        return dict(e.answer, systems=[], nights=[])
+
+
 # -- My Activity, My Lab ----------------------------------------------------------------
 
 async def _people(names, days) -> tuple[dict, list]:
@@ -187,16 +202,18 @@ async def _people(names, days) -> tuple[dict, list]:
 
 @mine_router.get("/me")
 async def storage_me(days: int = 30, caller: dict = Depends(require_user)):
-    """The caller's own space on every server, and their folders' figures."""
+    """The caller's own space on every server, and their folders' figures;
+    and the backups another tool makes of their folders (1.79.0)."""
     days = _days(days)
     me = caller.get("username") or ""
     if not svc.available():
         return dict(NOT_YET, me=None)
     try:
         _, found = await _people([me], days)
+        backups = await _answer(("backup_latest", me), lambda db: svc.backup_latest(db, [me]))
     except Unreadable as e:
         return e.answer
-    return {"user": me, "days": days, "me": found[0] if found else None}
+    return {"user": me, "days": days, "me": found[0] if found else None, "backups": backups.get(me, [])}
 
 
 @mine_router.get("/lab")

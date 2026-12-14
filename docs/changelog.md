@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.79.0 (December 2026)
+
+- **Backups another tool makes, in the Console.** A new collector,
+  `backup_results`, reads what a center's own backup script leaves each
+  night (one result file per person, and the run's log of whom it started):
+  files copied, size, files not copied, runs that stopped early, people
+  started who left no result. Staff see each night under Diagnostics >
+  Storage (**Backups other tools make**); each person sees their own line on
+  My storage ("S3: ~/backedup and ~/shared are copied every night. Last run:
+  3 files copied"); a PI's What could be cleaned up marks the lines a backup
+  covers, and says when it covers only some folders. A warning goes out once
+  a night when files weren't copied, a run stopped early, or no result came
+  for a day and a half. `nomad storage backups` says the same in the
+  terminal; `nomad storage backup-system NAME ...` writes a system into
+  nomad.toml ([Backups another tool makes](storage.md#backups-another-tool-makes-1790)).
+- Two loop names the newest ruff (0.17.7) flags as shadowing an import were
+  renamed; nothing else changes.
+
 ## v1.78.0 (December 2026)
 
 - **What could be cleaned up, for a PI.** My lab > Storage now begins with

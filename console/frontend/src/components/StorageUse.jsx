@@ -11,7 +11,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { cap } from '@/lib/words'
 import { useLocation } from 'react-router-dom'
-import { Check, ChevronDown, ChevronRight, Copy, HardDrive, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, HardDrive, Loader2, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
@@ -21,6 +21,7 @@ import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { leftWords, summary } from '@/lib/labCleanup'
+import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -468,7 +469,15 @@ export function MyStorage() {
     setShown(true)
     requestAnimationFrame(() => document.getElementById('your-storage')?.scrollIntoView({ block: 'start' }))
   }, [me, shown, hash])
-  if (!me) return null
+  const backups = data?.backups || []
+  if (!me && !backups.length) return null
+  if (!me) {
+    return (
+      <Section id="your-storage" title="Your storage" help="The backups made of your folders, and how the last one went.">
+        <BackupLines backups={backups} binary={binary} />
+      </Section>
+    )
+  }
   return (
     <Section id="your-storage" title="Your storage" days={days} setDays={setDays} extra={<Units binary={binary} setBinary={setBinary} />}
              help="Your space on each storage server NØMAÐ reads, how it changed, how much of it hasn't been touched in a year, and your folders. Copies (backups, replicas) are listed but not counted.">
@@ -480,9 +489,30 @@ export function MyStorage() {
         </span>
       </p>
       <OtherRuler bytes={me.total_bytes} binary={binary} />
+      <BackupLines backups={backups} binary={binary} />
       <PersonPaths person={me} binary={binary} days={days}
                    folderUrl={(p) => `/storage/lab/folders?${q({ user_name: data.user, server: p.server, path: p.path })}`} />
     </Section>
+  )
+}
+
+// Your storage (nomad 1.79.0): the backups another tool makes of your folders.
+function BackupLines({ backups, binary }) {
+  if (!backups?.length) return null
+  return (
+    <ul className="space-y-1 text-sm">
+      {backups.map((b) => {
+        const line = personLine(b, binary)
+        return (
+          <li key={b.system} className={cn('flex items-start gap-2', line.tone === 'warn' && 'text-amber-700 dark:text-amber-300')}>
+            {line.tone === 'warn'
+              ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              : <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+            <span>{line.text}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -673,7 +703,12 @@ function CleanupRows({ rows, binary }) {
         <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
         <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{fmtDay(r.last_change)}</td>
         <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{r.last_job ? fmtDay(r.last_job) : 'none'}</td>
-        <td className="py-1 text-right whitespace-nowrap text-muted-foreground">{r.backup ? r.backup.said : 'none known'}</td>
+        <td className={cn('py-1 text-right',
+                          r.backup && (r.backup.late || !r.backup.ok) ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}
+            title={r.backup?.problem || undefined}>
+          {cellParts(r.backup)[0]}
+          {cellParts(r.backup)[1] && <div className="text-[11px] whitespace-nowrap">{cellParts(r.backup)[1]}</div>}
+        </td>
       </tr>
     )
   })
@@ -723,7 +758,7 @@ export function LabCleanup() {
           {s.none && <p className="text-muted-foreground">{s.none}</p>}
           {s.lead && <p className="font-medium">{s.lead}</p>}
           {s.left && <p>{s.left}</p>}
-          {s.backup && <p>{s.backup}</p>}
+          {s.lead && <p>{backupSentence(data?.backups)}</p>}
           {s.room && <p>{s.room}</p>}
         </div>
       )}
@@ -746,6 +781,63 @@ export function LabCleanup() {
           From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.
         </p>
       )}
+    </Section>
+  )
+}
+
+// Diagnostics > Storage (nomad 1.79.0): the backups another tool makes, night
+// by night: whom a run started, who has a result, what was copied, who has a
+// problem or left no result (staff only: it names people).
+export function BackupNights() {
+  const [binary, setBinary] = useBinary()
+  const [open, setOpen] = useState(null)
+  const { data, loading, error } = useApi('/diagnostics/storage-use/backups?days=14')
+  if (!data || data.available === false || (!data.error && !(data.systems || []).length)) {
+    return loading || error ? null : null
+  }
+  const bySystem = {}
+  for (const n of data.nights || []) (bySystem[n.system] ||= []).push(n)
+  return (
+    <Section title="Backups other tools make" extra={<Units binary={binary} setBinary={setBinary} />}
+             help="Each backup that another tool makes (a nightly copy to S3, say), as NØMAÐ reads the results it leaves: each night, whom it started, who has a result, what was copied, and who had a problem or left no result. NØMAÐ doesn't run these backups; it reads them.">
+      {data.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
+      {(data.systems || []).map((sys) => {
+        const nights = bySystem[sys.name] || []
+        return (
+          <div key={sys.name} className="space-y-1">
+            <p className="text-sm">
+              <span className="font-medium">{sys.name}</span>
+              <span className="text-muted-foreground">
+                {sys.covers?.length ? ` copies ${sys.covers.join(', ')}` : ''}{sys.place ? ` on ${sys.place}` : ''}.
+              </span>
+            </p>
+            {!nights.length && <p className="text-xs text-muted-foreground">No results in the last 14 nights.</p>}
+            <ul className="text-xs divide-y divide-border/50">
+              {nights.map((n) => {
+                const key = `${sys.name}:${n.night}`
+                const more = (n.problems?.length || 0) + (n.missing?.length || 0)
+                return (
+                  <li key={key} className="py-1">
+                    <button type="button" disabled={!more} onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}
+                            className={cn('flex w-full items-start gap-2 text-left', nightTone(n) === 'warn' && 'text-amber-700 dark:text-amber-300')}>
+                      {more ? <ChevronRight className={cn('mt-0.5 h-3 w-3 shrink-0 transition-transform', open === key && 'rotate-90')} aria-hidden="true" />
+                            : <span className="w-3 shrink-0" />}
+                      <span className="w-28 shrink-0 tabular-nums">{nightLabel(n.night)}</span>
+                      <span>{nightWords(n, binary)}</span>
+                    </button>
+                    {open === key && (
+                      <ul className="mt-1 ml-32 space-y-0.5 text-muted-foreground">
+                        {(n.problems || []).map((p) => <li key={`p:${p.user}`}><span className="font-mono">{p.user}</span>: {p.problem}</li>)}
+                        {(n.missing || []).map((u) => <li key={`m:${u}`}><span className="font-mono">{u}</span>: started, no result</li>)}
+                      </ul>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
     </Section>
   )
 }

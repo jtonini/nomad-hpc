@@ -125,6 +125,10 @@ SPECS: tuple[Spec, ...] = (
     Spec("storage_use", "storage_use", "StorageUseCollector", False,
          "a site or the hub reading nomad-storage.sh's files (over SSH or here)", (), (),
          ("storage_owners", "storage_folders", "storage_tops", "storage_paths")),
+    # Backups another tool makes (1.79.0): each run's result file, person by person.
+    Spec("backup_results", "backup_results", "BackupResultsCollector", False,
+         "the host where another backup tool leaves its results (its account may read them)", (), (),
+         ("backup_results", "backup_runs", "backup_systems")),
     Spec("policy_watch", "policy_watch", "PolicyWatchCollector", False,
          "login nodes, reaching compute nodes over SSH", (), (),
          ("policy_findings", "policy_watch_hosts")),

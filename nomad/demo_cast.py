@@ -427,6 +427,7 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                                  (now.isoformat(), host, last))
 
         owners = _storage_use(conn, now)
+        _backups(conn, now)
 
         conn.execute(f"CREATE TABLE IF NOT EXISTS {DEMO_INFO} (key TEXT PRIMARY KEY, value TEXT)")
         for key, value in (("made_by", "nomad demo --console"), ("made_at", now.isoformat()),
@@ -504,6 +505,39 @@ def _storage_use(conn, now: datetime) -> int:
                  ((now - timedelta(hours=7)).isoformat(), *STORAGE_HOME, 700 * gb, 41_000, 700 * gb,
                   690 * gb, (now - timedelta(days=430)).isoformat()))
     return n
+
+
+# Backups another tool makes (1.79.0): a nightly copy to S3 of the faculty's
+# ~/backedup and ~/shared (on nas-01's /home), read by the backup_results
+# collector. Grace's and Henry's copies; three nights ago two of Henry's files
+# didn't go, and last night Frank (started, a faculty member too) left no result.
+def _backups(conn, now: datetime) -> None:
+    from nomad.collectors.backup_results import SCHEMA
+    conn.executescript(SCHEMA)
+    conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at) "
+                 "VALUES ('S3', ?, 'nas-01:/home', 30, 'hpc1', ?)",
+                 (json.dumps(["~/backedup", "~/shared"]), (now - timedelta(days=20)).isoformat(timespec="seconds")))
+    today = now.replace(hour=0, minute=1, second=0, microsecond=0)
+    if today > now:
+        today -= timedelta(days=1)
+    for back in range(7):
+        start = today - timedelta(days=back)
+        people = ["frank", "grace", "henry"]
+        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host) VALUES ('S3', ?, 3, ?, 'hpc1')",
+                     ((start + timedelta(minutes=1)).isoformat(timespec="seconds"), json.dumps(people)))
+        for i, (user, files, mb) in enumerate((("grace", 4 if back % 2 else 0, 380), ("henry", 1, 12),
+                                               ("frank", 0, 0))):
+            if user == "frank" and back == 0:
+                continue                   # started last night, no result
+            failed = 2 if (user == "henry" and back == 3) else 0
+            done = (start + timedelta(minutes=3 + i * 2)).isoformat(timespec="seconds")
+            conn.execute(
+                "INSERT INTO backup_results (system, user_name, finished_at, previous_run, uploaded, bytes, unchanged, "
+                "skipped, failed, errors, summary, ok, problem, read_at, host) "
+                "VALUES ('S3', ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, 'hpc1')",
+                (user, done, (start - timedelta(days=1)).isoformat(timespec="seconds"), files,
+                 mb * 10 ** 6 if files else 0, 120, 2000, failed, int(not failed),
+                 f"{failed} files not copied" if failed else None, done))
 
 
 def is_demo_db(db_path) -> bool:

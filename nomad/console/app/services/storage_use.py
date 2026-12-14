@@ -167,3 +167,19 @@ def gather(meta: dict, tables: dict, names, jobs: dict) -> list:
     for e in each.values():
         e.pop("_counted")
     return sorted(each.values(), key=lambda e: -e["total_bytes"])
+
+
+def backup_nights(db, days: int = 14) -> dict:
+    """Backups another tool makes (1.79.0): each system's nights."""
+    from nomad.storage import backups
+    with closing(_open(db)) as conn:
+        if not backups.available(conn):
+            return {"systems": [], "nights": []}
+        return {"systems": list(backups.systems(conn).values()), "nights": backups.nights(conn, days=days)}
+
+
+def backup_latest(db, users) -> dict:
+    """user -> each backup system's latest result for them (1.79.0)."""
+    from nomad.storage import backups
+    with closing(_open(db)) as conn:
+        return backups.latest(conn, users)

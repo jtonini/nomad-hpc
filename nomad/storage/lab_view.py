@@ -19,9 +19,11 @@ guest) are left out unless they are members now.
 whether anyone read it. A scan that couldn't finish a folder (too big for
 one night, or folders it couldn't read) says so on its row.
 
-Backups: none is known yet (``backup`` is None on every row). The backups
-a PI turns on fill it in: which folders are copied where, the last good
-run, and whether the copy matches.
+Backups (1.79.0): a backup another tool makes (the backup_results
+collector, nomad.storage.backups) marks a person's line on the place its
+``on`` names: which system, what it copies (often only some folders: said),
+when it last did, whether that went well and whether it is late. Every
+other line keeps ``backup`` None: nomad knows of no backup of it.
 """
 from __future__ import annotations
 
@@ -78,7 +80,7 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     people, former = people_of(members, answers)
     out = {"as_of": now.isoformat(timespec="seconds"), "days": days, "places": [], "rows": [], "own": [],
            "not_measured": [], "people": len(people), "former": len(former),
-           "backups": {"known": 0}}
+           "backups": {"known": 0, "systems": []}}
     if conn is None or not views.available(conn):
         out["not_measured"].append("no storage scans read yet")
         return out
@@ -125,6 +127,7 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
                                            f"{max(ages)} days, not {days}: counted by {max(ages)}")
             place["unchanged_days"] = max(ages) if ages else None
             out["places"].append(place)
+    _mark_backups(conn, out, now)
     out["rows"].sort(key=lambda r: (r["own"], -(r["unchanged_bytes"] or 0), -(r["bytes"] or 0),
                                     r["person"], r["server"], r["path"]))
     out["places"].sort(key=lambda p: (p["own"], -p["unchanged_bytes"], -p["bytes"], p["server"], p["path"]))
@@ -138,3 +141,24 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     out["fits"] = (None if out["own_available_bytes"] is None or not out["shared_unchanged_bytes"]
                    else out["shared_unchanged_bytes"] <= out["own_available_bytes"])
     return out
+
+
+def _mark_backups(conn, out: dict, now: datetime) -> None:
+    """Each line on a place a backup system covers, for a person it has a
+    result for: that backup, in a few words."""
+    from nomad.storage import backups
+    if not backups.available(conn):
+        return
+    got = backups.latest(conn, {r["person"] for r in out["rows"]}, now=now)
+    used: dict[str, dict] = {}
+    for r in out["rows"]:
+        for b in got.get(r["person"], ()):
+            if not b.get("place") or b["place"] != f"{r['server']}:{r['path']}":
+                continue
+            covers = ", ".join(b["covers"]) or "their folders"
+            r["backup"] = {"system": b["system"], "covers": b["covers"], "at": b["finished_at"], "ok": b["ok"],
+                           "late": b["late"], "problem": b["problem"],
+                           "said": f"{b['system']}: {covers} only" if b["covers"] else b["system"]}
+            used[b["system"]] = {"name": b["system"], "covers": b["covers"]}
+            break
+    out["backups"] = {"known": sum(1 for r in out["rows"] if r["backup"]), "systems": list(used.values())}

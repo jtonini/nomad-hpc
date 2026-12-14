@@ -143,7 +143,7 @@ def test_the_labs_data_unchanged_a_year_with_those_who_left(tmp_path):
     assert shared[0]["former"] is False and shared[0]["lab_check"] is None
     assert bo["left"] is True and shared[0]["left"] is False and got["left"] == 1
     assert shared[2]["last_job"] == "2026-12-10T08:00:00" and shared[0]["last_job"] is None
-    assert all(r["backup"] is None for r in got["rows"]) and got["backups"] == {"known": 0}
+    assert all(r["backup"] is None for r in got["rows"]) and got["backups"] == {"known": 0, "systems": []}
     assert got["people"] == 4 and got["former"] == 1
     assert got["shared_unchanged_bytes"] == 10_900 * GB and got["shared_bytes"] == 11_800 * GB
     # The lab's own NAS: its lines apart, its room (two paths on one pool: the most free is the room).

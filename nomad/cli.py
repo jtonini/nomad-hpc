@@ -1669,6 +1669,135 @@ def storage_use_cmd(ctx, db, only_server, only_path, top_n, groups, projects, da
         conn.close()
 
 
+@storage_group.command('backups')
+@click.option('--days', type=click.IntRange(1, 60), default=14, show_default=True, help="Nights shown.")
+@click.option('--person', help="One person's latest line on each system instead.")
+@click.option('--db', type=click.Path(dir_okay=False), help="Database (default: as for use).")
+@click.pass_context
+def storage_backups_cmd(ctx, days, person, db):
+    """Backups another tool makes (1.79.0), as the backup_results collector
+    read them: each night, whom it started, who has a result, what was
+    copied, who has a problem or left no result."""
+    from nomad.storage import backups
+    from nomad.usage import sources
+    conn = sources.open_db(_usage_db(ctx, db))
+    try:
+        if not backups.available(conn):
+            click.echo("No backup results read yet: enable [collectors.backup_results] where the "
+                       "backup tool leaves its results (docs: Storage use, Backups another tool makes).")
+            return
+        if person:
+            got = backups.latest(conn, [person]).get(person) or []
+            if not got:
+                click.echo(f"{person}: no backup result read")
+            for b in got:
+                state = "late" if b["late"] else ("ok" if b["ok"] else (b["problem"] or "a problem"))
+                covers = ", ".join(b["covers"]) or "their folders"
+                click.echo(f"{b['system']} ({covers}): last {str(b['finished_at'])[:16].replace('T', ' ')}, "
+                           f"{b['uploaded'] or 0} files ({(b['bytes'] or 0) / 1e9:.2f} GB) copied, "
+                           f"{b['failed'] or 0} not copied: {state}")
+            return
+        nights = backups.nights(conn, days=days)
+        for name, system in sorted(backups.systems(conn).items()):
+            covers = ", ".join(system["covers"]) or "-"
+            click.echo(f"{name}: copies {covers}" + (f" on {system['place']}" if system.get("place") else ""))
+            mine = [n for n in nights if n["system"] == name]
+            if not mine:
+                click.echo("  no results in these nights")
+            for n in mine:
+                started = "-" if n["started"] is None else n["started"]
+                line = (f"  {n['night']}  started {started:>4}  results {n['results']:>4}  ok {n['ok']:>4}  "
+                        f"copied {n['files']:>7} files {n['bytes'] / 1e9:>9.2f} GB")
+                if n["problems"]:
+                    line += f"  problems {len(n['problems'])}"
+                if n["missing"]:
+                    line += f"  no result {len(n['missing'])}"
+                click.echo(line)
+    finally:
+        conn.close()
+
+
+@storage_group.command('backup-system')
+@click.argument('name')
+@click.option('--results', metavar='PATTERN', help="Each person's result file, with {user}: /tmp/.backup.*.{user}")
+@click.option('--covers', multiple=True, metavar='FOLDER', help="What it copies, in people's words (repeat): ~/backedup")
+@click.option('--on', 'place', metavar='SERVER:/PATH', help="Where those folders are, as the storage scans name it.")
+@click.option('--runs', metavar='PATTERN', help="Each run's own log, naming whom it started.")
+@click.option('--started', metavar='TEXT', help="How that log names each one, with {user} (default u='{user}').")
+@click.option('--format', 'fmt', type=click.Choice(['clusterbackup']), help="How a result reads (default clusterbackup).")
+@click.option('--off', is_flag=True, help="Take NAME out (the collector stays on for any other).")
+@click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
+@click.pass_context
+def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, fmt, off, apply):
+    """A backup another tool makes, for the backup_results collector to read
+    on this machine (1.79.0): [[collectors.backup_results.systems]] NAME in
+    nomad.toml, and [collectors.backup_results] enabled. The same command
+    again with other options changes NAME; --off takes it out."""
+    from nomad.cli import _lab_edit
+    from nomad.collectors.backup_results import systems_from
+    from nomad.config.edit import loads, table_text
+    edit = _lab_edit(ctx)
+    path = ("collectors", "backup_results", "systems")
+    if edit.assigned(path) or edit.assigned(("collectors", "backup_results")) or edit.defined_inline(path):
+        raise click.ClickException("[collectors.backup_results] is written another way here (inline): change it by hand")
+    section = ((edit.data.get("collectors") or {}).get("backup_results") or {})
+    entries = [e for e in (section.get("systems") or []) if isinstance(e, dict)]
+    old = next((e for e in entries if e.get("name") == name), None)
+    if off:
+        if old is None:
+            click.echo(f"No backup system {name} here. Nothing to change.")
+            return
+        body = None
+    else:
+        body = dict(old or {"name": name})
+        for key, val in (("results", results), ("format", fmt), ("on", place), ("runs", runs), ("started", started)):
+            if val is not None:
+                body[key] = val
+        if covers:
+            body["covers"] = list(covers)
+        order = ("name", "results", "format", "covers", "on", "runs", "started", "late_hours", "settle_hours")
+        body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
+        got, problems = systems_from({"systems": [body]})
+        if problems:
+            raise click.UsageError("; ".join(problems))
+        if body == old and section.get("enabled") is True:
+            click.echo(f"{name} is so already. Nothing to change.")
+            return
+    head = {k: v for k, v in section.items() if k != "systems"}
+    if body is not None:
+        head["enabled"] = True
+    edit.set_table(("collectors", "backup_results"), head)
+    edit.remove_entries(path, name=name)
+    if body is not None:
+        edit.add_entry(path, body)
+
+    def check_back(d):
+        sec = ((d.get("collectors") or {}).get("backup_results") or {})
+        mine = [e for e in (sec.get("systems") or []) if isinstance(e, dict) and e.get("name") == name]
+        others = [e for e in (sec.get("systems") or []) if isinstance(e, dict) and e.get("name") != name]
+        was = [e for e in entries if e.get("name") != name]
+        return others == was and (mine == ([body] if body is not None else []))
+
+    if not check_back(loads(edit.text)):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    if not apply:
+        if body is None:
+            click.echo(f"Would take backup system {name} out of {edit.path}.")
+        else:
+            click.echo(f"Would write, in {edit.path}:")
+            click.echo(table_text(("collectors", "backup_results"), head))
+            click.echo(table_text(path, body, array=True))
+        click.echo("Run again with --apply to write it.")
+        return
+    try:
+        keep = edit.save(check_back, tag="backup-system")
+    except ValueError as e:
+        raise click.ClickException(f"nothing written: {e}") from None
+    click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
+    if body is not None:
+        click.echo("The next `nomad collect` here reads its results (nomad collect -C backup_results --once to try now).")
+
+
 @storage_group.command('status')
 @click.option('--db', type=click.Path(dir_okay=False), help="Database (default: as for use).")
 @click.pass_context

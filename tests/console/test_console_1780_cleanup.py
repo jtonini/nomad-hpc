@@ -84,7 +84,7 @@ def test_a_pi_sees_the_labs_old_data_and_who_has_left(client):
     assert rows == [("ann", "hpc1", False, False), ("bo", "hpc1", False, True), ("ann", "nas1", True, False)]
     assert got["rows"][1]["lab_check"]["said"] == "has left the lab; their data can be removed"
     assert got["shared_unchanged_bytes"] == 10_900 * GB and got["own_available_bytes"] == 15_000 * GB
-    assert got["fits"] is True and got["backups"] == {"known": 0}
+    assert got["fits"] is True and got["backups"] == {"known": 0, "systems": []}
 
 
 def test_an_assistant_sees_members_only(client):

@@ -427,8 +427,71 @@ the lab are left out. A research assistant sees the members' lines only.
 
 It is read only, from the scans above: "unchanged" is each file's last
 change, not whether anyone read it, and a folder the scan hasn't finished
-says "at least". Backups a PI turns on come next; until then the column
-says "none known".
+says "at least". The **Backed up** column shows a backup another tool makes
+of the person's folders on that place (below: "S3: ~/backedup, ~/shared
+only, Dec 14"), and "none known" everywhere else. Backups a PI turns on
+come next.
+
+## Backups another tool makes (1.79.0)
+
+Many centers already copy people's folders somewhere every night with a
+script of their own: to S3, to tape, to another server. nomad doesn't run
+it. The `backup_results` collector reads what each run leaves behind, one
+small file per person and run, and the run's own log when there is one, on
+the host where the tool runs (as an account that may read those files):
+
+```toml
+[collectors.backup_results]
+enabled = true
+
+[[collectors.backup_results.systems]]
+name = "S3"                           # as people read it: "copied to S3"
+results = "/tmp/.backup.*.{user}"     # one file per person and run; {user}: the person
+format = "clusterbackup"              # how a result file reads
+covers = ["~/backedup", "~/shared"]   # what it copies, in people's words
+on = "fs1:/home"                      # where those folders are, as the storage scans name it
+runs = "/home/backup/.clusterbackup.*"   # each run's own log, naming whom it started
+# started = "u='{user}'"              # how that log names each one (this is the default)
+# late_hours = 30                     # no result this long after the last: said, and an alert
+# settle_hours = 20                   # a result with no summary is read once this old
+```
+
+Or let nomad write it (a dry run first; `--apply` writes it, keeping a
+copy of the file before; the same again changes nothing; `--off` takes a
+system out):
+
+```bash
+nomad -c ~/.config/nomad/nomad.toml storage backup-system S3 \
+    --results '/tmp/.backup.*.{user}' --covers '~/backedup' --covers '~/shared' \
+    --on fs1:/home --runs '/home/backup/.clusterbackup.*'
+```
+
+The `clusterbackup` format is a `Last run TIME` line, an
+`uploadstats={...}` line (uploaded, size, nochange, failed, nomatch,
+excluded, hardlink) and an `upload of FILE failed` line for each file that
+didn't go. nomad keeps counts only, never a file's name.
+
+What it shows:
+
+- **Staff** (Diagnostics > Storage, **Backups other tools make**): each
+  night, how many people the run started, how many have a result, what was
+  copied, and, opened, who had a problem (files not copied, a run that
+  stopped before its summary) and whom the run started that left no
+  result.
+- **Each person** (Me > My storage): "S3: ~/backedup and ~/shared are copied
+  every night. Last run Dec 14, 00:01: 3 files (120 MB) copied." A problem,
+  or no copy for `late_hours`, is said in amber.
+- **A PI** (My lab > Storage, What could be cleaned up): the lines on the
+  place `on` names are marked, with what the backup copies (often only some
+  folders: "only").
+- **An alert** (a warning, once a night): files not copied, a run that
+  stopped before its summary, or no result for `late_hours`.
+
+```bash
+nomad storage backups              # each system's nights: started, results, copied, problems
+nomad storage backups --days 30
+nomad storage backups --person NETID   # one person's latest line on each system
+```
 
 ## Data unchanged for a year
 
