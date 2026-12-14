@@ -191,9 +191,13 @@ def plan(config: dict) -> list[Planned]:
     for spec in SPECS:
         cfg, where = _section(config, spec.name)
         warnings = []
+        if spec.name == "backup_results" and isinstance(config.get("nas_backups"), dict):
+            cfg.setdefault("nas_backups", config["nas_backups"])   # a lab's NAS copying folders here (1.80.1)
         if "enabled" in cfg:
             enabled = bool(cfg["enabled"])
             why = f"{'enabled' if enabled else 'disabled'} in {where}"
+        elif spec.name == "backup_results" and cfg.get("nas_backups"):
+            enabled, why = True, "on: [nas_backups] sets a NAS's copy of folders here"
         elif spec.name == "slurm_usage" and "slurm" in decided:
             # Slurm's monthly totals belong where its jobs are read.
             enabled = decided["slurm"]

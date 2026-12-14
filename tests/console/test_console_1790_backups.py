@@ -18,6 +18,10 @@ from nomad.console.app.api.routes import storage_use as R
 from nomad.console.app.services.access import require_user
 
 NOW = datetime.now().replace(microsecond=0)
+# The run starts just after midnight and the results come before 3 AM: one
+# night, whatever the hour the tests run at (a result after noon and a run
+# before it would be two nights).
+NIGHT = (NOW if NOW.hour >= 3 else NOW - timedelta(days=1)).replace(hour=0, minute=1, second=0)
 
 
 def _db(path):
@@ -28,13 +32,13 @@ def _db(path):
     c.executescript(USE)
     c.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at) VALUES "
               "('S3', ?, 'fs1:/home', 30, 'hpc1', ?)", (json.dumps(["~/backedup"]), NOW.isoformat()))
-    done = (NOW - timedelta(hours=3)).isoformat(timespec="seconds")
+    done = (NIGHT + timedelta(hours=2)).isoformat(timespec="seconds")
     for user, failed in (("ann", 0), ("bo", 3)):
         c.execute("INSERT INTO backup_results (system, user_name, finished_at, uploaded, bytes, unchanged, skipped, "
                   "failed, errors, summary, ok, problem) VALUES ('S3', ?, ?, 2, 2000, 5, 0, ?, 0, 1, ?, ?)",
                   (user, done, failed, int(not failed), "3 files not copied" if failed else None))
     c.execute("INSERT INTO backup_runs (system, run_at, started, people) VALUES ('S3', ?, 3, ?)",
-              ((NOW - timedelta(hours=4)).isoformat(timespec="seconds"), json.dumps(["ann", "bo", "cy"])))
+              (NIGHT.isoformat(timespec="seconds"), json.dumps(["ann", "bo", "cy"])))
     c.commit()
     c.close()
 

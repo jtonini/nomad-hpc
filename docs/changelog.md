@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.80.1 (December 2026)
+
+- **A lab NAS's copy: all its settings in nomad.toml.** One table on the
+  cluster, `[nas_backups.NAS]`, holds them: the folders and where each goes
+  on the NAS, whom they are listed as, when the copy starts, what rsync
+  leaves out, the NAS's key and address, and where the storage scans name
+  the folders. `nomad storage nas-backup NAS ...` writes the table and the
+  NAS key's line (a dry run first); the gate reads the folders from the
+  table at each request (`nomad-gate serve --nas NAS --config ...`), the
+  `backup_results` collector reads the NAS's reports from it with no entry
+  of its own, and the NAS takes the rest with `nomad-backup.py fetch
+  --apply`, only when its root says so: nothing on the cluster can change
+  where the NAS writes. A night's report says when the NAS hasn't taken the
+  newest settings, and a warning goes out
+  ([Its settings, in nomad.toml](storage.md#its-settings-in-nomadtoml-1801)).
+
 ## v1.80.0 (December 2026)
 
 - **A lab's NAS copies the lab's folders from a cluster, every night.** A

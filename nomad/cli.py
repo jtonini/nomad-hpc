@@ -1272,6 +1272,7 @@ def storage_group():
     nomad storage script > nomad-storage.sh    the part that runs on the server
     nomad storage script --nas-backup > nomad-backup.py
                                                a lab's NAS copying the lab's folders from a cluster
+    nomad storage nas-backup NAME ...          its settings, in nomad.toml, and its key's line here
     nomad storage cron /home /scratch          how to run it there, and nomad.toml's part
     nomad storage use                          who holds what, growth, what is old
     nomad storage status                       what was read from each server, when
@@ -1731,6 +1732,139 @@ def storage_backups_cmd(ctx, days, person, db):
                 click.echo(line)
     finally:
         conn.close()
+
+
+@storage_group.command('nas-backup')
+@click.argument('name', required=False)
+@click.option('--nas-key', metavar='"PUBLIC LINE"', help="The NAS's key (nomad-backup.py setup prints it).")
+@click.option('--nas-address', metavar='ADDRESS',
+              help="Where the NAS connects from (sshd's from=; nomad-backup.py address says).")
+@click.option('--copy', 'copies', multiple=True, metavar='CLUSTER-FOLDER=NAS-FOLDER',
+              help="A folder here and where it goes on the NAS (repeat; given, they replace the list).")
+@click.option('--lead', help="Whom the folders are listed as, and read as when a folder's owner can't "
+                             "(the PI); default: each folder's owner.")
+@click.option('--on', 'place', metavar='SERVER:/PATH', help="Where those folders are, as the storage scans name it.")
+@click.option('--at', 'at', metavar='HH:MM', help="When the NAS starts its copy each night (default 23:40).")
+@click.option('--exclude', 'excludes', multiple=True, metavar='PATTERN',
+              help="What rsync leaves out (repeat; given, they replace the list; default .nfs*).")
+@click.option('--gate', metavar='PATH', help="nomad-gate's full path here (default /usr/local/sw/nomad/bin/nomad-gate).")
+@click.option('--off', is_flag=True, help="Take NAME out, and its key's line.")
+@click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
+@click.pass_context
+def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, off, apply):
+    """A lab's NAS copying folders of this cluster each night (1.80.1): all
+    its settings in [nas_backups.NAME] of nomad.toml, and the NAS key's line
+    in this account's ~/.ssh/authorized_keys (nomad-gate serve --nas NAME
+    --config NOMAD-TOML: the gate reads the folders from there). Run it as
+    the account with nomad-gate, the one the NAS connects to. The same
+    command again with other options changes NAME. Without NAME: the NAS
+    copies set here. On the NAS, nomad-backup.py fetch --apply takes the
+    settings."""
+    from nomad.config.edit import loads, table_text
+    from nomad.storage import nas_backups
+    if not name:
+        got, problems = nas_backups.from_config(ctx.obj.get('config') or {})
+        if not got and not problems:
+            click.echo("No NAS copies here ([nas_backups] in nomad.toml; nomad storage nas-backup NAME ...).")
+        for n in got:
+            click.echo(f"{n['name']}: {len(n['copies'])} folder(s), every night at {n['at']}"
+                       + (f", from {n['on']}" if n['on'] else "") + (f", listed as {n['lead']}" if n['lead'] else ""))
+            for src, dst in n['copies'].items():
+                click.echo(f"  {src} -> {dst}")
+        for p in problems:
+            click.echo(f"  problem: {p}")
+        return
+    edit = _lab_edit(ctx)
+    path = ("nas_backups", name)
+    if edit.assigned(("nas_backups",)) or edit.assigned(path) or edit.defined_inline(path):
+        raise click.ClickException("[nas_backups] is written another way here (inline): change it by hand")
+    old = ((edit.data.get("nas_backups") or {}).get(name))
+    old = dict(old) if isinstance(old, dict) else None
+    config_path = str(Path(edit.path).expanduser().resolve())
+    if off:
+        if old is None:
+            click.echo(f"No NAS copy {name} here. Nothing to change.")
+            return
+        body = None
+    else:
+        body = dict(old or {})
+        m = nas_backups.AT_RE.fullmatch(at or "")
+        if m:
+            at = f"{int(m.group(1)):02d}:{m.group(2)}"
+        for key, val in (("nas_key", nas_key), ("nas_address", nas_address), ("lead", lead), ("on", place),
+                         ("at", at), ("gate", gate)):
+            if val is not None:
+                body[key] = val.strip() if key == "nas_key" else val
+        if copies:
+            pairs = {}
+            for c in copies:
+                src, eq, dst = c.partition("=")
+                if not eq:
+                    raise click.UsageError(f"--copy {c!r}: CLUSTER-FOLDER=NAS-FOLDER")
+                pairs[src.rstrip("/")] = dst.rstrip("/")
+            body["copies"] = pairs
+        if excludes:
+            body["excludes"] = list(excludes)
+        body.setdefault("at", nas_backups.DEFAULT_AT)
+        body.setdefault("excludes", list(nas_backups.DEFAULT_EXCLUDES))
+        order = nas_backups.KEYS
+        body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
+        _got, problems = nas_backups.one(name, body)
+        if problems:
+            raise click.UsageError("; ".join(problems))
+        for need in ("nas_key", "nas_address"):
+            if not body.get(need):
+                raise click.UsageError(f"--{need.replace('_', '-')} is needed (the NAS's key is let in from its address only)")
+        try:
+            from nomad.actions.agent import parse_public_key
+            parse_public_key(body["nas_key"])
+        except ValueError as e:
+            raise click.UsageError(f"--nas-key: {e}") from None
+    same = body == old
+    if not same:
+        edit.set_table(path, body or {})
+
+    def check_back(d):
+        return ((d.get("nas_backups") or {}).get(name)) == body
+
+    if not check_back(loads(edit.text)):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    from nomad.submit import remote
+    key = (body or old or {}).get("nas_key")
+    gate_path = (body or old or {}).get("gate", nas_backups.DEFAULT_GATE)
+    try:
+        if body is None:
+            status, lines = remote.remove_key(key, apply=apply) if key else ("absent", [])
+        else:
+            status, lines = remote.install_key(key, origins=body["nas_address"], gate_path=gate_path, apply=apply,
+                                               backup={"name": name, "config": config_path})
+    except (ValueError, OSError) as e:
+        raise click.ClickException(f"the NAS key's line: {e}") from None
+    if same and status == "present":
+        click.echo(f"{name} is so already, and its key's line too. Nothing to change.")
+        return
+    if not apply:
+        if not same:
+            if body is None:
+                click.echo(f"Would take [nas_backups.{name}] out of {edit.path}.")
+            else:
+                click.echo(f"Would write, in {edit.path}:")
+                click.echo(table_text(path, body))
+        for line in lines:
+            if not line.startswith("Nothing written"):
+                click.echo(line)
+        click.echo("Run again with --apply to write it.")
+        return
+    if not same:
+        try:
+            keep = edit.save(check_back, tag="nas-backup")
+        except ValueError as e:
+            raise click.ClickException(f"nothing written: {e}") from None
+        click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
+    for line in lines:
+        click.echo(line)
+    if body is not None:
+        click.echo("On the NAS, as root: nomad-backup.py fetch --apply takes these settings.")
 
 
 @storage_group.command('backup-system')

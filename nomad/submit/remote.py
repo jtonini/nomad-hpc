@@ -375,11 +375,43 @@ def install_key(pubkey: str, *, origins: str | None, gate_path: str, apply: bool
         if not origins:
             raise ValueError("--from: the NAS's address as this machine sees it (a NAS key is let in from there alone)")
         forced_command(gate_path, {0, os.getuid()})               # the same checks of the gate's path
-        command = gate_backup.forced_command(gate_path, backup["roots"], backup["name"], backup.get("lead"))
-        return install(pubkey, from_pattern=origins, apply=apply, path=path, command=command,
-                       what=f"`{gate.GATE} serve --backup` (copying {', '.join(backup['roots'])} for "
-                            f"{backup['name']}, nothing else)", tag="nomad-gate-backup")
+        if backup.get("config"):                                    # its settings in nomad.toml (1.80.1)
+            command = gate_backup.nas_command(gate_path, backup["name"], backup["config"])
+            what = f"`{gate.GATE} serve --nas {backup['name']}` (the copy [nas_backups.{backup['name']}] sets, nothing else)"
+        else:
+            command = gate_backup.forced_command(gate_path, backup["roots"], backup["name"], backup.get("lead"))
+            what = f"`{gate.GATE} serve --backup` (copying {', '.join(backup['roots'])} for {backup['name']}, nothing else)"
+        return install(pubkey, from_pattern=origins, apply=apply, path=path, command=command, what=what,
+                       tag="nomad-gate-backup")
     said = "serve" + (" --edit" if edit else "") + (" --runs" if runs else "")
     return install(pubkey, from_pattern=origins, apply=apply, path=path,
                    command=forced_command(gate_path, {0, os.getuid()}, edit=edit, runs=runs),
                    what=f"`{gate.GATE} {said}`", tag="nomad-gate")
+
+
+def remove_key(pubkey: str, *, apply: bool = False, path: Path | None = None, tag: str = "nomad-gate-backup") -> tuple:
+    """Every line of authorized_keys holding this key, taken out (and, with
+    apply, written; the file before kept): (status, lines to show)."""
+    from datetime import datetime
+
+    from nomad.actions.agent import parse_public_key
+    _, blob, _ = parse_public_key(pubkey)
+    path = path or Path.home() / ".ssh" / "authorized_keys"
+    if path.is_symlink():
+        raise ValueError(f"{path} is a link: take the line out by hand where it points")
+    old = path.read_text().splitlines() if path.exists() else []
+    keep = [ln for ln in old if blob not in ln.split()]
+    if len(keep) == len(old):
+        return "absent", [f"{path} has no line with this key."]
+    msg = [f"{len(old) - len(keep)} line(s) of {path} hold this key: taken out"]
+    if not apply:
+        return "would-change", msg + ["Nothing written (dry run). Add --apply to write it."]
+    backup = path.with_name(path.name + f".bak-{tag}-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+    import shutil
+    shutil.copy2(path, backup)
+    tmp = path.with_name(path.name + ".nomad-tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(keep) + ("\n" if keep else ""))
+    os.replace(tmp, path)
+    return "changed", msg + [f"Backup: {backup}", "Written."]

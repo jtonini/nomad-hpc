@@ -69,13 +69,16 @@ nomad-gate install-key --runs there), and never where Slurm is:
     stop   --run ID             one of them stopped
 
 For a lab's NAS, only with `serve --backup FOLDERS --name NAS` (its own
-key's line, nomad-gate install-key --backup; 1.80.0), and nothing else:
+key's line, nomad-gate install-key --backup; 1.80.0), or `serve --nas NAS
+--config NOMAD-TOML` (its settings in [nas_backups.NAS]: nomad storage
+nas-backup; 1.80.1), and nothing else:
 
     backup-list --root ROOT     what one of those folders holds at its top, as the lab's lead
     backup-send --as PERSON -- rsync --server --sender ...
                                 one folder sent by rsync, read as its owner (or the lead), with
                                 rsync's options that only read (nomad.submit.gate_backup)
     backup-report               the night's report, kept for the backup_results collector
+    backup-settings             (--nas) where each folder goes on the NAS, what is left out, when
 
 Every value is checked here, twice (as the cluster account, then as the
 person); nothing is handed to a shell; the script sent must be the
@@ -2320,6 +2323,14 @@ def main(argv: list | None = None, me: str | None = None) -> int:
     me = os.path.abspath(me or sys.argv[0])
     if argv[:1] == ["serve"] and argv[1:] in ([], ["--edit"], ["--runs"], ["--edit", "--runs"]):
         return serve(me, edit="--edit" in argv[1:], runs="--runs" in argv[1:])
+    if argv[:1] == ["serve"] and "--nas" in argv[1:]:
+        # A lab's NAS whose settings are in nomad.toml (1.80.1).
+        from nomad.submit import gate_backup
+        try:
+            n = gate_backup.nas_argv(argv[1:])
+        except ValueError as e:
+            return refuse(str(e))
+        return gate_backup.serve(me, None, n["name"], config=n["config"])
     if argv[:1] == ["serve"] and "--backup" in argv[1:]:
         # A lab's NAS copying the lab's folders (1.80.0): its key's mode alone.
         from nomad.submit import gate_backup

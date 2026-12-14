@@ -104,12 +104,22 @@ def _iso(t: float) -> str:
 
 
 def systems_from(config: dict) -> tuple[list[dict], list[str]]:
-    """The systems in [[collectors.backup_results.systems]], each checked."""
+    """The systems in [[collectors.backup_results.systems]], each checked, and
+    each lab NAS's copy in [nas_backups] (1.80.1, handed in as nas_backups)."""
     out, problems = [], []
     raw = (config or {}).get("systems") or []
     if not isinstance(raw, list):
         return [], ["[collectors.backup_results] systems: a list of tables ([[...systems]])"]
     names = set()
+    if (config or {}).get("nas_backups"):
+        from nomad.storage import nas_backups
+        nas, why = nas_backups.from_config({"nas_backups": config["nas_backups"]})
+        problems += why
+        for n in nas:
+            names.add(n["name"])
+            out.append({"name": n["name"], "results": nas_backups.reports(n["name"]), "format": "nomad",
+                        "covers": list(n["copies"]), "runs": "", "started": "u='{user}'",
+                        "late_hours": n["late_hours"], "settle_hours": SETTLE_HOURS, "on": n["on"] or ""})
     for i, s in enumerate(raw, 1):
         where = f"systems #{i}"
         if not isinstance(s, dict):
@@ -122,7 +132,7 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
             problems.append(f"{where}: name, a short word people read (\"S3\")")
             continue
         if name in names:
-            problems.append(f"{where}: {name} twice")
+            problems.append(f"{where}: {name} twice (or also in [nas_backups], which is the one read)")
             continue
         if fmt not in FORMATS:
             problems.append(f"{name}: format, one of {', '.join(FORMATS)}")
@@ -265,6 +275,8 @@ def parse_nomad(doc: dict) -> tuple[list[dict], dict]:
                             else "a folder of the cluster wasn't copied")
     if not isinstance(doc.get("roots"), list):
         problems.append("the report names no folders")
+    if doc.get("settings") == "differ":                # 1.80.1: the cluster's nomad.toml changed since
+        problems.append("the NAS hasn't taken the newest settings (on the NAS: nomad-backup.py fetch --apply)")
     run = {"people": sorted(people), "problems": problems}
     return out, run
 
@@ -474,8 +486,10 @@ class BackupResultsCollector(BaseCollector):
                     if bad and bad[0]:
                         said.append(f"{bad[1]} {'folder' if bad[1] == 1 else 'folders'} of "
                                     f"{bad[0]} {'person' if bad[0] == 1 else 'people'} not copied")
-                    if notes:
-                        said.append(f"{len(notes)} of the cluster's folders not listed or copied")
+                    counts: dict[str, int] = {}
+                    for note in notes:
+                        counts[note] = counts.get(note, 0) + 1
+                    said += [t if n == 1 else f"{t} ({n} times)" for t, n in counts.items()]
                     self._send(s, f"{s['name']} backup of {night}: {'; '.join(said)}; the Console's Storage page "
                                   "says whose", f"night {night}")
                 continue

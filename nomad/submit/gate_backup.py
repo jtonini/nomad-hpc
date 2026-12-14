@@ -10,7 +10,12 @@ authorized_keys (``nomad-gate install-key KEY --from NAS --backup
 
     nomad-gate serve --backup /scratch/lab1,/scratch/lab2 --name NAS [--lead PI]
 
-and the gate then answers three requests, and only these:
+or, with the NAS's settings in nomad.toml (1.80.1: [nas_backups.NAS],
+nomad.storage.nas_backups; `nomad storage nas-backup NAS ...` writes both),
+
+    nomad-gate serve --nas NAS --config /home/hpcadmin/.config/nomad/nomad.toml
+
+and the gate then answers these requests, and only these:
 
     backup-list --root ROOT     what ROOT holds at its top (each folder's owner,
                                 and whom it is read as), listed as the lab's
@@ -23,6 +28,10 @@ and the gate then answers three requests, and only these:
                                 folders) at ROOT's top, as the lead
     backup-report               the night's report (JSON on standard input, at
                                 most 4 MB), kept for the backup_results collector
+    backup-settings             (--nas) the NAS's settings from nomad.toml: where
+                                each folder goes on the NAS, what rsync leaves
+                                out, when it starts; the NAS takes them only when
+                                its root says so (nomad-backup.py fetch --apply)
 
 A folder is named by an id (@ and 24 of 0-9 a-f: the sha256 of its name),
 never by its name, so no name ever passes through a shell. rsync's own
@@ -109,6 +118,48 @@ def backup_argv(rest: list):
     if lead is not None and not _g()._NAME.fullmatch(lead):
         raise ValueError("--lead: a user name")
     return {"roots": roots_from(got["--backup"]), "name": got["--name"], "lead": lead}
+
+
+def nas_argv(rest: list):
+    """serve's words after `serve`, for a NAS whose settings are in nomad.toml
+    (1.80.1): {name, config}; None when they don't ask for it."""
+    if "--nas" not in rest:
+        return None
+    if len(rest) != 4 or rest[0] != "--nas" or rest[2] != "--config":
+        raise ValueError("serve --nas NAME --config NOMAD-TOML")
+    if not NAME_RE.fullmatch(rest[1]):
+        raise ValueError("--nas: the NAS's name (letters, digits . _ -)")
+    if not ROOT_RE.fullmatch(rest[3]) or any(x in (".", "..") for x in rest[3].split("/")[1:]):
+        raise ValueError("--config: nomad.toml's full path, in letters, digits and . _ - /")
+    return {"name": rest[1], "config": rest[3]}
+
+
+def nas_command(gate_path: str, name: str, config: str) -> str:
+    nas_argv(["--nas", name, "--config", config])
+    return f"{gate_path} serve --nas {name} --config {config}"
+
+
+def nas_settings(name: str, config: str) -> dict:
+    """[nas_backups.NAME] from the nomad.toml the key's line names, read now:
+    only one its owner (this account) or root could have written."""
+    from nomad.storage import nas_backups
+    g = _g()
+    why = g.unsafe(config, {0, os.getuid()})
+    if why:
+        raise g.Refused(f"the settings aren't safe to take ({why})")
+    try:
+        data = nas_backups.load_toml(config)
+    except ImportError:
+        raise g.Refused("no TOML reader in this Python (3.11, or nomad's toml package)") from None
+    except (OSError, ValueError) as e:
+        raise g.Refused(f"{config} can't be read: {str(e)[:200]}") from None
+    raw = (data.get("nas_backups") or {}).get(name) if isinstance(data.get("nas_backups"), dict) else None
+    if raw is None:
+        raise g.Refused(f"no [nas_backups.{name}] in {config}")
+    got, problems = nas_backups.one(name, raw)
+    if problems:
+        raise g.Refused("; ".join(problems)[:600])
+    return got
 
 
 def forced_command(gate_path: str, roots: list, name: str, lead: str | None = None) -> str:
@@ -388,8 +439,10 @@ def _fail(why: str, code: int = 2) -> int:
     return code
 
 
-def serve(me: str, roots: list, name: str, lead: str | None = None, env=None, run_=None, exec_=None,
-          check_=None, stdin=None) -> int:
+def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=None, run_=None, exec_=None,
+          check_=None, stdin=None, config: str | None = None) -> int:
+    """``config`` (1.80.1, serve --nas): the folders and the lead are read
+    from [nas_backups.NAME] there at each request; ``roots`` is then None."""
     g = _g()
     env = os.environ if env is None else env
     run_ = run_ or subprocess.run
@@ -404,8 +457,20 @@ def serve(me: str, roots: list, name: str, lead: str | None = None, env=None, ru
         words = words[1:]
     op = words[0] if words else ""
     plain = {"PATH": g.TOOL_PATH, "LANG": "C", "LC_ALL": "C"}
+    settings = None
+    if config is not None:
+        try:
+            settings = nas_settings(name, config)
+        except g.Refused as e:
+            g._log(f"backup {name}: refused: {e}")
+            return _fail(str(e)) if op == "backup-send" else g.refuse(str(e))
+        roots, lead = list(settings["copies"]), settings["lead"]
     if op == "version" and len(words) == 1:
         return g.answer({**g._version(), "backup": True, "roots": roots, "name": name})
+    if op == "backup-settings" and len(words) == 1:
+        if settings is None:
+            return g.refuse("this key's settings aren't in nomad.toml (its line says serve --backup, not --nas)")
+        return g.answer({"ok": True, **{k: settings[k] for k in ("name", "copies", "excludes", "at", "lead")}})
     if op == "backup-report":
         if len(words) != 1:
             return g.refuse("backup-report takes nothing but the report (on standard input)")
@@ -497,4 +562,4 @@ def serve(me: str, roots: list, name: str, lead: str | None = None, env=None, ru
         return 0                                    # only when exec_ is a test's
     g._log(f"backup {name}: refused: {original[:200]}")
     return g.refuse(f"not something this key may ask: {op[:40] or '(nothing)'} (backup-list, backup-send, "
-                    "backup-report)")
+                    "backup-report, backup-settings)")

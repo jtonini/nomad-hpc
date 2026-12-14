@@ -294,6 +294,8 @@ def test_the_nightly_copy_never_deletes_and_reports(nas, monkeypatch):
     asked, reports = [], []
 
     def gate(s, words, data=None, timeout=900):
+        if words[0] == "backup-settings":
+            return {"ok": False, "error": "this key's settings aren't in nomad.toml"}
         if words[0] == "backup-list":
             return {"ok": True, "lead": "pi", "entries": entries}
         reports.append(json.loads(data))
@@ -338,14 +340,14 @@ def test_a_dry_run_sends_no_report(nas, monkeypatch):
                         {"ok": True, "lead": "pi", "entries": []})
     monkeypatch.setattr(N, "tool", lambda name: "/usr/bin/" + name)
     assert N.main(["run", "--dry-run"]) == 0
-    assert sent == [["backup-list", "--root", "/scratch/lab1"]]
+    assert sent == [["backup-settings"], ["backup-list", "--root", "/scratch/lab1"]]
     # A quick try: only the files at the top, as the lead, and no night's report either.
     ran = []
     monkeypatch.setattr(N.subprocess, "run", lambda argv, **kw: ran.append(argv) or types.SimpleNamespace(
         returncode=0, stdout=STATS.encode(), stderr=b""))
     sent.clear()
     assert N.main(["run", "--top-only"]) == 0
-    assert sent == [["backup-list", "--root", "/scratch/lab1"]] and len(ran) == 1
+    assert sent == [["backup-settings"], ["backup-list", "--root", "/scratch/lab1"]] and len(ran) == 1
     assert ran[0][-2].endswith("/scratch/lab1/@files/") and "--exclude=/*/" in ran[0]
 
 
@@ -475,7 +477,7 @@ def test_a_folder_not_listed_is_alerted(tmp_path, monkeypatch):
     config = {"systems": [{"name": "nas1", "format": "nomad", "results": str(rep / "*.json")}]}
     c = B.BackupResultsCollector(config, tmp_path / "site.db")
     c.store(c.collect())
-    assert "1 of the cluster's folders not listed or copied" in sent[0]["message"]
+    assert "a folder of the cluster couldn't be listed;" in sent[0]["message"]
 
 
 def test_a_result_this_account_cant_read(tmp_path, monkeypatch):

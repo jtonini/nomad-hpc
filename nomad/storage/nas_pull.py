@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 João Tonini
-"""nomad-backup.py: a lab's NAS copies the lab's folders from a cluster each night (NØMAÐ 1.80.0).
+"""nomad-backup.py: a lab's NAS copies the lab's folders from a cluster each night (NØMAÐ 1.80.0, 1.80.1).
 
 It runs on the NAS, as root (TrueNAS: Tasks > Cron Jobs), and asks the
 cluster's nomad-gate, with a key only this NAS holds, for each folder of
@@ -13,16 +13,21 @@ Each night's report (counts) goes back to the cluster, where NØMAÐ shows
 it: staff see each night, the PI the lab's lines, each person their own.
 
     python3 -I nomad-backup.py setup --cluster hpcadmin@hpc1.example.edu --host-key "ssh-ed25519 AAAA..." \\
-        --name nas1 --copy /scratch/lab1=/mnt/pool/lab1 [--copy ...] [--apply]
-        the settings (beside this file, in nomad-backup.d/), this NAS's own key (made once)
-        and the cluster's host key; prints the key's public line, for the cluster
+        --name nas1 [--apply]
+        how to reach the cluster (beside this file, in nomad-backup.d/), this NAS's own key (made
+        once) and the cluster's host key; prints the key's public line, for the cluster
     python3 -I nomad-backup.py address     this NAS's address as the cluster sees it, and whether its ssh answers
+    python3 -I nomad-backup.py fetch [--apply]
+                                           the copy's settings from the cluster's nomad.toml ([nas_backups.nas1]:
+                                           which folders, where each goes here, what is left out, when), taken
+                                           only with --apply: nothing on the cluster changes where this NAS writes
     python3 -I nomad-backup.py check       each folder listed through the gate, and how much of it is here (counts)
     python3 -I nomad-backup.py run [--dry-run] [--top-only] [--background]
                                            the copy (--dry-run: what would be copied, nothing written;
                                            --top-only: only the files at each folder's top, a quick try)
-    python3 -I nomad-backup.py cron [--at 23:40] [--apply]
-                                           TrueNAS: its Cron Job, made or changed; elsewhere, root's crontab line
+    python3 -I nomad-backup.py cron [--at HH:MM] [--apply]
+                                           TrueNAS: its Cron Job, made or changed (at the time the settings
+                                           say, unless --at); elsewhere, root's crontab line
     python3 -I nomad-backup.py status      the last nights, in counts
 
 Python 3.7 or later, its standard library alone; ssh, ssh-keygen and rsync.
@@ -150,9 +155,14 @@ def cmd_setup(a):
     if len(hk) < 2 or hk[0] not in KEY_TYPES or not re.fullmatch(r"[A-Za-z0-9+/=]{16,}", hk[1]):
         stop("--host-key: the cluster's ssh host key, its public line (TYPE KEY), from the cluster's "
              "/etc/ssh/ssh_host_ed25519_key.pub")
-    copies = [parse_copy(c) for c in a.copy or []]
-    if not copies:
-        stop("--copy CLUSTER-FOLDER=NAS-FOLDER, at least one")
+    old = None
+    try:
+        with open(settings_path()) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        pass
+    # The folders: given here (1.80.0), else as they are (fetch --apply takes them from the cluster, 1.80.1).
+    copies = [parse_copy(c) for c in a.copy or []] or list((old or {}).get("copies") or [])
     if len({c["from"] for c in copies}) != len(copies) or len({c["to"] for c in copies}) != len(copies):
         stop("each folder once")
     missing = [c["to"] for c in copies if not os.path.isdir(c["to"]) or os.path.islink(c["to"])]
@@ -162,21 +172,19 @@ def cmd_setup(a):
         stop("this script's folder must be a plain path (letters, digits . _ - /): " + STATE)
     host = a.cluster.split("@", 1)[1]
     new = {"version": VERSION, "cluster": a.cluster, "name": a.name, "copies": copies,
-           "excludes": list(a.exclude) if a.exclude else list(EXCLUDES), "port": a.port}
+           "excludes": list(a.exclude) if a.exclude else list((old or {}).get("excludes") or EXCLUDES),
+           "port": a.port}
+    if (old or {}).get("at"):
+        new["at"] = old["at"]
     known = f"{host} {hk[0]} {hk[1]}\n"
-    old = None
-    try:
-        with open(settings_path()) as f:
-            old = json.load(f)
-    except (OSError, ValueError):
-        pass
     try:
         with open(os.path.join(STATE, "known_hosts")) as f:
             old_known = f.read()
     except OSError:
         old_known = None
     have_key = os.path.exists(key_path())
-    say(f"NØMAÐ backup on this NAS: {len(copies)} folder(s) of {host} copied here each night, as {a.name}")
+    say(f"NØMAÐ backup on this NAS: {len(copies)} folder(s) of {host} copied here each night, as {a.name}"
+        + ("" if copies else " (none yet: fetch --apply takes them from the cluster)"))
     if old == new and old_known == known and have_key:
         say("Settings, key and the cluster's host key: unchanged.")
     elif not a.apply:
@@ -208,6 +216,84 @@ def cmd_setup(a):
     if os.path.exists(key_path() + ".pub"):
         with open(key_path() + ".pub") as f:
             say("This NAS's key (its public line, for the cluster): " + f.read().strip())
+    return 0
+
+
+# ── fetch: the settings from the cluster's nomad.toml (1.80.1) ──────────────
+
+AT_RE = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])")
+
+
+def settings_from(got):
+    """The gate's backup-settings answer, checked here: (copies, excludes, at), or stop."""
+    if not got.get("ok"):
+        stop("the cluster didn't give its settings: " + str(got.get("error"))[:300])
+    raw = got.get("copies")
+    if not isinstance(raw, dict) or not raw:
+        stop("the cluster's settings name no folders")
+    copies, bad = [], 0
+    for src, dst in sorted(raw.items()):
+        if not ROOT_RE.fullmatch(str(src)) or not isinstance(dst, str) or not PLAIN.fullmatch(dst) \
+                or not dst.startswith("/") or "/../" in dst + "/" or dst.count("/") < 2:
+            bad += 1
+            continue
+        real, state = os.path.realpath(dst), os.path.realpath(STATE)
+        if real != dst.rstrip("/") or not os.path.isdir(dst) or real == state or real.startswith(state + "/") \
+                or state.startswith(real + "/"):
+            bad += 1
+            continue
+        copies.append({"from": src, "to": dst.rstrip("/")})
+    if bad:
+        stop(f"{bad} of the cluster's folders go where this NAS won't write (a NAS folder must already be "
+             "there, a folder of its own, not a link, not this script's): make the datasets first, or change "
+             "the cluster's settings")
+    if len({c["to"] for c in copies}) != len(copies):
+        stop("the cluster's settings send two folders to one NAS folder")
+    excludes = got.get("excludes") if isinstance(got.get("excludes"), list) else []
+    excludes = [x for x in excludes if isinstance(x, str) and x and len(x) <= 200 and "\n" not in x]
+    at = str(got.get("at") or "")
+    m = AT_RE.fullmatch(at)
+    if not m:
+        stop("the cluster's settings give no time (at = \"HH:MM\")")
+    return copies, excludes, f"{int(m.group(1)):02d}:{m.group(2)}"
+
+
+def cmd_fetch(a):
+    if os.geteuid() != 0:
+        stop("fetch runs as root")
+    s = load()
+    copies, excludes, at = settings_from(gate(s, ["backup-settings"]))
+    have = {c["from"]: c["to"] for c in s.get("copies") or []}
+    want = {c["from"]: c["to"] for c in copies}
+    say(f"The cluster's settings for {s['name']}: {len(copies)} folder(s), every night at {at}, "
+        f"{len(excludes)} pattern(s) left out")
+    for src in sorted(set(have) | set(want)):
+        if have.get(src) != want.get(src):
+            if src in want:
+                say(f"  {'changed' if src in have else 'new'}: {src} -> {want[src]}")
+            else:
+                say(f"  no longer copied: {src} (what is on the NAS stays)")
+    if list(s.get("excludes") or []) != excludes:
+        say(f"  left out: {', '.join(excludes) or 'nothing'} (was {', '.join(s.get('excludes') or []) or 'nothing'})")
+    if s.get("at") != at:
+        say(f"  every night at {at} (was {s.get('at') or 'not set here'})")
+    same = have == want and list(s.get("excludes") or []) == excludes and s.get("at") == at
+    if same:
+        say("This NAS has them already.")
+    elif not a.apply:
+        say("Nothing taken (dry run): add --apply.")
+        return 0
+    else:
+        new = dict(s, copies=copies, excludes=excludes, at=at)
+        shutil.copy2(settings_path(), settings_path() + ".before-" + time.strftime("%Y%m%d-%H%M%S"))
+        tmp = settings_path() + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(new, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, settings_path())
+        say("Taken: " + settings_path())
+    if a.apply and tool("midclt"):
+        return cmd_cron(argparse.Namespace(at=None, apply=True))     # the Cron Job at that time
     return 0
 
 
@@ -362,8 +448,19 @@ def cmd_run(a):
               "cluster": s["cluster"].split("@", 1)[1], "started": started, "dry_run": bool(a.dry_run),
               "top_only": bool(a.top_only),
               "roots": [], "copies": []}
+    if not s.get("copies"):
+        stop("no folders yet: nomad-backup.py fetch --apply takes them from the cluster")
+    # The cluster's settings now: when they differ from those this NAS took, the report says so.
+    now_set = gate(s, ["backup-settings"], timeout=120)
+    if now_set.get("ok") and isinstance(now_set.get("copies"), dict):
+        took = {c["from"]: c["to"] for c in s.get("copies") or []}
+        if now_set["copies"] != took or list(now_set.get("excludes") or []) != list(s.get("excludes") or []) \
+                or (now_set.get("at") and s.get("at") and now_set.get("at") != s.get("at")):
+            report["settings"] = "differ"
     with open(os.path.join(logdir, stamp + (".dry" if a.dry_run else "") + ".log"), "w", encoding="utf-8",
               errors="backslashreplace") as log:
+        if report.get("settings") == "differ":
+            log.write(f"{now_iso()} the cluster's settings differ from those taken here: fetch --apply takes them\n")
         os.chmod(log.name, 0o600)
         for c in s["copies"]:
             root, dest = c["from"], c["to"]
@@ -500,8 +597,8 @@ def _midclt(*words):
 
 
 def cmd_cron(a):
-    load()
-    m = re.fullmatch(r"([01]?[0-9]|2[0-3]):([0-5][0-9])", a.at or "")
+    s = load()
+    m = re.fullmatch(r"([01]?[0-9]|2[0-3]):([0-5][0-9])", a.at or s.get("at") or "23:40")
     if not m:
         stop("--at HH:MM (24 hours)")
     hour, minute = str(int(m.group(1))), str(int(m.group(2)))
@@ -580,6 +677,8 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=22)
     s.add_argument("--apply", action="store_true", help="write it (otherwise say what would change)")
     sub.add_parser("address", help="this NAS's address as the cluster sees it")
+    fe = sub.add_parser("fetch", help="the copy's settings from the cluster (taken with --apply)")
+    fe.add_argument("--apply", action="store_true")
     sub.add_parser("check", help="each folder listed through the gate (counts)")
     r = sub.add_parser("run", help="the copy")
     r.add_argument("--dry-run", action="store_true", help="what would be copied; nothing written")
@@ -587,13 +686,13 @@ def main(argv=None):
     r.add_argument("--top-only", action="store_true",
                    help="only the files at each folder's top (with --dry-run: a quick try of the whole way)")
     c = sub.add_parser("cron", help="the nightly job")
-    c.add_argument("--at", default="23:40", help="HH:MM (default 23:40)")
+    c.add_argument("--at", default=None, help="HH:MM (default: the settings' time, else 23:40)")
     c.add_argument("--apply", action="store_true")
     st = sub.add_parser("status", help="the last nights, in counts")
     st.add_argument("--nights", type=int, default=7)
     a = p.parse_args(argv)
-    fn = {"setup": cmd_setup, "address": cmd_address, "check": cmd_check, "run": cmd_run, "cron": cmd_cron,
-          "status": cmd_status}.get(a.cmd)
+    fn = {"setup": cmd_setup, "address": cmd_address, "fetch": cmd_fetch, "check": cmd_check, "run": cmd_run,
+          "cron": cmd_cron, "status": cmd_status}.get(a.cmd)
     if fn is None:
         p.print_help()
         return 2
