@@ -121,10 +121,14 @@ POLICY = [
     # alone (the route refuses anyone else); every lab's, and closing, for staff.
     ({"GET"}, r"^/api/v1/lab/accounts$", LOGIN),
     ({"POST"}, r"^/api/v1/lab/accounts/(check|request|withdraw)$", LOGIN),
+    # nomad 1.76.0: people ask for their own account (anyone signed in); the lab's PI decides
+    ({"GET"}, r"^/api/v1/lab/accounts/(mine|labs)$", LOGIN),
+    ({"POST"}, r"^/api/v1/lab/accounts/ask(/withdraw|/decide)?$", LOGIN),
     ({"GET"}, r"^/api/v1/lab/accounts/all$", OPERATOR),
     ({"POST"}, r"^/api/v1/lab/accounts/close$", OPERATOR),
     ({"GET"}, r"^/api/v1/lab/accounts/report(\.csv)?$", OPERATOR),     # fix 108: names people (the CSV)
     ({"GET", "POST"}, r"^/api/diagnostics/cold-data(/.*)?$", OPERATOR),  # fix 109: names people and their data
+    ({"GET"}, r"^/api/diagnostics/storage-use/backups$", OPERATOR),  # 1.79.0: backups another tool makes, by person
     ({"GET"}, r"^/api/licenses$", OPERATOR),  # fix 137: where license files are, who renews them
     # Fix 110: training the model. Its status for operators; asking and cancelling for
     # administrators; the worker's routes with its key only (no one signed in).
@@ -147,11 +151,12 @@ POLICY = [
     (ANY, r"^/api/condos(/|$)", ADMIN),
     # Admin > Shell (nomad 1.69.0): a terminal on a machine as its admin account.
     (ANY, r"^/api/admin/shell(/|$)", ADMIN),
+    (ANY, r"^/api/admin/runs(/|$)", ADMIN),         # nomad 1.77.0: buttons that run a site's commands
     # Storage use (fix 49): the caller's own, and their labs' members' (a
     # viewer leading no lab gets nothing; user_name must be theirs or a
     # member's). Diagnostics > Storage's storage-use routes fall under the
     # diagnostics rule below: a PI is admitted for their own labs' servers.
-    ({"GET"}, r"^/api/storage/(me|lab|lab/folders|person)$", LOGIN),
+    ({"GET"}, r"^/api/storage/(me|lab|lab/folders|lab/cleanup|person)$", LOGIN),
     # Home (fix 54): the caller's own jobs only, no parameter. Search: what
     # the caller may see (part 3 searches others' names and job numbers).
     ({"GET"}, r"^/api/(home|search)$", LOGIN),
