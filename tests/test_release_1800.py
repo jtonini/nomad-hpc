@@ -559,7 +559,9 @@ def test_the_demo_has_a_labs_nas(tmp_path):
     now = datetime(2026, 12, 14, 9, 0)
     demo_cast._backups(conn, now)
     nas = [n for n in backups.nights(conn, days=7, now=now) if n["system"] == "nas-02"]
-    assert len(nas) == 7 and all(n["results"] == 3 for n in nas)
-    assert any(p["user"] == "frank" and not p["told"] for n in nas for p in n["problems"])
-    frank = [b for b in backups.latest(conn, ["frank"], now=now)["frank"] if b["system"] == "nas-02"][0]
-    assert frank["in_folders"] is True and frank["ok"] is True and frank["covers"] == ["/scratch/grace-lab"]
+    # 1.83.0: the lab's four members (each one's folders in the lab's scratch folder), charlie's unreadable two
+    assert len(nas) == 7 and all(n["results"] == 4 for n in nas)
+    assert any(p["user"] == "charlie" and not p["told"] for n in nas for p in n["problems"])
+    charlie = [b for b in backups.latest(conn, ["charlie"], now=now)["charlie"] if b["system"] == "nas-02"][0]
+    assert charlie["in_folders"] is True and charlie["ok"] is True and charlie["covers"] == ["/scratch/grace-lab"]
+    assert charlie["place"] == "demo-cluster:/scratch/grace-lab"

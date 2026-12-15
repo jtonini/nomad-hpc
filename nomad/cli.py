@@ -7295,8 +7295,10 @@ def _sync_alerts(combined_path, failing, cache_dir=None, after=None, blocked=Non
 
 
 @cli.command()
-@click.option('--jobs', '-n', type=int, default=1000, help='Number of jobs to generate')
-@click.option('--days', '-d', type=int, default=7, help='Days of history to simulate')
+@click.option('--jobs', '-n', type=click.IntRange(1, 100_000), default=None,
+              help='About how many jobs (default: as many as its people send; 1000 with --dashboard or --no-launch)')
+@click.option('--days', '-d', type=click.IntRange(1, 365), default=None,
+              help='Days of history (default 30; 7 with --dashboard or --no-launch)')
 @click.option('--seed', '-s', type=int, default=None, help='Random seed for reproducibility')
 @click.option('--port', '-p', type=int, default=None,
               help="The Console's port (default: the first free from 8800); the dashboard's with "
@@ -7324,6 +7326,11 @@ def demo(jobs, days, seed, port, demo_dir, as_is, dashboard, no_launch, console_
         nomad demo --dashboard      # the older dashboard instead
         nomad demo --seed 42        # the same made-up data each time
     """
+    plain = dashboard or no_launch
+    if console_dir is None and plain:
+        jobs, days = jobs or 1000, days or 7
+    else:
+        days = days or 30
     if not (console_dir is not None or dashboard or no_launch):
         from nomad.demo import make_console_demo, serve_console_demo
         from nomad.demo_cast import CAST
@@ -7338,8 +7345,8 @@ def demo(jobs, days, seed, port, demo_dir, as_is, dashboard, no_launch, console_
                 click.echo(f"  Making the demo in {where} ...")
                 made = make_console_demo(where, n_jobs=jobs, days=days, seed=seed)
                 where = made["dir"]
-                click.echo(f"  Made: {jobs} jobs over {days} days on a 10-node cluster, workstations, storage, "
-                           "cloud, a lab, a course, and what has happened in them.")
+                click.echo(f"  Made: {made.get('renumbered') or jobs} jobs over {days} days on a 10-node cluster with a "
+                           "lab's condo, workstations, storage, cloud, a lab, a course, and what has happened in them.")
             click.echo()
             click.echo("  The Console's demo: made-up people and machines. Sign in as one of them:")
             for p in CAST:

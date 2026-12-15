@@ -11,6 +11,7 @@ import { CheckCircle2, ClipboardCheck, Loader2 } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
+import { plainDay } from '@/lib/myStorage'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { MEMBER_CHOICES, CLAIM_CHOICES, DATA_CHOICES, lastJobOf, quietOnes, saidOf, unanswered, whenOf } from '@/lib/labCheck'
 
@@ -200,7 +201,7 @@ export function LabCheckCard({ v, onChanged, onAnswered }) {
             <span className="inline-flex items-center gap-1 text-emerald-400">
               <CheckCircle2 className="h-3.5 w-3.5" /> Sent in {whenOf(sent.at)} by {sent.by}
             </span>
-          ) : `${qs.length - left} of ${qs.length} answered · please answer by ${v.closes}`}
+          ) : `${qs.length - left} of ${qs.length} answered · please answer by ${plainDay(v.closes)}`}
         </span>
       </div>
       {v.as === 'admin' && (

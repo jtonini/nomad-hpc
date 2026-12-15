@@ -28,11 +28,13 @@ def _times(end, wait_s, run_s):
     return ((start - timedelta(seconds=wait_s)).isoformat(), start.isoformat(), end.isoformat())
 
 
-def inject_stress_scenarios(db_path: str):
-    """Inject stress data into an existing demo database."""
+def inject_stress_scenarios(db_path: str, jobs: bool = True):
+    """Inject stress data into an existing demo database. ``jobs``: and the
+    scenarios' own jobs and queue readings (the Console's demo plans its
+    own, 1.83.0)."""
     conn = sqlite3.connect(db_path)
     try:
-        _inject(conn)
+        _inject(conn, jobs)
         conn.commit()
     finally:
         # Closed whatever happens: a failure left the database locked for
@@ -40,7 +42,7 @@ def inject_stress_scenarios(db_path: str):
         conn.close()
 
 
-def _inject(conn):
+def _inject(conn, jobs: bool = True):
     c = conn.cursor()
     now = datetime.now()
     random.seed(42)
@@ -67,7 +69,7 @@ def _inject(conn):
     # (Numbers of their own, replaced when the demo is made again: a second
     # run's duplicates used to undo all of this. Times that add up: submitted,
     # waited, started, ran, ended.)
-    for i in range(15):
+    for i in range(15 if jobs else 0):
         end = now - timedelta(hours=random.uniform(0, 48))
         c.execute("""INSERT OR REPLACE INTO jobs
             (job_id, cluster, user_name, partition, state, submit_time, start_time,
@@ -89,7 +91,7 @@ def _inject(conn):
              latency * 0.7, latency, latency * 1.5, 2.0, loss))
 
     # ── 4. Queue pressure ────────────────────────────────────────────
-    for h in range(6):
+    for h in range(6 if jobs else 0):
         ts = (now - timedelta(hours=h)).isoformat()
         c.execute("""INSERT INTO queue_state
             (timestamp, partition, pending_jobs, running_jobs, total_jobs)
@@ -97,7 +99,7 @@ def _inject(conn):
             (ts, "gpu", 85, 12, 97))  # 7x ratio, well above 2x threshold
 
     # High wait times on gpu partition jobs
-    for i in range(20):
+    for i in range(20 if jobs else 0):
         end = now - timedelta(hours=random.uniform(0, 12))
         wait = int(random.uniform(7200, 14400))  # 2-4 hours wait, above 1h threshold
         c.execute("""INSERT OR REPLACE INTO jobs

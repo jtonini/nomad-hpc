@@ -24,7 +24,7 @@ const TOOLTIP_STYLE = {
 // A wait: "0h" under a minute, then minutes, hours, and days past two.
 function formatWait(s) {
   if (s == null) return '\u2014'
-  if (s < 60) return '0h'
+  if (s < 60) return 'under a minute'          // not "0h" (1.83.0)
   const d = Math.floor(s / 86400)
   const h = Math.floor((s % 86400) / 3600)
   const m = Math.floor((s % 3600) / 60)

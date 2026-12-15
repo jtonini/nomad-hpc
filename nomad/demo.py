@@ -210,8 +210,12 @@ class DemoGenerator:
 class DemoDatabase:
     """Creates and populates a demo database."""
 
-    def __init__(self, db_path: str):
+    def __init__(self, db_path: str, days: int = 7):
         self.db_path = db_path
+        # The window the readings cover (1.83.0: the Console's demo, a month);
+        # past a week, read less often, so a month is no more rows than a week was.
+        self.days = days
+        self.every = 5 if days <= 7 else 10
         self._init_schema()
 
     def _init_schema(self):
@@ -361,11 +365,28 @@ class DemoDatabase:
         conn.commit()
         conn.close()
 
-    def write_nodes(self):
-        """Write demo cluster nodes."""
+    def write_nodes(self, layout=None, readings=None):
+        """Write demo cluster nodes. ``layout`` and ``readings`` (1.83.0, the
+        Console's demo: nomad.demo_schedule): the nodes as it lays them out,
+        and the node collector's readings over the window instead of one."""
         conn = sqlite3.connect(self.db_path)
         c = conn.cursor()
         now = datetime.now().isoformat()
+        if readings is not None:
+            for node in layout:
+                c.execute("""INSERT OR REPLACE INTO nodes
+                    (hostname, cluster, partition, status, cpu_count, gpu_count, memory_mb, last_seen)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (node["name"], "demo", node["partition"], "UP", node["cores"],
+                     node["gpus"], node["memory_gb"] * 1024, now))
+            c.executemany("""INSERT INTO node_state
+                (timestamp, node_name, state, cpus_total, cpus_alloc, cpu_load, memory_total_mb,
+                 memory_alloc_mb, memory_free_mb, cpu_alloc_percent, memory_alloc_percent, cluster,
+                 partitions, reason, gres, is_healthy)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'demo', ?, ?, ?, ?)""", readings)
+            conn.commit()
+            conn.close()
+            return
 
         for node in DEMO_CLUSTER["nodes"]:
             c.execute("""INSERT OR REPLACE INTO nodes
@@ -423,6 +444,57 @@ class DemoDatabase:
                  job.nfs_write_gb, job.local_write_gb * random.uniform(0.1, 0.5),
                  job.local_write_gb, job.nfs_ratio, 1 if job.req_gpus > 0 else 0,
                  job.health_score))
+        conn.commit()
+        conn.close()
+
+    def write_planned(self, planned, now: datetime, seed: int | None = None):
+        """The Console demo's jobs (1.83.0, nomad.demo_schedule), as each
+        stands now: ended as planned, running, or waiting; with what each
+        used (job_summary) and its accounting, as the collectors keep them."""
+        from nomad.demo_schedule import at_now, io_of
+        rnd = random.Random(seed)
+        site = DEMO_CLUSTER["name"]
+        conn = sqlite3.connect(self.db_path)
+        c = conn.cursor()
+        jobs, summaries, accounting = [], [], []
+        for j in planned:
+            state, end, run = at_now(j, now)
+            started = state != "PENDING"
+            wait = int((j.start - j.submit).total_seconds()) if started else None
+            ended = end is not None
+            jobs.append((j.job_id, site, j.user, j.partition, j.node if started else None, j.name, state,
+                         j.exit_code if ended else None, j.exit_signal if ended else None,
+                         j.failure_reason if ended else 0, j.submit.isoformat(timespec="seconds"),
+                         j.start.isoformat(timespec="seconds") if started else None,
+                         end.isoformat(timespec="seconds") if ended else None, j.cpus, j.mem_mb, j.gpus,
+                         j.limit_s, run, wait))
+            if started:
+                ran = run if ended else int((now - j.start).total_seconds())
+                accounting.append((j.job_id, site, j.user, "default", j.partition, state, ran, j.cpus,
+                                   j.mem_mb / 1024, j.gpus, ran / 3600 * j.cpus, ran / 3600 * j.gpus,
+                                   j.submit.isoformat(timespec="seconds")))
+            if ended:
+                nfs_w, local_w, io_wait, health, share = io_of(rnd, j)
+                asked_gb = j.mem_mb / 1024
+                peak = asked_gb * j.mem_used
+                avg_cpu = 100 * j.cpu_used
+                summaries.append((j.job_id, site, min(100.0, avg_cpu * rnd.uniform(1.05, 1.25)), peak, avg_cpu,
+                                  peak * rnd.uniform(0.6, 0.9), io_wait, nfs_w * rnd.uniform(0.1, 0.5), nfs_w,
+                                  local_w * rnd.uniform(0.1, 0.5), local_w, share, 1 if j.gpus else 0, health))
+        c.executemany("""INSERT OR REPLACE INTO jobs
+            (job_id, cluster, user_name, partition, node_list, job_name, state, exit_code, exit_signal,
+             failure_reason, submit_time, start_time, end_time, req_cpus, req_mem_mb, req_gpus,
+             req_time_seconds, runtime_seconds, wait_time_seconds)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", jobs)
+        c.executemany("""INSERT OR REPLACE INTO job_summary
+            (job_id, cluster, peak_cpu_percent, peak_memory_gb, avg_cpu_percent, avg_memory_gb,
+             avg_io_wait_percent, total_nfs_read_gb, total_nfs_write_gb, total_local_read_gb,
+             total_local_write_gb, nfs_ratio, used_gpu, health_score)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", summaries)
+        c.executemany("""INSERT OR REPLACE INTO job_accounting
+            (job_id, cluster, username, account, partition, state, elapsed_sec, alloc_cpus, mem_gb,
+             gpu_count, cpu_hours, gpu_hours, submit_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", accounting)
         conn.commit()
         conn.close()
 
@@ -495,7 +567,7 @@ class DemoDatabase:
         conn.commit()
         conn.close()
 
-    def write_gpu_stats(self, interval_minutes: int = 15):
+    def write_gpu_stats(self, interval_minutes: int = 15, busy=None, window=None):
         """Write a realistic GPU time series for GPU + energy monitoring.
 
         Generates DCGM-style samples across the job window (one every
@@ -504,6 +576,10 @@ class DemoDatabase:
         (P = idle_floor + (TDP - idle_floor) * util), so idle GPUs draw a
         realistic ~15% TDP floor rather than nothing -- which is what makes
         `nomad energy` show real, non-zero GPU idle waste.
+
+        ``busy`` (1.83.0, the Console's demo): busy(node, t), how many of a
+        node's GPUs jobs held then: those are busy and the rest idle, so the
+        GPUs' readings agree with the jobs; ``window``: (from, to).
         """
         conn = sqlite3.connect(self.db_path)
         c = conn.cursor()
@@ -547,6 +623,8 @@ class DemoDatabase:
             win_start = datetime.fromisoformat(str(row[0])) if row and row[0] else now - timedelta(days=7)
         except (ValueError, TypeError):
             win_end, win_start = now, now - timedelta(days=7)
+        if window is not None:
+            win_start, win_end = window
 
         gpu_nodes = [n for n in DEMO_CLUSTER["nodes"] if n["gpus"] > 0]
         step = timedelta(minutes=interval_minutes)
@@ -554,6 +632,7 @@ class DemoDatabase:
         tdp = _tdp(gpu_name)
         idle_floor = round(0.15 * tdp)
 
+        held_by = busy
         samples = []
         for node in gpu_nodes:
             for gpu_idx in range(node["gpus"]):
@@ -563,7 +642,11 @@ class DemoDatabase:
                     hours=random.uniform(1, 5) if busy else random.uniform(0.5, 6))
                 profile = random.choice(busy_profiles)
                 while t < win_end:
-                    if t >= block_end:                      # flip busy <-> idle
+                    if held_by is not None:                 # as the jobs held them
+                        was, busy = busy, gpu_idx < held_by(node["name"], t)
+                        if busy and not was:
+                            profile = random.choice(busy_profiles)
+                    elif t >= block_end:                    # flip busy <-> idle
                         busy = not busy
                         block_end = t + timedelta(
                             hours=random.uniform(1, 5) if busy else random.uniform(0.5, 6))
@@ -951,16 +1034,17 @@ class DemoDatabase:
              "cpu_count": 8,  "cpu_model": "Intel Xeon W-2145",     "ram_gb": 32, "disk_gb": 500},
         ]
 
-        base_time = datetime.now() - timedelta(days=7)
+        base_time = datetime.now() - timedelta(days=self.days)
+        samples = self.days * 24 * 60 // self.every
 
         for ws in workstations:
             ram_mb = ws["ram_gb"] * 1024
             disk_gb_total = ws["disk_gb"]
             cpu_count = ws["cpu_count"]
 
-            # Each workstation gets samples every 5 minutes for 7 days
-            for i in range(2016):  # 7 days * 288 samples/day (every 5 min)
-                sample_time = base_time + timedelta(minutes=i * 5)
+            # Each workstation gets samples every 5 minutes (10 past a week) over the window
+            for i in range(samples):
+                sample_time = base_time + timedelta(minutes=i * self.every)
                 hour = sample_time.hour
                 weekday = sample_time.weekday()
 
@@ -1058,7 +1142,7 @@ class DemoDatabase:
 
         conn.commit()
         conn.close()
-        print(f"    Workstation samples: {2016 * len(workstations)} (14 hosts x 7 days)")
+        print(f"    Workstation samples: {samples * len(workstations)} (14 hosts x {self.days} days)")
 
 
     def write_workstation_user_snapshot(self):
@@ -1094,12 +1178,14 @@ class DemoDatabase:
         c.execute("CREATE INDEX IF NOT EXISTS idx_wus_host_user_ts "
                   "ON workstation_user_snapshot(hostname, username, timestamp)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_wus_timestamp ON workstation_user_snapshot(timestamp)")
-        # (person, uid, machine, its cores, the cores they keep busy at work, a long run: (start day, hours, cores))
-        people = [("alice", 2001, "chem-ws03", 16, 0.6, (2, 40, 12)),
-                  ("charlie", 2003, "phys-ws02", 16, 1.2, None),
+        # (person, uid, machine, its cores, the cores they keep busy at work, a long run: (days before
+        # now, hours, cores)). The Grace Lab's people on its own two machines (1.83.0).
+        people = [("alice", 2001, "chem-ws03", 16, 0.6, (5, 40, 12)),
+                  ("charlie", 2003, "chem-ws04", 16, 1.2, None),
                   ("diana", 2004, "bio-ws01", 4, 0.4, None),
-                  ("eve", 2005, "chem-ws01", 8, 0.8, None)]
-        start = (datetime.now() - timedelta(days=7)).replace(minute=0, second=0, microsecond=0)
+                  ("eve", 2005, "chem-ws04", 16, 0.8, None)]
+        start = (datetime.now() - timedelta(days=self.days)).replace(minute=0, second=0, microsecond=0)
+        step = self.every
         rows = []
         for user, uid, host, cores, usual, run in people:
             cpu = 0.0
@@ -1110,20 +1196,21 @@ class DemoDatabase:
                 at_work = t.weekday() < 5 and 9 <= t.hour < 17
                 busy = 0.0
                 if run is not None:
-                    a = start + timedelta(days=run[0], hours=10)
+                    a = (datetime.now() - timedelta(days=run[0])).replace(hour=10, minute=0, second=0,
+                                                                         microsecond=0)
                     if a <= t < a + timedelta(hours=run[1]):
                         busy = run[2] * random.uniform(0.9, 1.0)
                 if busy or at_work:
-                    if not busy and t.hour == 9 and t.minute == 0:
+                    if not busy and t.hour == 9 and t.minute < step:
                         epoch = int(t.timestamp())          # a new login each morning: a new slice
                         cpu, peak = 0.0, 0
                     busy = busy or usual * random.uniform(0.3, 1.7)
-                    cpu += busy * 300 * 1_000_000
+                    cpu += busy * step * 60 * 1_000_000
                     mem = int(random.uniform(1.0, 4.0) * 2 ** 30) + (int(10 * 2 ** 30) if busy > 4 else 0)
                     peak = max(peak, mem)
                     rows.append((t.isoformat(), host, user, uid, epoch, int(cpu), int(cpu * 0.9), int(cpu * 0.1),
                                  mem, peak, 0, 0, random.randint(3, 40), "demo", "cgroup_v2", int(mem * 0.8)))
-                t += timedelta(minutes=5)
+                t += timedelta(minutes=step)
         c.executemany("""
             INSERT INTO workstation_user_snapshot (timestamp, hostname, username, uid, session_epoch,
                 cpu_usage_usec, cpu_user_usec, cpu_system_usec, memory_current_bytes, memory_peak_bytes,
@@ -1306,8 +1393,11 @@ class DemoDatabase:
         print(f"    Storage servers: {len(storage_servers)}, {2016 * len(storage_servers)} samples")
 
 
-    def write_queue_state(self):
-        """Write demo SLURM queue state data."""
+    def write_queue_state(self, planned=None, now: datetime | None = None):
+        """Write demo SLURM queue state data. ``planned`` (1.83.0, the
+        Console's demo): squeue's counts every 30 minutes over the window,
+        from the planned jobs (sent and not started: waiting; started and
+        not ended: running)."""
         import sqlite3 as _sqlite3
         conn = _sqlite3.connect(self.db_path)
         c = conn.cursor()
@@ -1322,6 +1412,32 @@ class DemoDatabase:
             )
         """)
         c.execute("CREATE INDEX IF NOT EXISTS idx_queue_ts ON queue_state(timestamp)")
+        if planned is not None:
+            now = now or datetime.now()
+            parts = sorted({j.partition for j in planned})
+            ev = []
+            for j in planned:
+                ev.append((j.submit, j.partition, 1, 0))
+                if j.start is not None:
+                    ev.append((j.start, j.partition, -1, 1))
+                    ev.append((j.start + timedelta(seconds=j.run_s), j.partition, 0, -1))
+            ev.sort(key=lambda e: e[0])
+            counts = {x: [0, 0] for x in parts}
+            t = (now - timedelta(days=self.days)).replace(minute=0, second=0, microsecond=0)
+            i, rows = 0, []
+            while t < now:
+                while i < len(ev) and ev[i][0] <= t:
+                    counts[ev[i][1]][0] += ev[i][2]
+                    counts[ev[i][1]][1] += ev[i][3]
+                    i += 1
+                rows += [(t.isoformat(timespec="seconds"), x, max(0, w), max(0, r), max(0, w) + max(0, r))
+                         for x, (w, r) in counts.items()]
+                t += timedelta(minutes=30)
+            c.executemany("INSERT INTO queue_state (timestamp, partition, pending_jobs, running_jobs, total_jobs) "
+                          "VALUES (?, ?, ?, ?, ?)", rows)
+            conn.commit()
+            conn.close()
+            return
 
         base_time = datetime.now() - timedelta(days=7)
         partitions = {
@@ -1677,19 +1793,23 @@ def with_nomads_tables(db_path) -> dict:
 
 
 def run_demo(
-    n_jobs: int = 1000,
+    n_jobs: int | None = 1000,
     days: int = 7,
     seed: int | None = None,
     launch_dashboard: bool = True,
     port: int = 5000,
     db_path: str | Path | None = None,
     clear: bool = True,
+    planned: bool = False,
 ) -> str:
     """
     Run NØMAÐ demo mode.
 
     Generates synthetic data and optionally launches the dashboard.
-    db_path: where (default ~/nomad_demo.db).
+    db_path: where (default ~/nomad_demo.db). ``planned`` (1.83.0, the
+    Console's demo): the jobs as the cluster would have run them, its nodes
+    read from them, and a condo (nomad.demo_schedule); n_jobs None: as many
+    as its people send.
     """
     db_path = Path(db_path) if db_path else get_demo_db_path()
 
@@ -1707,40 +1827,60 @@ def run_demo(
     print("  │                                         │")
     print("  └─────────────────────────────────────────┘")
     print()
-    print(f"  Generating {n_jobs} jobs over {days} days...")
+    if planned:
+        from nomad import demo_schedule as S
+        if seed is not None:
+            random.seed(seed)
+        now = datetime.now()
+        plan, held = S.plan(n_jobs, days, now, seed=seed)
+        n_jobs = len(plan)
+        print(f"  Planned {n_jobs} jobs over {days} days...")
+        db = DemoDatabase(str(db_path), days=days)
+        db.write_nodes(S.layout(), S.readings(held, days, now, seed=seed))
+        db.write_planned(plan, now, seed=seed)
+        db.write_interactive_sessions()
+        db.write_gpu_stats(busy=S.gpu_busy(held), window=(now - timedelta(days=days), now))
+        success = sum(1 for j in plan if j.state == "COMPLETED")
+        jobs = None
+    else:
+        print(f"  Generating {n_jobs} jobs over {days} days...")
+        generator = DemoGenerator(seed=seed)
+        jobs = generator.generate_jobs(n_jobs, days=days)
 
-    generator = DemoGenerator(seed=seed)
-    jobs = generator.generate_jobs(n_jobs, days=days)
-
-    db = DemoDatabase(str(db_path))
-    db.write_nodes()
-    db.write_jobs(jobs)
-    db.write_job_accounting(jobs)
-    db.write_interactive_sessions()
-    db.write_gpu_stats()
+        db = DemoDatabase(str(db_path))
+        db.write_nodes()
+        db.write_jobs(jobs)
+        db.write_job_accounting(jobs)
+        db.write_interactive_sessions()
+        db.write_gpu_stats()
+        success = sum(1 for j in jobs if j.failure_reason == 0)
     db.write_alerts()
     db.write_network_perf()
     db.write_workstation_state()
     db.write_workstation_user_snapshot()
     db.write_filesystems()
     db.write_storage_state()
-    db.write_queue_state()
+    if planned:
+        db.write_queue_state(plan, now)
+    else:
+        db.write_queue_state()
     db.write_iostat()
     db.write_mpstat()
     db.write_vmstat()
     db.write_cloud_metrics()
 
-    success = sum(1 for j in jobs if j.failure_reason == 0)
     print("\nGenerated:")
     print(f"  On-prem nodes: {len(DEMO_CLUSTER['nodes'])}")
     print(f"  Cloud instances: {len(DEMO_CLUSTER.get('cloud_instances', []))}")
     print(f"  Jobs:  {n_jobs}")
-    print(f"  Success rate: {success/n_jobs*100:.1f}%")
+    print(f"  Success rate: {success / max(1, n_jobs) * 100:.1f}%")
     print(f"\nDatabase: {db_path}")
     # Inject stress scenarios for Insight Engine
     try:
         from nomad.insights.inject_stress import inject_stress_scenarios
-        inject_stress_scenarios(str(db_path))
+        # The Console's demo plans its jobs and queue: the stress scenarios' own
+        # jobs and queue readings would stand beside them, with no nodes (1.83.0).
+        inject_stress_scenarios(str(db_path), jobs=not planned)
     except Exception:
         pass
     with_nomads_tables(db_path)              # every column the Console may ask for
@@ -1756,7 +1896,7 @@ def run_demo(
 # can show that targeted interventions measurably reduce energy waste --
 # the core result for the energy paper.
 
-def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None = None) -> dict:
+def make_console_demo(where, n_jobs: int | None = None, days: int = 30, seed: int | None = None) -> dict:
     """A demo the Console runs on (1.17.4, nomad.demo_cast): the demo
     cluster's data with the cast in it in WHERE/nomad_demo.db, and the
     cast's nomad.toml in WHERE/.config/nomad/nomad.toml, where a Console
@@ -1768,7 +1908,7 @@ def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None
     built beside the old one and put in its place at the end, so a run cut
     short leaves the last demo as it was."""
     import os
-    from nomad.demo_cast import TOML_MARK, add_cast, demo_toml, is_demo_db, write_policies
+    from nomad.demo_cast import REPORT_MARK, TOML_MARK, add_cast, demo_toml, is_demo_db, report_toml, write_policies
     where = Path(where).expanduser().resolve()
     homes = {Path.home().resolve()}
     try:
@@ -1813,18 +1953,25 @@ def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None
         # built): the Console's demo says what it made, once, instead.
         with contextlib.redirect_stdout(io.StringIO()):
             run_demo(n_jobs=n_jobs, days=days, seed=seed, launch_dashboard=False, db_path=building,
-                     clear=False)
+                     clear=False, planned=True)
         added = add_cast(building, seed=seed, days=days)
         with_nomads_tables(building)          # and the cast's tables, as nomad makes them
         # What happened in it (nomad.demo_world), with the new nomad.toml:
         # written where its Console will look.
         toml.parent.mkdir(parents=True, exist_ok=True)
         fresh.write_text(demo_toml(where=where), encoding="utf-8")
+        # The lab's condo (1.83.0): report.toml beside it, where the Console looks.
+        report = toml.with_name("report.toml")
+        if report.is_symlink() or (report.exists() and not report.read_text(encoding="utf-8").startswith(REPORT_MARK)):
+            raise ValueError(f"{report} is there and isn't the demo's: make the demo in another folder")
+        report_fresh = toml.with_name(".report.toml.building")
+        report_fresh.write_text(report_toml(where=where), encoding="utf-8")
         added["world"] = add_world(where, building, fresh)
         for x in ("-journal", "-wal", "-shm"):
             Path(f"{db}{x}").unlink(missing_ok=True)
         os.replace(building, db)              # a symlink there is replaced, not followed
         write_policies(where)
+        os.replace(report_fresh, report)
         os.replace(fresh, toml)
     except BaseException:
         # A first demo cut short leaves its folder as it found it: empty.
@@ -1838,6 +1985,7 @@ def make_console_demo(where, n_jobs: int = 1000, days: int = 7, seed: int | None
         raise
     finally:
         fresh.unlink(missing_ok=True)
+        toml.with_name(".report.toml.building").unlink(missing_ok=True)
         for name in scraps:
             (where / name).unlink(missing_ok=True)
     return {"dir": str(where), "db": str(db), "toml": str(toml), **added}

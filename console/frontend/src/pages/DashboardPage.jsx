@@ -207,8 +207,9 @@ function UnavailableNodes({ nodes, staff }) {
           <tr className="text-muted-foreground">
             <th className="text-left font-medium py-1 pr-4">Node</th>
             <th className="text-left font-medium py-1 pr-4">Cluster</th>
-            <th className="text-left font-medium py-1 pr-4">State</th>
-            <th className="text-left font-medium py-1">Reason</th>
+            <th className={cn('text-left font-medium py-1', staff && 'pr-4')}>State</th>
+            {/* Slurm's reason is staff's: an admin's free text can name people (the route leaves it out). */}
+            {staff && <th className="text-left font-medium py-1">Reason</th>}
           </tr>
         </thead>
         <tbody>
@@ -219,8 +220,8 @@ function UnavailableNodes({ nodes, staff }) {
                       className={cn(INLINE, LINK)}>{u.node}</Link>
               </td>
               <td className="py-1.5 pr-4 text-muted-foreground">{u.site}</td>
-              <td className={cn('py-1.5 pr-4', u.condition === 'down' ? 'text-red-400' : 'text-amber-400')}>{u.state}</td>
-              <td className="py-1.5 text-muted-foreground min-w-[10rem]" style={{ whiteSpace: 'normal' }}>{u.reason || '—'}</td>
+              <td className={cn('py-1.5', staff && 'pr-4', u.condition === 'down' ? 'text-red-400' : 'text-amber-400')}>{u.state}</td>
+              {staff && <td className="py-1.5 text-muted-foreground min-w-[10rem]" style={{ whiteSpace: 'normal' }}>{u.reason || '—'}</td>}
             </tr>
           ))}
         </tbody>

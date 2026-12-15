@@ -47,9 +47,15 @@ SUPPORT = "research-computing@demo.example"
 TEAM = "Demo Research Computing"
 # A node out of service now, and why (1.73.0).
 DRAINED = ("node03", "bad memory module: a new one is on its way")
+# The Grace Lab's condo (1.83.0): two nodes it bought, in a partition of its
+# own, lent to everyone else through the guest partition when it doesn't use
+# them (report.toml says whose it is: write_report_toml).
+CONDO = ("grace", ("node05", "node06"))
+GUEST_PARTITION = "condo"
 # The group each person's jobs run under (jobs.group_name, 1.73.0).
 JOB_GROUPS = {"alice": LAB_GROUP, "charlie": LAB_GROUP, "eve": LAB_GROUP, "grace": LAB_GROUP,
-              "bob": COURSE, "henry": COURSE, "diana": "physics-lab", "frank": "physics-lab"}
+              "bob": COURSE, "henry": COURSE, "diana": "physics-lab", "frank": "physics-lab",
+              "rosa": "biochem-lab", "tara": "biochem-lab", "sam": "data-science", "umar": "data-science"}
 # The demo's nomad.toml begins so: the only one `nomad demo --console` replaces.
 TOML_MARK = "# nomad.toml for the Console's demo (nomad demo --console): made-up people."
 
@@ -81,7 +87,11 @@ CAST = (
 NAMES = {"adam": "Adam Reyes", "alice": "Alice Moreau", "bob": "Bob Hughes", "charlie": "Charlie Okafor",
          "diana": "Diana Cruz", "eve": "Eve Lindqvist", "frank": "Frank Weber", "grace": "Grace Ames",
          "henry": "Henry Park", "ivy": "Ivy Novak", "jack": "Jack Ortiz", "kim": "Kim Ito", "olive": "Olive Grant",
-         "leo": "Leo Marsh", "mia": "Mia Santos", "omar": "Omar Haddad"}
+         "leo": "Leo Marsh", "mia": "Mia Santos", "omar": "Omar Haddad",
+         # Other departments' people on the cluster (1.83.0).
+         "rosa": "Rosa Lima", "sam": "Sam Becker", "tara": "Tara Nolan", "umar": "Umar Khan"}
+# Their groups: two people each, as a lab's or a programme's are.
+OTHERS = {"rosa": "biochem-lab", "tara": "biochem-lab", "sam": "data-science", "umar": "data-science"}
 
 
 def cast_dicts() -> list[dict]:
@@ -170,6 +180,9 @@ names = {{ grace = "Grace Ames" }}             # how its emails greet the PI
 [console.storage."{STORAGE_HOME[0]}"]
 note = "everyone's $HOME"
 
+[console.storage."{STORAGE_SCRATCH[0]}"]
+note = "the cluster's scratch"
+
 # What each machine is, shown beside its name (nomad 1.17.7)
 [console.machines."{SITE}"]
 note = "the demo's cluster"
@@ -227,6 +240,68 @@ remove_preview = ["id", "-nG", "{{netid}}"]
 {policies}"""
 
 
+# The cast's jobs now (what squeue would show), and others' beside them so
+# the nodes are busy as a cluster is: (user, partition, node, state, name,
+# cores, memory GB, GPUs, limit h, sent this long ago, started this long ago,
+# why it waits). The demo's other jobs are planned around these
+# (nomad.demo_schedule).
+NOW_JOBS = (
+    ("bob", "compute", "node02", "RUNNING", "assignment3", 4, 16, 0, 4, timedelta(hours=2, minutes=10),
+     timedelta(hours=2), None),
+    ("bob", "compute", None, "PENDING", "assignment3-big", 32, 128, 0, 8, timedelta(minutes=25), None, "Priority"),
+    ("eve", "gpu", "gpu02", "RUNNING", "train_unet", 8, 64, 2, 24, timedelta(hours=6), timedelta(hours=5), None),
+    ("alice", "highmem", None, "PENDING", "genome_align", 32, 400, 0, 48, timedelta(hours=1), None, "Resources"),
+    # Grace's own work, on the lab's own nodes.
+    ("grace", CONDO[0], CONDO[1][0], "RUNNING", "md_prod_rep3", 16, 32, 0, 12, timedelta(hours=3),
+     timedelta(hours=3), None),
+    # alice's 400 GB waits because the big-memory nodes are full.
+    ("diana", "highmem", "node07", "RUNNING", "genome_align", 48, 420, 0, 72, timedelta(hours=20),
+     timedelta(hours=19), None),
+    ("frank", "highmem", "node08", "RUNNING", "md_sim_big", 40, 380, 0, 48, timedelta(hours=9), timedelta(hours=8),
+     None),
+    ("charlie", "compute", "node04", "RUNNING", "relax_Fe2O3", 24, 96, 0, 24, timedelta(hours=4), timedelta(hours=4),
+     None),
+    # One that will never start: the job it waits for failed (My lab's
+    # Needs attention, 1.17.6).
+    ("charlie", "compute", None, "PENDING", "post_process", 4, 16, 0, 4, timedelta(days=2, hours=3), None,
+     "DependencyNeverSatisfied"),
+    ("frank", "gpu", "gpu01", "RUNNING", "inference", 8, 48, 1, 8, timedelta(hours=1, minutes=30),
+     timedelta(hours=1, minutes=20), None),
+)
+
+
+REPORT_MARK = "# report.toml for the Console's demo (nomad demo --console): made-up people."
+
+
+def report_toml(where=None) -> str:
+    """report.toml for the demo (1.83.0): the Grace Lab's condo on the demo
+    cluster (its own nodes, lent to everyone through the guest partition),
+    confirmed, so its pages show the lab's own nodes apart from the shared
+    ones. Reports, if anyone makes them, go in WHERE/reports."""
+    lab, nodes = CONDO
+    out = f"\nout_dir = {json.dumps(str(Path(where).resolve() / 'reports'))}" if where is not None else ""
+    return f"""{REPORT_MARK}
+
+[report.labs]
+institution = "{TEAM}"
+contact = "Questions: {SUPPORT}"
+mail_domain = "demo.example"{out}
+
+# The demo's database is a site's own: the cluster report.toml calls this-cluster.
+[report.clusters.this-cluster]
+label = "{SITE}"
+guest_partitions = ["{GUEST_PARTITION}"]
+
+[report.clusters.this-cluster.condos.{lab}]
+owner = "{lab}"
+partition = "{lab}"
+nodes = {json.dumps(",".join(nodes))}
+members = "group:{LAB_GROUP}"
+label = "{LAB_NAME}'s nodes"
+confirmed = true
+"""
+
+
 def _columns(conn, table) -> set:
     return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
@@ -276,7 +351,8 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                 conn.execute(f"UPDATE OR REPLACE {table} SET cluster = ? WHERE cluster = 'demo'", (SITE,))
         groups = [(u, LAB_GROUP, 4001) for u in LAB_MEMBERS] + \
                  [(u, FACULTY_GROUP, 4002) for u in FACULTY] + [("henry", COURSE, 2001)] + \
-                 [(u, "physics-lab", 3002) for u in ("diana", "frank")]
+                 [(u, "physics-lab", 3002) for u in ("diana", "frank")] + \
+                 [(u, g, 5001 if g == "biochem-lab" else 5002) for u, g in sorted(OTHERS.items())]
         for user, group, gid in groups:
             conn.execute("INSERT OR REPLACE INTO group_membership (username, group_name, gid, cluster) "
                          "VALUES (?, ?, ?, ?)", (user, group, gid, SITE))
@@ -312,45 +388,24 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
             if col not in cols:
                 conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {kind}")
 
-        def at(**kw):
-            return (now - timedelta(**kw)).isoformat()
+        def at(ago):
+            return (now - ago).isoformat(timespec="seconds") if ago is not None else None
 
-        # Numbers after the generated ones (and the stress scenarios' 7700000s).
-        top = conn.execute("SELECT MAX(CAST(job_id AS INTEGER)) FROM jobs "
-                           "WHERE job_id GLOB '[0-9]*' AND job_id NOT GLOB '*[^0-9]*'").fetchone()[0] or 0
-        first = max(int(top) + 1, 9000001)
-        # (user, partition, node, state, name, cpus, mem GB, gpus, limit h, submitted, started, reason)
-        now_jobs = [
-            ("bob", "compute", "node02", "RUNNING", "assignment3", 4, 16, 0, 4, at(hours=2, minutes=10),
-             at(hours=2), None),
-            ("bob", "compute", None, "PENDING", "assignment3-big", 32, 128, 0, 8, at(minutes=25), None, "Priority"),
-            ("eve", "gpu", "gpu02", "RUNNING", "train-model", 8, 64, 2, 24, at(hours=6), at(hours=5), None),
-            ("alice", "highmem", None, "PENDING", "genome_align", 32, 400, 0, 48, at(hours=1), None, "Resources"),
-            ("grace", "compute", "node05", "RUNNING", "simulation", 16, 32, 0, 12, at(hours=3), at(hours=3), None),
-            # Others' work, so the nodes are busy as a cluster is: alice's
-            # 400 GB waits because the big-memory nodes are full.
-            ("diana", "highmem", "node07", "RUNNING", "genome_align", 48, 420, 0, 72, at(hours=20),
-             at(hours=19), None),
-            ("frank", "highmem", "node08", "RUNNING", "md_sim", 40, 380, 0, 48, at(hours=9), at(hours=8), None),
-            ("charlie", "compute", "node04", "RUNNING", "dft_calc", 24, 96, 0, 24, at(hours=4), at(hours=4), None),
-            # One that will never start: the job it waits for failed (My
-            # lab's Needs attention, 1.17.6).
-            ("charlie", "compute", None, "PENDING", "post_process", 4, 16, 0, 4, at(days=2, hours=3), None,
-             "DependencyNeverSatisfied"),
-            ("frank", "gpu", "gpu01", "RUNNING", "inference", 8, 48, 1, 8, at(hours=1, minutes=30),
-             at(hours=1, minutes=20), None),
-        ]
-        for n, (user, part, node, state, name, cpus, mem, gpus, hours, sub, start, reason) in enumerate(now_jobs):
+        # The cast's jobs now (NOW_JOBS), numbered with the rest below.
+        for n, (user, part, node, state, name, cpus, mem, gpus, hours, sub, start, reason) in enumerate(NOW_JOBS):
             conn.execute(
-                "INSERT INTO jobs (job_id, cluster, user_name, partition, node_list, job_name, state, "
+                "INSERT OR REPLACE INTO jobs (job_id, cluster, user_name, partition, node_list, job_name, state, "
                 "submit_time, start_time, end_time, req_cpus, req_mem_mb, req_gpus, req_time_seconds, "
                 "runtime_seconds, wait_time_seconds, pending_reason, req_nodes, ready_since) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, 1, ?)",
-                (str(first + n), SITE, user, part, node, name, state, sub, start, cpus, mem * 1024, gpus,
-                 hours * 3600,
-                 int((datetime.fromisoformat(start) - datetime.fromisoformat(sub)).total_seconds())
-                 if start else None,
-                 reason, sub if reason in ("Priority", "Resources") else None))
+                (f"cast{n}", SITE, user, part, node, name, state, at(sub), at(start), cpus, mem * 1024, gpus,
+                 hours * 3600, int((sub - start).total_seconds()) if start is not None else None,
+                 reason, at(sub) if reason in ("Priority", "Resources") else None))
+        # Others' jobs still waiting now: for their turn, or for room on the big nodes.
+        conn.execute("UPDATE jobs SET pending_reason = CASE WHEN partition IN ('highmem', 'gpu') THEN 'Resources' "
+                     "ELSE 'Priority' END, ready_since = submit_time, req_nodes = 1 "
+                     "WHERE state = 'PENDING' AND pending_reason IS NULL")
+        renumbered = _renumber(conn)
 
         # The group each job ran under, as Slurm records it (1.73.0): the
         # lab's, the course's, the physics lab's; the stress scenarios' ML
@@ -367,26 +422,29 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
         # the running jobs hold, and nothing else.
         nodes = 0
         if "node_state" in tables:
-            from nomad.demo import DEMO_CLUSTER
+            from nomad.demo_schedule import layout
             held = {}
-            for _u, _p, node, state, _n, cpus, mem, gpus, _h, _s, _st, _r in now_jobs:
-                if node and state == "RUNNING":
-                    c, m, g = held.get(node, (0, 0, 0))
-                    held[node] = (c + cpus, m + mem * 1024, g + gpus)
+            for node, cpus, mem, gpus in conn.execute(
+                    "SELECT node_list, SUM(req_cpus), SUM(req_mem_mb), SUM(req_gpus) FROM jobs "
+                    "WHERE state = 'RUNNING' AND end_time IS NULL AND node_list IS NOT NULL GROUP BY node_list"):
+                held[node] = (cpus or 0, mem or 0, gpus or 0)
             stamp = now.isoformat()
             ncols = _columns(conn, "node_state")
-            for n in DEMO_CLUSTER["nodes"]:
+            for n in layout():
                 cpus, mem, _gpus = held.get(n["name"], (0, 0, 0))
                 cpus, total = min(cpus, n["cores"]), n["memory_gb"] * 1024
                 mem = min(mem, total)
                 state = "allocated" if cpus >= n["cores"] else "mixed" if cpus else "idle"
                 reason, healthy = None, 1
-                if n["name"] == DRAINED[0] and not cpus:
-                    # One node out of service now (1.73.0), as sinfo says it.
-                    state, reason, healthy = "drained", DRAINED[1], 0
+                if n["name"] == DRAINED[0]:
+                    # One node out of service now (1.73.0), as sinfo says it: draining
+                    # while its last jobs run.
+                    state, reason, healthy = "draining" if cpus else "drained", DRAINED[1], 0
                 row = {"timestamp": stamp, "node_name": n["name"], "state": state, "cpus_total": n["cores"],
                        "cpus_alloc": cpus, "cpu_load": round(cpus * rnd.uniform(0.7, 1.0), 2),
-                       "memory_total_mb": total, "memory_alloc_mb": mem, "memory_free_mb": total - mem,
+                       "memory_total_mb": total, "memory_alloc_mb": mem,
+                       # Jobs use part of what they hold; the system a little (as the readings before).
+                       "memory_free_mb": int(total - mem * rnd.uniform(0.35, 0.8) - total * rnd.uniform(0.03, 0.08)),
                        "cpu_alloc_percent": round(100 * cpus / n["cores"], 1),
                        "memory_alloc_percent": round(100 * mem / total, 1), "cluster": SITE,
                        "partitions": n["partition"], "gres": f"gpu:{n['gpus']}" if n["gpus"] else "",
@@ -436,20 +494,60 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
         conn.commit()
     finally:
         conn.close()
-    return {"groups": len(groups), "jobs_now": len(now_jobs), "node_readings": nodes, "moved_back": shifted,
-            "storage_owners": owners}
+    return {"groups": len(groups), "jobs_now": len(NOW_JOBS), "node_readings": nodes, "moved_back": shifted,
+            "renumbered": renumbered, "storage_owners": owners}
 
 
-# Who holds what on the demo's storage servers (1.17.6), as the storage_use
-# collector would have stored it: everyone's $HOME on nas-01, the Grace Lab's
-# own data on nas-02. (user, nas-01 /home GB now, a week ago, unchanged for a
-# year; nas-02 /data GB now, a week ago)
+def _renumber(conn) -> int:
+    """Every job numbered in the order it was sent (1.83.0), from the demo's
+    first number, a few apart (array tasks and other clusters share Slurm's
+    counter): the generated ones, the stress scenarios' and the cast's
+    alike, in every table that keeps a job's number."""
+    from nomad.demo_schedule import FIRST_ID
+    rows = conn.execute("SELECT job_id, cluster FROM jobs ORDER BY submit_time, job_id").fetchall()
+    rnd = random.Random(len(rows))
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS renumbered (old TEXT, site TEXT, new TEXT)")
+    conn.execute("DELETE FROM renumbered")
+    n, pairs = FIRST_ID, []
+    for jid, site in rows:
+        pairs.append((jid, site, str(n)))
+        n += rnd.choice((1, 1, 1, 2, 3))
+    conn.executemany("INSERT INTO renumbered (old, site, new) VALUES (?, ?, ?)", pairs)
+    conn.execute("CREATE INDEX IF NOT EXISTS temp.renumbered_old ON renumbered (old, site)")
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    for t in tables:
+        cols = _columns(conn, t)
+        if "job_id" not in cols:
+            continue
+        same = "r.site = t.cluster" if "cluster" in cols else "1"
+        # Through a mark first, so a new number never meets an old one still there.
+        conn.execute(f'UPDATE "{t}" AS t SET job_id = \'#\' || (SELECT r.new FROM renumbered r WHERE r.old = t.job_id '
+                     f'AND {same} LIMIT 1) WHERE EXISTS (SELECT 1 FROM renumbered r WHERE r.old = t.job_id AND {same})')
+        conn.execute(f'UPDATE "{t}" SET job_id = substr(job_id, 2) WHERE job_id LIKE \'#%\'')
+    conn.execute("DROP TABLE renumbered")
+    return len(pairs)
+
+
+# Who holds what on the demo's storage (1.17.6; 1.83.0 the lab's scratch
+# folder and its copy), as the storage_use collector would have stored it:
+# everyone's $HOME on nas-01; the Grace Lab's own folder on the cluster's
+# scratch; and its own NAS, nas-02, holding the lab's data and, each night, a
+# copy of that scratch folder (which keeps what was deleted there: it is a
+# little bigger). Sizes in GB (10**9 bytes).
 STORAGE_HOME = ("nas-01", "/home")
 STORAGE_LAB = ("nas-02", "/data")
-_HELD = (("alice", 1800, 1350, 1100, 900, 880), ("charlie", 420, 410, 40, 250, 240),
-         ("eve", 160, 150, 5, 60, 20), ("grace", 2600, 2590, 2000, 300, 300),
-         ("bob", 12, 9, 0, 0, 0), ("henry", 35, 35, 20, 0, 0), ("diana", 950, 940, 300, 0, 0),
-         ("frank", 610, 400, 100, 0, 0), ("olive", 18, 17, 10, 0, 0), ("adam", 25, 25, 15, 0, 0))
+STORAGE_COPY = ("nas-02", "/backup")
+STORAGE_SCRATCH = (SITE, "/scratch/grace-lab")
+SIZES_GB = {STORAGE_HOME: 50_000, STORAGE_LAB: 12_000, STORAGE_COPY: 12_000, STORAGE_SCRATCH: 20_000}
+# (user, $HOME now, a week ago, unchanged for a year; nas-02 /data now, a week
+# ago; scratch now, a week ago)
+_HELD = (("alice", 1800, 1350, 1100, 1400, 1380, 2600, 2100), ("charlie", 420, 410, 40, 600, 590, 900, 850),
+         ("eve", 160, 150, 5, 300, 220, 1200, 900), ("grace", 2600, 2590, 2000, 2300, 2300, 400, 400),
+         ("bob", 12, 9, 0, 0, 0, 0, 0), ("henry", 35, 35, 20, 0, 0, 0, 0), ("diana", 950, 940, 300, 0, 0, 0, 0),
+         ("frank", 610, 400, 100, 0, 0, 0, 0), ("olive", 18, 17, 10, 0, 0, 0, 0), ("adam", 25, 25, 15, 0, 0, 0, 0))
+# Everyone else's $HOME on nas-01 (it is everyone's), and the copy's extra: files gone from scratch.
+_OTHERS_HOME_GB = 24_500
+_COPY_EXTRA = 1.06
 
 
 def _storage_use(conn, now: datetime) -> int:
@@ -459,25 +557,33 @@ def _storage_use(conn, now: datetime) -> int:
     stamp, before = now.isoformat(), (now - timedelta(days=8)).isoformat()
     # And five weeks back (1.73.0): My storage compares with a month ago.
     month = (now - timedelta(days=35)).isoformat()
-    for (server, path), total in ((STORAGE_HOME, 40_000), (STORAGE_LAB, 4_000)):
-        i = 1 if path == "/home" else 4
-        used = sum(h[i] for h in _HELD)
-        # As big as the storage collector says the server is, when it does.
-        try:
-            row = conn.execute("SELECT total_bytes FROM storage_state WHERE hostname = ? "
-                               "ORDER BY timestamp DESC LIMIT 1", (server,)).fetchone()
-        except sqlite3.Error:
-            row = None
-        if row and row[0] and row[0] // gb > used:
-            total = row[0] // gb
+    lab = [h for h in _HELD if h[4] or h[6]]
+    used = {STORAGE_HOME: sum(h[1] for h in _HELD) + _OTHERS_HOME_GB,
+            STORAGE_LAB: sum(h[4] for h in _HELD),
+            STORAGE_COPY: round(sum(h[6] for h in lab) * _COPY_EXTRA),
+            STORAGE_SCRATCH: sum(h[6] for h in _HELD)}
+    # nas-02's two paths are one pool: its free space is theirs both.
+    nas_free = SIZES_GB[STORAGE_LAB] - used[STORAGE_LAB] - used[STORAGE_COPY]
+    for (server, path), total in SIZES_GB.items():
+        free = nas_free if server == STORAGE_LAB[0] else total - used[(server, path)]
         conn.execute("INSERT INTO storage_paths (timestamp, server, path, fs, total_bytes, used_bytes, "
                      "available_bytes, accounting) VALUES (?, ?, ?, 'zfs', ?, ?, ?, 1)",
-                     (stamp, server, path, total * gb, used * gb, (total - used) * gb))
-        conn.execute("INSERT INTO storage_reports (server, mode, started, finished, host, read_at, paths, owners) "
-                     "VALUES (?, 'usage', ?, ?, ?, ?, 1, ?)", (server, stamp, stamp, server, stamp, len(_HELD)))
+                     (stamp, server, path, total * gb, used[(server, path)] * gb, free * gb))
+    for server in sorted({k[0] for k in SIZES_GB}):
+        # nas-02 holds copies of the lab's scratch folder on /backup (nomad.toml's copy_of for it).
+        copies = json.dumps({STORAGE_COPY[1]: f"{STORAGE_SCRATCH[0]}:{STORAGE_SCRATCH[1]}"}) \
+            if server == STORAGE_COPY[0] else None
+        conn.execute("INSERT INTO storage_reports (server, mode, started, finished, host, read_at, paths, owners, "
+                     "copies) VALUES (?, 'usage', ?, ?, ?, ?, ?, ?, ?)",
+                     (server, stamp, stamp, server, stamp, sum(1 for k in SIZES_GB if k[0] == server),
+                      len(_HELD), copies))
+    _storage_servers_agree(conn, now, used, nas_free)
     n = 0
-    for user, home, home_was, old, lab, lab_was in _HELD:
-        for (server, path), now_gb, was_gb in ((STORAGE_HOME, home, home_was), (STORAGE_LAB, lab, lab_was)):
+    for user, home, home_was, old, data, data_was, scratch, scratch_was in _HELD:
+        places = ((STORAGE_HOME, home, home_was), (STORAGE_LAB, data, data_was),
+                  (STORAGE_SCRATCH, scratch, scratch_was),
+                  (STORAGE_COPY, round(scratch * _COPY_EXTRA), round(scratch_was * _COPY_EXTRA)))
+        for (server, path), now_gb, was_gb in places:
             if not now_gb:
                 continue
             for when, size in ((stamp, now_gb), (before, was_gb), (month, round(was_gb * 0.8))):
@@ -491,12 +597,20 @@ def _storage_use(conn, now: datetime) -> int:
                       home * 900, min(home, old * 1.2) * gb, old * gb, (now - timedelta(days=2)).isoformat()))
         # The lab's own NAS is scanned too (1.78.0): My lab's "What could be
         # cleaned up" shows its lines apart, and its room.
-        if lab:
+        if data:
             conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
                          "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
-                         ((now - timedelta(hours=6)).isoformat(), *STORAGE_LAB, user, user, lab * gb,
-                          lab * 500, lab * gb // 2, lab * gb // 4, (now - timedelta(days=9)).isoformat()))
+                         ((now - timedelta(hours=6)).isoformat(), *STORAGE_LAB, user, user, data * gb,
+                          data * 500, data * gb // 2, data * gb // 4, (now - timedelta(days=9)).isoformat()))
+        # And the lab's scratch folder: each person's folder in it.
+        if scratch:
+            conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                         "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
+                         ((now - timedelta(hours=5)).isoformat(), *STORAGE_SCRATCH, user, user, scratch * gb,
+                          scratch * 2200, scratch * gb // 5, scratch * gb // 12,
+                          (now - timedelta(hours=3 + 7 * len(user))).isoformat()))
     # Kim has left the Grace Lab (the lab check says so) and left her data in
     # her $HOME, untouched for over a year: the PI's to decide about (1.78.0).
     conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
@@ -507,6 +621,34 @@ def _storage_use(conn, now: datetime) -> int:
     return n
 
 
+def _storage_servers_agree(conn, now: datetime, used: dict, nas_free: int) -> None:
+    """The storage servers' own readings (storage_state: the NAS monitor)
+    as big and as full as the storage collector says nas-01 and nas-02 are,
+    growing to it over the readings (1.83.0: a lab's NAS said 29.5 TB free
+    on one page and 53.5 TB on another)."""
+    if "hostname" not in _columns(conn, "storage_state"):
+        return
+    gb = 10 ** 9
+    for server, total_gb, used_gb in (("nas-01", SIZES_GB[STORAGE_HOME], used[STORAGE_HOME]),
+                                      ("nas-02", SIZES_GB[STORAGE_LAB], SIZES_GB[STORAGE_LAB] - nas_free)):
+        rows = conn.execute("SELECT id, timestamp FROM storage_state WHERE hostname = ? ORDER BY timestamp",
+                            (server,)).fetchall()
+        if not rows:
+            continue
+        first = datetime.fromisoformat(rows[0][1])
+        span = max(1.0, (now - first).total_seconds())
+        for rid, ts in rows:
+            # About 2% less a week before (the lab's data grows), the same at the latest reading.
+            u = used_gb * (0.98 + 0.02 * min(1.0, (datetime.fromisoformat(ts) - first).total_seconds() / span))
+            conn.execute("UPDATE storage_state SET total_bytes = ?, used_bytes = ?, free_bytes = ?, "
+                         "usage_percent = ? WHERE id = ?",
+                         (total_gb * gb, int(u * gb), int((total_gb - u) * gb), round(100 * u / total_gb, 1), rid))
+        conn.execute("INSERT INTO storage_state (timestamp, hostname, storage_type, status, total_bytes, used_bytes, "
+                     "free_bytes, usage_percent) VALUES (?, ?, 'ZFS', 'online', ?, ?, ?, ?)",
+                     (now.isoformat(), server, total_gb * gb, used_gb * gb, (total_gb - used_gb) * gb,
+                      round(100 * used_gb / total_gb, 1)))
+
+
 # Backups another tool makes (1.79.0): a nightly copy to S3 of the faculty's
 # ~/backedup and ~/shared (on nas-01's /home), read by the backup_results
 # collector. Grace's and Henry's copies; three nights ago two of Henry's files
@@ -515,16 +657,17 @@ def _backups(conn, now: datetime) -> None:
     from nomad.collectors.backup_results import BackupResultsCollector
     BackupResultsCollector.migrate(conn)
     conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at) "
-                 "VALUES ('S3', ?, 'nas-01:/home', 30, 'hpc1', ?)",
-                 (json.dumps(["~/backedup", "~/shared"]), (now - timedelta(days=20)).isoformat(timespec="seconds")))
+                 "VALUES ('S3', ?, 'nas-01:/home', 30, ?, ?)",
+                 (json.dumps(["~/backedup", "~/shared"]), SITE,
+                  (now - timedelta(days=20)).isoformat(timespec="seconds")))
     today = now.replace(hour=0, minute=1, second=0, microsecond=0)
     if today > now:
         today -= timedelta(days=1)
     for back in range(7):
         start = today - timedelta(days=back)
         people = ["frank", "grace", "henry"]
-        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host) VALUES ('S3', ?, 3, ?, 'hpc1')",
-                     ((start + timedelta(minutes=1)).isoformat(timespec="seconds"), json.dumps(people)))
+        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host) VALUES ('S3', ?, 3, ?, ?)",
+                     ((start + timedelta(minutes=1)).isoformat(timespec="seconds"), json.dumps(people), SITE))
         for i, (user, files, mb) in enumerate((("grace", 4 if back % 2 else 0, 380), ("henry", 1, 12),
                                                ("frank", 0, 0))):
             if user == "frank" and back == 0:
@@ -534,31 +677,35 @@ def _backups(conn, now: datetime) -> None:
             conn.execute(
                 "INSERT INTO backup_results (system, user_name, finished_at, previous_run, uploaded, bytes, unchanged, "
                 "skipped, failed, errors, summary, ok, problem, read_at, host) "
-                "VALUES ('S3', ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, 'hpc1')",
+                "VALUES ('S3', ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?)",
                 (user, done, (start - timedelta(days=1)).isoformat(timespec="seconds"), files,
                  mb * 10 ** 6 if files else 0, 120, 2000, failed, int(not failed),
-                 f"{failed} files not copied" if failed else None, done))
-    # The Grace Lab's own NAS copies the lab's folder on hpc1's scratch each
-    # night (1.80.0, nomad-backup.py through the gate): each person's folders
-    # in it, read as their owner; four nights back, two files in Frank's
-    # folder were someone else's, private, and couldn't be read.
+                 f"{failed} files not copied" if failed else None, done, SITE))
+    # The Grace Lab's own NAS copies the lab's folder on the cluster's scratch
+    # each night (1.80.0, nomad-backup.py through the gate): each member's
+    # folders in it, read as their owner; four nights back, two files in
+    # Charlie's folder were someone else's, private, and couldn't be read.
+    scratch = f"{STORAGE_SCRATCH[0]}:{STORAGE_SCRATCH[1]}"          # the lab's scratch fileset, copied whole
     conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
-                 "VALUES ('nas-02', ?, 'hpc1:/scratch', 30, 'hpc1', ?, 'nomad')",
-                 (json.dumps(["/scratch/grace-lab"]), (now - timedelta(days=9)).isoformat(timespec="seconds")))
+                 "VALUES ('nas-02', ?, ?, 30, ?, ?, 'nomad')",
+                 (json.dumps([STORAGE_SCRATCH[1]]), scratch, SITE,
+                  (now - timedelta(days=9)).isoformat(timespec="seconds")))
+    members = [(h[0], h[6]) for h in _HELD if h[6]]
     for back in range(7):
         start = today - timedelta(days=back) - timedelta(minutes=20)
         done = (start + timedelta(minutes=95)).isoformat(timespec="seconds")
         conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
-                     "VALUES ('nas-02', ?, 3, ?, 'hpc1', '[]')", (done, json.dumps(["frank", "grace", "henry"])))
-        for user, files, mb, unchanged in (("grace", 12 if back % 3 else 0, 2400, 18_000),
-                                           ("frank", 30, 640, 9_500), ("henry", 2, 3, 700)):
-            failed = 2 if (user == "frank" and back == 4) else 0
+                     "VALUES ('nas-02', ?, ?, ?, ?, '[]')",
+                     (done, len(members), json.dumps(sorted(u for u, _gb in members)), SITE))
+        for k, (user, gb) in enumerate(members):
+            files = (12 + 7 * k) if (back + k + 1) % 3 else 0
+            failed = 2 if (user == "charlie" and back == 4) else 0
             conn.execute(
                 "INSERT INTO backup_results (system, user_name, finished_at, previous_run, uploaded, bytes, unchanged, "
                 "skipped, failed, errors, summary, ok, problem, read_at, host, unread) "
-                "VALUES ('nas-02', ?, ?, NULL, ?, ?, ?, 0, ?, 0, 1, ?, ?, ?, 'hpc1', 0)",
-                (user, done, files, mb * 10 ** 6 if files else 0, unchanged, failed, int(not failed),
-                 "2 files it couldn't read (someone else's)" if failed else None, done))
+                "VALUES ('nas-02', ?, ?, NULL, ?, ?, ?, 0, ?, 0, 1, ?, ?, ?, ?, 0)",
+                (user, done, files, files * 40 * 10 ** 6 if files else 0, gb * 9, failed, int(not failed),
+                 "2 files it couldn't read (someone else's)" if failed else None, done, SITE))
 
 
 def is_demo_db(db_path) -> bool:
@@ -583,5 +730,5 @@ def is_demo_db(db_path) -> bool:
     return bool(row and row[0] == "nomad demo --console")
 
 
-__all__ = ["CAST", "COURSE", "DEMO_INFO", "TOML_MARK", "LAB_GROUP", "LAB_MEMBERS", "Person", "add_cast",
-           "cast_dicts", "demo_toml", "is_demo_db", "term_start"]
+__all__ = ["CAST", "CONDO", "COURSE", "DEMO_INFO", "NOW_JOBS", "REPORT_MARK", "TOML_MARK", "LAB_GROUP",
+           "LAB_MEMBERS", "Person", "add_cast", "cast_dicts", "demo_toml", "is_demo_db", "report_toml", "term_start"]

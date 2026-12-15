@@ -248,14 +248,7 @@ def lab_figures(lab, people: set, jobs: list, t0, t1, now, *, ceilings, names, l
 def _local_name(settings, nomad_config: dict | None) -> str:
     """What a site's own database (no source_site) is called: as the condo
     reports call it when report.toml names it, else nomad.toml's cluster."""
-    name = discover.local_name(settings, nomad_config)
-    if name != discover.LOCAL or discover.LOCAL in (getattr(settings, "clusters", {}) or {}):
-        return name
-    cfg = nomad_config or {}
-    for got in (((cfg.get("general") or {}).get("cluster_name")), ((cfg.get("cluster") or {}).get("name"))):
-        if isinstance(got, str) and got.strip():
-            return got.strip()
-    return name
+    return discover.local_label(settings, nomad_config)
 
 
 def build(conn: sqlite3.Connection, settings: Settings, t0: datetime, t1: datetime, *,

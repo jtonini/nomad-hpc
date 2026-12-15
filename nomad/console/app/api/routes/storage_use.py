@@ -149,7 +149,8 @@ async def storage_holders(server: str, path: str, kind: str = "user", days: int 
         return e.answer
     s = next((x for x in meta["servers"] if x["server"] == server), {})
     p = next((x for x in s.get("paths", []) if x["path"] == path), {})
-    return dict(t, rows=_with_jobs(t["rows"], jobs), copy_of=s.get("copy_of"), covers=p.get("covers"))
+    return dict(t, rows=_with_jobs(t["rows"], jobs), copy_of=p.get("copy_of", s.get("copy_of")),
+                copy_of_path=p.get("copy_of_path"), covers=p.get("covers"))
 
 
 async def _allowed_or_403_without_data(caller: dict) -> None:

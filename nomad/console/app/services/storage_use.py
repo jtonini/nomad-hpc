@@ -83,6 +83,11 @@ def servers(db) -> dict:
                 "server": p["server"], "copy_of": p.get("copy_of"), "paths": [],
                 "usage": r.get("usage"), "scan": r.get("scan"), "sites": r.get("sites") or []})
             s["paths"].append(dict(p, coverage=views.coverage(conn, p["server"], p["path"])))
+        # A server holds copies when all its paths do (1.83.0): one path's copies
+        # (nomad.toml's copies) made the server's other paths copies too.
+        for s in out.values():
+            if any(x.get("copy_of") != s["copy_of"] for x in s["paths"]):
+                s["copy_of"] = None
         return {"servers": list(out.values())}
 
 
@@ -152,15 +157,17 @@ def gather(meta: dict, tables: dict, names, jobs: dict) -> list:
                                                 "last_job": jobs.get(r["name"])})
                 key = (s["server"], p.get("covers") or p["path"])
                 same = e["_counted"].get(key)
-                e["paths"].append({"server": s["server"], "path": p["path"], "copy_of": s.get("copy_of"),
-                                   "covers": p.get("covers"), "same_as": same, "by_scan": t["by_scan"],
+                # Each path's own copy_of (its copies entry, else its server's).
+                copy_of = p.get("copy_of", s.get("copy_of"))
+                e["paths"].append({"server": s["server"], "path": p["path"], "copy_of": copy_of,
+                                   "copy_of_path": p.get("copy_of_path"), "covers": p.get("covers"), "same_as": same, "by_scan": t["by_scan"],
                                    "as_of": t["as_of"], "compared_with": t["compared_with"],
                                    "used_bytes": r["used_bytes"], "change_bytes": r["change_bytes"],
                                    "new": r["new"], "soft_bytes": r["soft_bytes"], "hard_bytes": r["hard_bytes"],
                                    "quotas": r["quotas"], "scan": r["scan"]})
                 if same is None:
                     e["_counted"][key] = p["path"]
-                    if s.get("copy_of"):
+                    if copy_of:
                         e["copies_bytes"] += r["used_bytes"] or 0
                     else:
                         e["total_bytes"] += r["used_bytes"] or 0

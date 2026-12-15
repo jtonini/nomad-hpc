@@ -11,7 +11,10 @@ const DAY = 86400000
 
 function at(t) {
   if (!t) return null
-  const d = new Date(String(t).replace(' ', 'T'))
+  // A day alone ("2027-01-05") is that day here, not midnight in UTC (1.83.0:
+  // west of Greenwich it read as the day before).
+  const s = String(t).replace(' ', 'T')
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00` : s)
   return Number.isNaN(d.getTime()) ? null : d
 }
 

@@ -32,6 +32,7 @@ import { accountWords, askFor, have, list, missing } from '@/lib/accounts'
 import { homeLine as accountLine } from '@/lib/labAccounts'
 
 import { q, jobLink, isRunning, ago, waitWords, asked, timeNow, outcome, endedWhat, nodesOf, groupEnded } from '@/lib/jobs'
+import { plainDay } from '@/lib/myStorage'
 
 function greeting(now = new Date()) {
   const h = now.getHours()
@@ -250,10 +251,8 @@ function GettingStarted({ accounts, submitOpen }) {
   )
 }
 
-const day = (t) => {
-  const d = t ? new Date(String(t).replace(' ', 'T')) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : null
-}
+// A day alone is that day here, not midnight in UTC (1.83.0: "open until Jan 4" for Jan 5).
+const day = (t) => (t ? plainDay(t) : null)
 
 // My lab (fix 133): for a PI or a lab's research assistant, their lab first,
 // and this term's check of who is in it while it is open.

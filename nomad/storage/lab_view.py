@@ -163,10 +163,14 @@ def _mark_backups(conn, out: dict, now: datetime) -> None:
             night = nights.get(name)
             if not night or s["place"] != f"{r['server']}:{r['path']}":
                 continue
-            mine = [c for c in backups.folders_of(s) if c in {f"{r['path'].rstrip('/')}/{t}" for t in r["folders"]}]
+            here = r["path"].rstrip("/") or "/"
+            # A folder of the line's, or the line's whole path (1.83.0: a lab's own
+            # scratch fileset, copied whole: every folder on it).
+            whole = [c for c in backups.folders_of(s) if c.rstrip("/") == here]
+            mine = whole or [c for c in backups.folders_of(s) if c in {f"{here}/{t}" for t in r["folders"]}]
             if not mine:
                 continue
-            rest = len(r["folders"]) > len(mine)
+            rest = not whole and len(r["folders"]) > len(mine)
             r["backup"] = {"system": name, "covers": mine, "at": night["finished_at"], "ok": night["ok"],
                            "late": night["late"], "problem": night["problem"], "folders": True,
                            "said": f"{name}: {', '.join(mine)}" + (" only" if rest else "")}

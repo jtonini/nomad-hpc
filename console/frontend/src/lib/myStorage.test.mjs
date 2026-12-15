@@ -84,3 +84,10 @@ test('the other ruler, in a few words', () => {
   assert.equal(otherRulerShort(33.5e12, true), '33.5 TB as disks are sold')
   assert.equal(otherRulerShort(500, false), null)
 })
+
+test('a day alone is that day here, wherever here is', () => {
+  const now = new Date(2026, 11, 15, 14, 0)
+  assert.equal(plainDay('2027-01-05', now), new Date(2027, 0, 5).toLocaleDateString(undefined,
+    { month: 'short', day: 'numeric', year: 'numeric' }))
+  assert.equal(shortDay('2026-12-14', now), 'yesterday')
+})

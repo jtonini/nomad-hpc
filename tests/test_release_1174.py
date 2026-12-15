@@ -127,7 +127,8 @@ def test_the_nodes_hold_what_the_running_jobs_hold(made):
     for name, (cpus, mem, free, total, pct, state) in nodes.items():
         want = held.get(name, (0, 0))
         assert (cpus, mem) == (want[0], min(want[1], total)), name
-        assert free == total - mem and pct is not None
+        # 1.83.0: free as the kernel says it, jobs using part of what they hold
+        assert 0 < free <= total - mem * 0.35 and pct is not None
         assert (state in ("idle", "drained")) == (cpus == 0), name
     # 1.73.0: one node out of service, and why
     assert nodes["node03"][-1] == "drained"
@@ -433,14 +434,19 @@ def test_now_is_after_every_reading_and_nothing_is_after_it(made):
         if "timestamp" in {r[1] for r in c.execute(f'PRAGMA table_info("{t}")')}:
             latest = c.execute(f'SELECT MAX(timestamp) FROM "{t}"').fetchone()[0]
             assert latest is None or datetime.fromisoformat(latest) <= datetime.fromisoformat(made_at), t
-    # the newest node reading is the cast's: node02 holds bob's 4 CPUs
+    # the newest node reading is the cast's: node02 holds what the jobs running there hold, bob's 4 CPUs
+    # among them (1.83.0: others' planned jobs run beside the cast's)
     row = c.execute("SELECT cpus_alloc FROM node_state WHERE node_name = 'node02' "
                     "ORDER BY timestamp DESC LIMIT 1").fetchone()
-    assert row[0] == 4
-    # and the queue now is the jobs': gpu has eve's and frank's running, none waiting
+    held = c.execute("SELECT SUM(req_cpus) FROM jobs WHERE node_list = 'node02' AND state = 'RUNNING' "
+                     "AND end_time IS NULL").fetchone()[0]
+    assert row[0] == min(32, held) and held >= 4
+    # and the queue now is the jobs': gpu's running and waiting as the jobs table has them
     q = c.execute("SELECT running_jobs, pending_jobs FROM queue_state WHERE partition = 'gpu' "
                   "ORDER BY timestamp DESC LIMIT 1").fetchone()
-    assert q == (2, 0)
+    want = c.execute("SELECT SUM(state = 'RUNNING'), SUM(state = 'PENDING') FROM jobs WHERE partition = 'gpu' "
+                     "AND end_time IS NULL").fetchone()
+    assert q == want and q[0] >= 2
 
 
 def test_the_demos_now_steps_past_a_reading_in_the_same_second(tmp_path):

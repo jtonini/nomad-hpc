@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.83.0 (December 2026)
+
+- **The demo, ready for a tutorial.** `nomad demo` makes a month of jobs
+  (`--days`, default 30), run as a cluster would have run them: each job
+  waits until a node of its partition has its cores, memory and GPUs free,
+  and the nodes are read every ten minutes from what the jobs hold, so
+  "when it's busiest", what the nodes could have run and who waited for
+  room agree with the jobs (before, a node could hold ten times its cores:
+  "held on average 383 of the 173 cores"). Jobs are numbered in the order
+  they were sent and named as people name them (`align_S03`, not
+  `simulation_1693`); twelve people in five groups send work, more on
+  weekday afternoons. The Grace Lab has a condo (two nodes of its own, lent
+  to everyone else), so Cluster use shows its own nodes apart from the
+  shared ones; its storage tells one story: its folder on the cluster's
+  scratch, and its own NAS holding its data and a nightly copy of that
+  folder, with the same free space on every page.
+- **Cluster use names a single cluster** as nomad.toml does (`[general]
+  cluster_name`), not "this-cluster", where report.toml doesn't name it.
+- **Job tables say how a job ended in words**: "Finished", "Time limit",
+  "Out of memory", "Waiting", not Slurm's COMPLETED or OUT_OF_MEMORY
+  (Slurm's name is in the cell's tip). Queue waits says "under a minute",
+  not "0h".
+- **Copies:** a server where only one path holds copies (`copies` in its
+  settings) no longer has its other paths counted as copies on My storage
+  and My lab. A NAS backup that copies a whole path (a lab's scratch
+  folder) covers every folder on it in My lab's "What could be cleaned
+  up".
+- **Workstations:** each machine in the list has a line under its name: who
+  is logged in, its cores busy, its memory in use.
+- **Dates:** a day given alone (a lab check's last day) is no longer shown
+  as the day before west of Greenwich ("open until Jan 4" for Jan 5). The
+  Overview's list of nodes out of service shows Slurm's reason only to
+  staff, and no empty column to others.
+
 ## v1.82.0 (December 2026)
 
 - **The menu says what waits for you.** Beside a menu item, a few words

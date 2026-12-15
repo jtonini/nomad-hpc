@@ -67,6 +67,20 @@ def local_name(settings, nomad_config: dict | None = None) -> str:
     return hits[0] if len(hits) == 1 else LOCAL
 
 
+def local_label(settings, nomad_config: dict | None = None) -> str:
+    """What pages call a site's own database (1.83.0): as report.toml names
+    it (local_name), else nomad.toml's cluster ([general] cluster_name,
+    [cluster] name), so a single cluster isn't shown as "this-cluster"."""
+    name = local_name(settings, nomad_config)
+    if name != LOCAL or LOCAL in (getattr(settings, "clusters", {}) or {}):
+        return name
+    cfg = nomad_config or {}
+    for got in (((cfg.get("general") or {}).get("cluster_name")), ((cfg.get("cluster") or {}).get("name"))):
+        if isinstance(got, str) and got.strip():
+            return got.strip()
+    return name
+
+
 def node_sites(conn, since: datetime | None = None) -> list[str | None]:
     """The sites with node readings since ``since`` (60 days ago) ([None]
     for a site's own database)."""

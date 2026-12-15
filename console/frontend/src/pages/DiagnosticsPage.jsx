@@ -20,6 +20,7 @@ import {
   CheckCircle2, XCircle, ChevronRight, ChevronDown, ArrowRight, FlaskConical, Lock, Users, PieChart,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { machineLine } from '@/lib/workstations'
 import { isStaff, startPiView } from '@/lib/session'
 import { InfoTip } from '@/components/common/InfoTip'
 import { diskColour, fmtBytes } from '@/lib/disks'
@@ -640,8 +641,13 @@ function WorkstationTab({ labels = {}, lab = false }) {
                       picked === `${ws.site}:${ws.hostname}` ? 'bg-brand-500/10' : 'hover:bg-muted/30'
                     )}>
                       <div className="flex items-center justify-between gap-2">
-                        <MachineName name={ws.hostname} shown={machineName(ws)} under
-                                     className="min-w-0 text-sm font-medium" labelClassName="block truncate" />
+                        <div className="min-w-0">
+                          <MachineName name={ws.hostname} shown={machineName(ws)} under
+                                       className="min-w-0 text-sm font-medium" labelClassName="block truncate" />
+                          {machineLine(ws, lateAfter) && (
+                            <div className="text-xs text-muted-foreground">{machineLine(ws, lateAfter)}</div>
+                          )}
+                        </div>
                         <span className={cn('inline-flex items-center gap-1.5 text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap', badge(ws).cls)}>
                           {badge(ws).quiet && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />}
                           {badge(ws).text}

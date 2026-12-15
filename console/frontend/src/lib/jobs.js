@@ -105,6 +105,16 @@ export function endWord(state) {
   const s = String(state || '').split(' ')[0]
   return END_WORDS[s] || (s ? s[0] + s.slice(1).toLowerCase().replace(/_/g, ' ') : 'Ended')
 }
+// Any job state in a table's cell (1.83.0): running and waiting as the
+// pages say them, an end as endWord; Slurm's name goes in the cell's tip.
+const NOW_WORDS = {
+  RUNNING: 'Running', PENDING: 'Waiting', SUSPENDED: 'Suspended', COMPLETING: 'Finishing',
+  CONFIGURING: 'Starting', REQUEUED: 'Requeued', STOPPED: 'Stopped',
+}
+export function stateWord(state) {
+  const s = String(state || '').split(' ')[0].toUpperCase()
+  return NOW_WORDS[s] || endWord(s)
+}
 export const STATE_COLORS = {
   COMPLETED: '#22c55e',
   FAILED: '#ef4444',

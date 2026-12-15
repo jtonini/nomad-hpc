@@ -41,7 +41,7 @@ import {
 import { useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
 import { viewingAs, currentUser, isStaff } from '@/lib/session'
-import { jobLink } from '@/lib/jobs'
+import { jobLink, stateWord } from '@/lib/jobs'
 import { fastestFirst } from '@/lib/where'
 import { freeName } from '@/lib/names'
 import {
@@ -1004,7 +1004,7 @@ function JobsThere({ site, tick, focus }) {
                       )}
                       <div className="text-xs text-muted-foreground sm:hidden">{[`${j.time} / ${j.limit}`, j.where].filter(Boolean).join(' · ')}</div>
                     </td>
-                    <td className="px-3 py-2">{j.state}</td>
+                    <td className="px-3 py-2" title={j.state}>{stateWord(j.state)}</td>
                     <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{j.time} / {j.limit}</td>
                     <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{j.where}</td>
                     <td className="px-3 py-2 text-right">

@@ -312,6 +312,8 @@ def share(conn: sqlite3.Connection | None, config: dict | None, netid: str | Non
     for site in sites:
         cname = site if site is not None else local
         cc = condos.cluster(cname) if condos is not None else ClusterCondos(name=cname)
+        # A site's own database: called as nomad.toml calls its cluster, not "this-cluster" (1.83.0).
+        shown = cc.label or (discover.local_label(condos, config) if site is None else cname)
         found = discover.find(discover.read_nodes(conn, site, until=now), cc.guest_partitions)
         read = _nodes_in(conn, site, lo, hi)
         universe = set(read) | set(found.nodes)
@@ -380,7 +382,7 @@ def share(conn: sqlite3.Connection | None, config: dict | None, netid: str | Non
         done = []
         for g, how, people in labs:
             entry, finish = _cluster(
-                _Where(cname, cc.shown, site, found, stale, universe, condo_nodes, ctxs[g].own, cores_of, gpus_of),
+                _Where(cname, shown, site, found, stale, universe, condo_nodes, ctxs[g].own, cores_of, gpus_of),
                 ctxs[g], claims, outsider, (part_of, pieces, exempt), hours, site_spans, jobs, lo, site_hi,
                 min_others)
             if site_hi < hi:

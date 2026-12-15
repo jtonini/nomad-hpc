@@ -20,6 +20,7 @@ import { NodeActions } from '@/components/NodeActions'
 import { isAdmin, viewingAs } from '@/lib/session'
 import { liveFit, TONE } from '@/lib/fit'
 import { USE_HELP, coresLine, memoryLine } from '@/lib/nodeUse'
+import { stateWord } from '@/lib/jobs'
 
 const when = (t) => {
   if (!t) return '—'
@@ -254,8 +255,9 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
                       <Link to={personLink(j.user_name)} className="hover:text-brand-400">{j.user_name}</Link>
                     </td>
                     </>)}
-                    <td className={cn('px-2.5 py-1.5', (j.state || '').toUpperCase() === 'COMPLETED' ? 'text-muted-foreground' : 'text-red-400')}>
-                      {j.state}
+                    <td className={cn('px-2.5 py-1.5', (j.state || '').toUpperCase() === 'COMPLETED' ? 'text-muted-foreground' : 'text-red-400')}
+                        title={j.state}>
+                      {stateWord(j.state)}
                     </td>
                     <td className="px-2.5 py-1.5 text-right text-muted-foreground">{when(j.end_time)}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">{duration(j.runtime_seconds)}</td>

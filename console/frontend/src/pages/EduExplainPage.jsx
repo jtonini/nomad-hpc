@@ -16,7 +16,7 @@ import { JobsNow, nowUrl } from '@/components/JobsNow'
 import { stateWords as stateWord } from '@/components/layout/Search'
 import { currentUser, isStaff, viewingAs } from '@/lib/session'
 import { DIM_HELP, LEVELS, jobOverallHelp } from '@/lib/help'
-import { q, parse, span, ago, waitWords, asked, outcome, jobLink, runWords, sameJob, PAUSED, FINISHING, jobNumber, isEarlier } from '@/lib/jobs'
+import { q, parse, span, ago, waitWords, asked, outcome, jobLink, runWords, sameJob, PAUSED, FINISHING, jobNumber, isEarlier, stateWord as tableWord } from '@/lib/jobs'
 import { coreFit, memFit, liveFit, TONE } from '@/lib/fit'
 import { askGate } from '@/lib/gate'
 import { gateJob } from '@/lib/practice'
@@ -216,7 +216,7 @@ function JobHead({ j }) {
         {j.site && <> · Cluster: <span className="text-foreground font-medium">{j.site}</span></>}
         {j.partition && <> · Partition: {j.partition}</>}
       </div>
-      <div>State: <span className="text-foreground font-medium">{j.state}</span>{j.job_name ? <> · {j.job_name}</> : null}</div>
+      <div>State: <span className="text-foreground font-medium" title={j.state}>{tableWord(j.state)}</span>{j.job_name ? <> · {j.job_name}</> : null}</div>
       {j.end_time && <JobTimes j={j} />}
     </div>
   )
@@ -506,7 +506,7 @@ export function JobDetail({ jobId, site, submit, onReady }) {
           {(site || data.cluster) && <> · Cluster: <span className="text-foreground font-medium">{site || data.cluster}</span></>}
           {' '}· Partition: {data.partition}
         </div>
-        <div>State: <span className="text-foreground font-medium">{data.state}</span></div>
+        <div>State: <span className="text-foreground font-medium" title={data.state}>{tableWord(data.state)}</span></div>
         <JobTimes j={facts.data?.job || j} />
       </div>
 
@@ -871,8 +871,8 @@ export function EduExplainPage() {
                     </td>
                   )}
                   <td className="hidden lg:table-cell px-3 py-2 text-xs truncate max-w-[220px]" title={j.job_name}>{j.job_name}</td>
-                  {/* "CANCELLED by 238474": the word, the rest in its tip (fix 86: room for Used). */}
-                  <td className="hidden sm:table-cell px-3 py-2 text-xs" title={j.state}>{String(j.state || '').split(' ')[0]}</td>
+                  {/* "CANCELLED by 238474": the word, Slurm's in its tip (fix 86: room for Used; 1.83.0 plain words). */}
+                  <td className="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap" title={j.state}>{tableWord(j.state)}</td>
                   <td className="hidden xl:table-cell px-3 py-2 text-xs whitespace-nowrap text-muted-foreground">{whenShort(startOf(j)) || '\u2014'}</td>
                   <td className="hidden md:table-cell px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
                       title={Number.isFinite(j.runtime_seconds) ? `ran ${span(j.runtime_seconds / 60)}` : undefined}>

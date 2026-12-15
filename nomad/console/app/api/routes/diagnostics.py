@@ -213,9 +213,14 @@ async def workstation_diagnostics(hostname: str = None, hours: int = 24,
     # back then as if it were now.
     key = await site_key("workstation_state")
     site_sql = f", w.{key} AS site" if key else ", NULL AS site"
+    # How each machine was at that reading (1.83.0), for a line under its name: how many
+    # people were logged in, its cores busy, its memory in use.
+    have = await table_columns("workstation_state")
+    figures = "".join(f", w.{c}" for c in ("users_logged_in", "cpu_count", "cpu_idle_pct", "memory_used_mb",
+                                          "memory_total_mb") if c in have)
     rows = await query(
         "SELECT DISTINCT w.hostname, w.department, w.status, w.timestamp AS last_seen"
-        + site_sql + " FROM workstation_state w "
+        + figures + site_sql + " FROM workstation_state w "
         + await latest_snapshot_join("workstation_state", "w") +
         "ORDER BY w.department, w.hostname"
     )

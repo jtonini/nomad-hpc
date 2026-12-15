@@ -29,11 +29,19 @@ in yet, the storage server, the condo on another school's cluster and its
 check, the student with another username there, and the settings file it
 would write. Nothing is written, started or sent.
 
-What is in it: a made-up cluster of ten nodes (GPUs among them) with a week
-of jobs of every kind (well sized, oversized, failed, out of memory, waiting
-long), department workstations, storage servers, JupyterHub and RStudio, a
-little cloud use, and trouble put in on purpose (a scratch disk filling, GPU
-jobs out of memory, a long GPU queue). And what has happened in it: a
+What is in it: a made-up cluster of ten nodes (GPUs among them, and two
+nodes that are the Grace Lab's own condo, lent to everyone else when it
+doesn't use them) with a month of jobs of every kind (well sized, oversized,
+failed, out of memory, waiting long), run as a cluster would have run them:
+each job waited until a node had room for it, and the nodes were read every
+ten minutes, so when the cluster is busiest, what its nodes could have run
+and who waited for room all agree with the jobs. Twelve people send work:
+the Grace Lab, CS 101, a physics lab, a biochemistry lab and a data science
+group. Department workstations, storage (everyone's $HOME, the lab's folder
+on the cluster's scratch, and the lab's own NAS holding its data and a
+nightly copy of that folder), JupyterHub and RStudio, a little cloud use,
+and trouble put in on purpose (a scratch disk filling, login nodes short of
+memory). `--days` and `--jobs` make it longer or busier. And what has happened in it: a
 maintenance window declared for tomorrow, a node out of service, licences
 (one ending soon, one ended, one that can't be read), what the policy watch
 found, three requests for help, the center's policies, this term's lab
