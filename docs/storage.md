@@ -480,9 +480,11 @@ What it shows:
   result. A result file the collecting account can't read (a person's own,
   kept private) is counted apart (1.80.0): "2 results NØMAÐ can't read",
   neither a result nor none, and no alert.
-- **Each person** (Me > My storage): "S3: ~/backedup and ~/shared are copied
-  every night. Last run Dec 14, 00:01: 3 files (120 MB) copied." A problem,
-  or no copy for `late_hours`, is said in amber.
+- **Each person** (Me > My storage): under "Backed up every night", a row
+  for each: "S3 · ~/backedup and ~/shared · ran today 12:01 AM · 3 files
+  (120 MB) copied" (1.82.0; a sentence before). A problem, or no copy for
+  `late_hours`, keeps its whole sentence, in amber, and the menu's My
+  storage says "backup late" or "backup problem".
 - **A PI** (My lab > Storage, What could be cleaned up): the lines on the
   place `on` names are marked, with what the backup copies (often only some
   folders: "only").

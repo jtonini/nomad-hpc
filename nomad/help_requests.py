@@ -284,6 +284,21 @@ def requests(rec, by: str | None = None, open_only: bool = False, days: int = 36
     return out
 
 
+def waiting_counts(rec, by: str | None = None, days: int = 7) -> dict:
+    """For the Console's menu (nomad 1.82.0): ``open``, requests waiting for
+    research computing (``by``'s own, or everyone's); ``answered``, ``by``'s
+    answered in the last ``days`` and not closed (0 without ``by``)."""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    if by is None:
+        got = rec.execute("SELECT COUNT(*) FROM help_requests WHERE state = 'open'").fetchone()
+        return {"open": got[0], "answered": 0}
+    who = str(by).lower()
+    opened = rec.execute("SELECT COUNT(*) FROM help_requests WHERE asked_by = ? AND state = 'open'", (who,)).fetchone()
+    answered = rec.execute("SELECT COUNT(*) FROM help_requests WHERE asked_by = ? AND state = 'answered' "
+                           "AND updated_at >= ?", (who, since)).fetchone()
+    return {"open": opened[0], "answered": answered[0]}
+
+
 def say(rec, number: int, by: str, side: str, text: str, state: str | None = None,
         s: Settings | None = None) -> dict:
     """A message on a request: the person's (it opens the request again),

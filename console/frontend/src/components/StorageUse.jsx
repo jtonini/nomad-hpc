@@ -22,6 +22,7 @@ import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { leftWords, summary } from '@/lib/labCleanup'
 import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
+import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
 
 export const PERIODS = [7, 30, 90]
@@ -52,17 +53,6 @@ function Units({ binary, setBinary }) {
   return <Toggle label="Units" value={binary} onChange={setBinary}
                  options={[[false, 'TB', 'Counts in 1000s, as disks are sold and as Macs and phones count'],
                            [true, 'TiB', 'Counts in 1024s, as du -h and df -h do on the clusters']]} />
-}
-
-// Under a total: the same space on the other ruler, so a number that moved with the switch isn't a puzzle.
-function OtherRuler({ bytes, binary }) {
-  const r = otherRuler(bytes, binary)
-  if (!r) return null
-  return (
-    <p className="text-xs text-muted-foreground">
-      {r.shown} is {r.other}. {r.why}
-    </p>
-  )
 }
 
 // The scans' dates and reach, for a path.
@@ -104,6 +94,8 @@ function Head({ children, help, right }) {
 }
 
 const NUM = 'py-1 pr-3 text-right tabular-nums whitespace-nowrap'
+// What hasn't changed in a year, on a bar: stripes, so it reads without colour too.
+const OLD = { backgroundImage: 'repeating-linear-gradient(135deg, rgb(99 102 241 / 0.6) 0 3px, transparent 3px 6px)' }
 
 function Loading() {
   return <div className="flex items-center text-sm text-muted-foreground py-2"><Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading...</div>
@@ -389,72 +381,117 @@ function Section({ title, help, days, setDays, extra, children, id }) {
   )
 }
 
-// When a line's figures are from: its server's latest reading, the one the
-// change is from, the scans.
-function lineTimes(p, days) {
-  const parts = []
-  if (p.by_scan) parts.push('from the scans')
-  else {
-    parts.push(`as of ${fmtWhen(p.as_of)}`)
-    parts.push(p.compared_with ? `change since ${fmtDay(p.compared_with)}` : `no reading ${days} days back yet`)
-  }
-  if (p.scan?.scanned_at) {
-    parts.push(`scanned ${fmtDay(p.scan.scanned_at)}${p.scan.scanned_to && p.scan.scanned_to !== p.scan.scanned_at ? ` to ${fmtDay(p.scan.scanned_to)}` : ''}`)
-  }
-  return parts.join(' · ')
+// A line's size as a bar (nomad 1.82.0): its length against the largest
+// line's, and the part of it that hasn't changed in a year in a lighter shade.
+// Said in words for screen readers and on hover.
+function Bar({ p, binary, age, copy, className }) {
+  const words = barWords(p, binary, age)
+  const width = p.share > 0 ? Math.max(2, Math.round(100 * p.share)) : 0
+  const recent = p.old == null ? 100 : Math.round(100 * (1 - p.old))
+  return (
+    <span className={cn('h-2.5 rounded-sm bg-muted/40 overflow-hidden', className)} role="img" aria-label={words} title={words}>
+      <span className="flex h-full" style={{ width: `${width}%` }}>
+        {copy ? <span className="h-full w-full bg-muted-foreground/45" /> : (
+          <>
+            <span className="h-full bg-brand-500" style={{ width: `${recent}%` }} />
+            <span className="h-full flex-1" style={OLD} />
+          </>
+        )}
+      </span>
+    </span>
+  )
+}
+
+function PathRow({ p, binary, quotas, age, open, toggle, folderUrl, copy }) {
+  const k = `${p.server}:${p.path}`
+  const quiet = !p.change_bytes && !p.new
+  return (
+    <>
+      <tr className={cn('cursor-pointer hover:bg-muted/30 align-top', p.first && 'border-t border-border/50')} onClick={() => toggle(k)}>
+        <td className="hidden sm:table-cell w-px py-1.5 pr-4 text-muted-foreground whitespace-nowrap">
+          {p.first && <MachineName name={p.server} />}
+        </td>
+        <td className="w-full py-1.5 pr-3">
+          <Opener open={open === k} onToggle={() => toggle(k)}>
+            <span className="sm:hidden text-muted-foreground"><MachineName name={p.server} />:</span>
+            <span className="font-mono sm:whitespace-nowrap break-all">{p.path}</span>
+          </Opener>
+          {p.note && <div className="pl-4 text-[12px] text-muted-foreground">{p.note}</div>}
+          <Bar p={p} binary={binary} age={age} copy={copy} className="sm:hidden mt-1 ml-4 block" />
+        </td>
+        <td className="py-1.5 pr-3 text-right">
+          <span className="flex items-center justify-end gap-2">
+            <Bar p={p} binary={binary} age={age} copy={copy} className="hidden sm:block w-32" />
+            <span className="w-[4.5rem] text-right tabular-nums whitespace-nowrap">{fmtSize(lineSize(p), binary)}</span>
+          </span>
+          <span className={cn('sm:hidden block text-[12px] tabular-nums whitespace-nowrap', quiet ? 'text-muted-foreground' : '')}>{change(p, binary)}</span>
+        </td>
+        <td className={cn(NUM, 'hidden sm:table-cell py-1.5', quiet && 'text-muted-foreground')}>{change(p, binary)}</td>
+        {quotas && <td className={cn(NUM, 'py-1.5')}>{quota(p, binary)}</td>}
+        <td className="hidden sm:table-cell py-1.5 text-right tabular-nums whitespace-nowrap">{p.scan ? shortDay(p.scan.newest) : '—'}</td>
+      </tr>
+      {open === k && (
+        <tr>
+          <td colSpan={6} className="pb-3 pt-1 pl-5">
+            <OwnerFolders binary={binary} url={folderUrl(p)} />
+          </td>
+        </tr>
+      )}
+    </>
+  )
 }
 
 function PersonPaths({ person, binary, days, folderUrl }) {
   const [open, setOpen] = useState(null)
-  const ages = person.paths.find((p) => p.scan?.ages?.length)?.scan.ages || [180, 365]
   const toggle = (k) => setOpen(open === k ? null : k)
+  const sorted = sortLines(person.paths, days)
+  const { lines, copies, empty, quotas, age } = sorted
+  const cols = 5 + (quotas ? 1 : 0)
+  const row = (p, copy) => (
+    <PathRow key={`${p.server}:${p.path}`} p={p} binary={binary} quotas={quotas} age={age} copy={copy}
+             open={open} toggle={toggle} folderUrl={folderUrl} />
+  )
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead className="text-muted-foreground">
-          <tr>
-            <Head help="Each line says when its figures are from.">Where</Head>
-            <Head right>Used</Head>
-            <Head right>{`${days}-day change`}</Head>
-            <Head right>Quota</Head>
-            <Head right help={`What hasn't changed in ${ages[1]} days, in the folders they own.`}>{`>${ages[1]} days`}</Head>
-            <Head right help="The latest change to any file in their folders.">Newest change</Head>
-          </tr>
-        </thead>
-        <tbody>
-          {person.paths.map((p) => {
-            const k = `${p.server}:${p.path}`
-            return (
-              <Fragment key={k}>
-                <tr className="border-t border-border/50 cursor-pointer hover:bg-muted/30 align-top" onClick={() => toggle(k)}>
-                  <td className="py-1 pr-3">
-                    <Opener open={open === k} onToggle={() => toggle(k)}>
-                      <span className="font-mono whitespace-nowrap">{k}</span>
-                      {p.copy_of && <span className="text-muted-foreground whitespace-nowrap"> (copy of {p.copy_of})</span>}
-                    </Opener>
-                    <div className="pl-4 text-[12px] text-muted-foreground">
-                      {lineTimes(p, days)}
-                      {p.same_as && <> · the same counts as {p.same_as} (one filesystem): counted once</>}
-                    </div>
-                  </td>
-                  <td className={NUM}>{fmtSize(p.used_bytes, binary)}</td>
-                  <td className={NUM}>{change(p, binary)}</td>
-                  <td className={NUM}>{quota(p, binary)}</td>
-                  <td className={NUM}>{p.scan ? fmtSize(p.scan.older2_bytes, binary) : '—'}</td>
-                  <td className="py-1 text-right tabular-nums whitespace-nowrap">{p.scan ? fmtDay(p.scan.newest) : '—'}</td>
-                </tr>
-                {open === k && (
-                  <tr>
-                    <td colSpan={6} className="pb-3 pt-1 pl-5">
-                      <OwnerFolders binary={binary} url={folderUrl(p)} />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            )
-          })}
-        </tbody>
-      </table>
+    <div className="space-y-2">
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th className="hidden sm:table-cell pb-1 pr-3 text-left font-medium">Where</th>
+              <th className="pb-1 pr-3 text-left font-medium"><span className="sm:hidden">Where</span></th>
+              <Head right help={`The bar is the line's size against your largest; its striped part is what hasn't changed in ${ageWords(age)}, in your folders there.`}>Used</Head>
+              <th className="hidden sm:table-cell pb-1 pr-3 text-right font-medium whitespace-nowrap">{`${days}-day change`}</th>
+              {quotas && <Head right>Quota</Head>}
+              <th className="hidden sm:table-cell pb-1 text-right font-medium whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 justify-end">
+                  Newest change<InfoTip label='What "Newest change" means'>The latest change to any file in your folders there.</InfoTip>
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((p) => row(p, false))}
+            {copies.length > 0 && (
+              <tr className="border-t border-border/50">
+                <td colSpan={cols} className="pt-3 pb-0.5 text-[12px] font-medium text-muted-foreground">
+                  Copies (backups, replicas): not in the total
+                </td>
+              </tr>
+            )}
+            {copies.map((p) => row(p, true))}
+          </tbody>
+        </table>
+      </div>
+      <div className="space-y-0.5 text-[12px] text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-brand-500" aria-hidden="true" />{recentWords(age)}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={OLD} aria-hidden="true" />{oldWords(age)}</span>
+        </p>
+        <p>
+          {whenWords(sorted, days)}
+          {empty.length > 0 && <> Nothing of yours on {empty.map((p) => `${p.server}:${p.path}`).join(', ')}.</>}
+        </p>
+      </div>
     </div>
   )
 }
@@ -484,15 +521,8 @@ export function MyStorage() {
   }
   return (
     <Section id="your-storage" title="Your storage" days={days} setDays={setDays} extra={<Units binary={binary} setBinary={setBinary} />}
-             help="Your space on each storage server NØMAÐ reads, how it changed, how much of it hasn't been touched in a year, and your folders. Copies (backups, replicas) are listed but not counted.">
-      <p className="text-sm">
-        <span className="text-2xl font-semibold">{fmtSize(me.total_bytes, binary)}</span>
-        <span className="text-muted-foreground">
-          {' '}in all{me.copies_bytes ? `, and ${fmtSize(me.copies_bytes, binary)} in copies` : ''}, at each line's latest reading.
-          Click a line for its folders.
-        </span>
-      </p>
-      <OtherRuler bytes={me.total_bytes} binary={binary} />
+             help="Your space on each storage server NØMAÐ reads, at each one's latest reading: how it changed, how much of it hasn't been touched in a year, and your folders (click a line). Copies (backups, replicas) are listed but not counted.">
+      <Total bytes={me.total_bytes} copies={me.copies_bytes} binary={binary} big />
       <BackupLines backups={backups} binary={binary} />
       <PersonPaths person={me} binary={binary} days={days}
                    folderUrl={(p) => `/storage/lab/folders?${q({ user_name: data.user, server: p.server, path: p.path })}`} />
@@ -501,25 +531,55 @@ export function MyStorage() {
 }
 
 // Your storage (nomad 1.79.0): the backups another tool makes of your folders.
+// 1.82.0: a row each, what it copies and its last run apart; a run that went
+// wrong, late or unread keeps its whole sentence.
 function BackupLines({ backups, binary }) {
   if (!backups?.length) return null
   return (
-    <ul className="space-y-1 text-sm">
-      {backups.map((b) => {
-        const line = personLine(b, binary)
-        return (
-          <li key={b.system} className={cn('flex items-start gap-2', line.tone === 'warn' && 'text-amber-700 dark:text-amber-300',
-                                          line.tone === 'muted' && 'text-muted-foreground')}>
-            {line.tone === 'warn'
-              ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              : line.tone === 'muted'
-                ? <span className="w-4 shrink-0" aria-hidden="true" />
-                : <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
-            <span>{line.text}</span>
-          </li>
-        )
-      })}
-    </ul>
+    <div>
+      <p className="mb-1 text-xs font-medium text-muted-foreground">Backed up every night</p>
+      <ul className="divide-y divide-border/50 rounded-md border border-border/60 text-sm">
+        {backups.map((b) => {
+          const line = personLine(b, binary)
+          if (line.tone !== 'ok') {
+            return (
+              <li key={b.system} className={cn('flex items-start gap-2 px-3 py-1.5', line.tone === 'warn' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>
+                {line.tone === 'warn' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  : <span className="w-4 shrink-0" aria-hidden="true" />}
+                <span>{line.text}</span>
+              </li>
+            )
+          }
+          const r = backupRow(b, binary)
+          return (
+            <li key={b.system} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-1.5">
+              <Check className="h-4 w-4 shrink-0 self-center text-emerald-600 dark:text-emerald-400" aria-label="went well" />
+              <MachineName name={r.system} className="font-medium" />
+              <span className="basis-full sm:basis-auto pl-7 sm:pl-0 text-xs text-muted-foreground">
+                {r.lead && `${r.lead} `}
+                {r.covers.length ? r.covers.map((c, i) => (
+                  <Fragment key={c}>{i ? (i === r.covers.length - 1 ? ' and ' : ', ') : ''}<span className="font-mono">{c}</span></Fragment>
+                )) : r.what}
+              </span>
+              <span className="sm:ml-auto w-full sm:w-auto pl-7 sm:pl-0 text-xs text-muted-foreground">ran {r.last} · {r.did}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+// A total, and the same space on the other ruler in a few words (the why on hover).
+function Total({ bytes, copies, binary, big }) {
+  const other = otherRulerShort(bytes, binary)
+  const why = otherRuler(bytes, binary)?.why
+  return (
+    <p className="text-sm flex flex-wrap items-baseline gap-x-1.5">
+      <span className={cn('font-semibold', big ? 'text-2xl' : 'text-lg')}>{fmtSize(bytes, binary)}</span>
+      <span className="text-muted-foreground">in all{copies ? `, and ${fmtSize(copies, binary)} in copies` : ''}</span>
+      {other && <span className="text-xs text-muted-foreground" title={why}>· {other}</span>}
+    </p>
   )
 }
 
@@ -540,16 +600,9 @@ export function PersonStorage({ user, days = 30 }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm">
-          <span className="text-lg font-semibold">{fmtSize(person.total_bytes, binary)}</span>
-          <span className="text-muted-foreground">
-            {' '}in all{person.copies_bytes ? `, and ${fmtSize(person.copies_bytes, binary)} in copies` : ''}, at each line's
-            latest reading; the change is over {d} days. Click a line for the folders.
-          </span>
-        </p>
+        <Total bytes={person.total_bytes} copies={person.copies_bytes} binary={binary} />
         <Units binary={binary} setBinary={setBinary} />
       </div>
-      <OtherRuler bytes={person.total_bytes} binary={binary} />
       <PersonPaths person={person} binary={binary} days={d}
                    folderUrl={(p) => `/storage/lab/folders?${q({ user_name: user, server: p.server, path: p.path })}`} />
     </div>

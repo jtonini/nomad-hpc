@@ -26,6 +26,11 @@ ended ones through (user_name, submit_time), over FINISHED_DAYS.
                          to, whether they have an account on each, and how
                          to get one where they have none.
 
+    GET /api/home/signs  (nomad 1.82.0) counts for the menu's signs, the
+                         caller's own: their jobs now, a late backup, their
+                         asks; a PI's asks to approve; staff's critical
+                         alerts and the like (services/signs.py).
+
     GET /api/home/live   (fix 97) the caller's own jobs now, asked of each
                          cluster's gate as them (squeue -u, nomad 1.25+):
                          {available, sites: {name: {ok, as_of, jobs} or
@@ -325,6 +330,16 @@ async def home(caller: dict = Depends(require_user)):
             "ORDER BY j.end_time DESC LIMIT ?",
             tuple([me, _iso(now - timedelta(days=FINISHED_DAYS))] + list(ACTIVE) + [FINISHED_LIMIT]))
     return out
+
+
+# ── The menu's signs (nomad 1.82.0) ──
+
+@router.get("/signs")
+async def menu_signs(caller: dict = Depends(require_user)):
+    """Counts for the menu, the caller's own only (services/signs.py): no
+    parameter names anyone, and the answer names no one."""
+    from nomad.console.app.services.signs import signs_for
+    return {"signs": await signs_for(caller)}
 
 
 # ── Jobs now, beyond one's own (fix 67) ──

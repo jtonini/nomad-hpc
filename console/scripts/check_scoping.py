@@ -161,6 +161,9 @@ POLICY = [
     # Fix 133: whether the caller has an account on each cluster, and how to
     # get one (their own only: no parameter names anyone).
     ({"GET"}, r"^/api/home/accounts$", LOGIN),
+    # nomad 1.82.0: counts for the menu's signs, the caller's own (no parameter,
+    # no name in the answer); staff's counts only for staff.
+    ({"GET"}, r"^/api/home/signs$", LOGIN),
     # Ask for help (fix 134): each person's own requests; staff answer them. A request the
     # caller may not see is answered as one that doesn't exist.
     ({"GET"}, r"^/api/help/(config|context|mine)$", LOGIN),
@@ -765,6 +768,23 @@ def main():
             if told:
                 fail(f"the viewer is told the policies' {', '.join(told)}")
             print(f"   policies: {len(rows)} listed for the viewer, without a file's place or problem")
+
+        # The menu's signs (nomad 1.82.0): counts only, and staff's (alerts, the
+        # watch, licences, everyone's help requests) never for a viewer.
+        code, mine = c.json("GET", "/api/home/signs", tokens["viewer"])
+        if code == 404:
+            print("   menu signs: not in this Console (before nomad 1.82.0), not probed")
+        elif code != 200:
+            fail(f"the viewer can't read their menu's signs ({code})")
+        else:
+            got = (mine or {}).get("signs") or {}
+            theirs = sorted(set(got) & {"alerts", "watch", "licenses"})
+            if theirs or "waiting" in (got.get("help") or {}):
+                fail(f"the viewer's menu shows staff's signs: {', '.join(theirs) or 'help waiting'}")
+            words = [v for counts in got.values() for v in (counts or {}).values() if not isinstance(v, int)]
+            if words:
+                fail("the viewer's menu signs carry more than counts")
+            print(f"   menu signs: {len(got)} for the viewer, counts only, none of staff's")
 
         # View as and the demo's sign-in (fix 57).
         code, _, _ = c.call("POST", "/api/auth/view-as", tokens["viewer"], {"username": TEMP["operator"]})

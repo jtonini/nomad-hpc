@@ -50,6 +50,16 @@ staff's). A new page, or a page that changes, follows them.
   after another, are one line that says how many ("3 runs"); the others
   show under it on a click (`groupEnded` in `lib/jobs.js`).
 
+- When figures were read is said once, under the table, and on a line
+  only where it differs from the rest ("read yesterday 9:00 AM"); a line
+  with nothing on it is named once, under the table, not given a row of
+  dashes; a column every line would fill with "none" is left out (a quota
+  where no one has one). My storage (`lib/myStorage.js`) is the example.
+- A size that matters against the others is a bar beside its figure: its
+  length against the largest line's, and its part not changed in a year
+  striped, so it reads without colour too. The exact share is the bar's
+  words, on hover and for screen readers.
+
 ## Width
 
 - Pages stop widening at 1280 px (`AppLayout`); the corridor, the shell and
@@ -87,6 +97,34 @@ Small capitals stay only for the labels of figure tiles (the Overview's).
 - In light mode, the pale warning and link colours made for the dark
   background take darker shades (`index.css`), 5:1 contrast or more. A new
   colour gives both shades (`text-amber-700 dark:text-amber-300`).
+
+## The menu
+
+- Each part of the menu has a colour for its icons, the dot by its name and
+  the mark beside the page you are on: Me indigo, My lab green, My courses
+  pink, The clusters blue, Admin magenta, Cloud teal, Help grey
+  (`tone` in `lib/nav.js`, `TONES` in `Sidebar.jsx`). So whose a page is
+  reads at a glance: yours, your lab's, your course's, the clusters',
+  staff's. Not amber or red: those mean "worth a look" and "wrong".
+- A sign beside an item says what waits there for the person, or what is
+  going on, in two or three words, and only then (`lib/signs.js`,
+  `/api/home/signs`): amber when it waits for them, grey when it is news.
+
+| Who | Where | Says |
+|---|---|---|
+| Everyone | Home | their jobs now: "2 running" (grey) |
+| Everyone | My storage | a backup of theirs late or with a problem: "backup late" |
+| Everyone | My accounts | their asks still open: "1 asked" (grey) |
+| Everyone | Ask | an answer to one of their requests in the last 7 days: "1 answer" |
+| A PI | Members | their members' own asks waiting for them: "1 to approve" |
+| Staff | Alerts and trends | critical alerts now: "2 critical" |
+| Staff | Policy watch | findings in the latest sweep: "4 now" |
+| Staff | Licenses | licences ending soon: "1 ending" |
+| Staff | Ask | requests waiting for an answer: "3 waiting" |
+
+Only the person's own counts, and no name: what each counts is theirs to
+see on the page it is beside. The menu asks again every minute and on each
+new page.
 
 ## Boxes people type in
 

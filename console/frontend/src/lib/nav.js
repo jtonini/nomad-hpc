@@ -22,6 +22,11 @@ const STAFF = ['admin', 'operator']
 
 // ctx: { role, me, hasLab, hasCourse, hasCloud }
 //
+// Each section has a tone (nomad 1.82.0): the colour of its icons in the
+// menu, so whose a page is reads at a glance: yours, your lab's, your
+// course's, the clusters', staff's. An item's `sign` names the count beside
+// it (lib/signs.js, /api/home/signs): only when something waits or goes on.
+//
 // Fewer entries (fix 57): one per kind of page. Pages of one kind are a
 // family -- an item's `pages` -- shown as tabs across the top of each of
 // them (PageFamily), so the menu names the kind once: How I'm doing, its
@@ -42,9 +47,9 @@ export function menuFor(ctx) {
     also: [`/edu/trajectory${self}`, `/edu/recommendations${self}`] }
   const sections = [
     {
-      title: 'Me',
+      title: 'Me', tone: 'me',
       items: [
-        { label: 'Home', to: '/home', icon: Home },
+        { label: 'Home', to: '/home', icon: Home, sign: 'jobs' },
         // The jobs of yours that ended, each explained; running and waiting
         // ones are on Home, and open here too.
         { label: 'My jobs', to: `/edu/explain${mine}`, icon: ListChecks },
@@ -57,10 +62,10 @@ export function menuFor(ctx) {
           words: 'files upload download transfer copy move put drag drop rsync scp folder' },
         // Staff: found on Home's cards and in search, not in the menu.
         { ...doing, hidden: staff },
-        { label: 'My storage', to: '/storage', icon: HardDrive, hidden: staff },
+        { label: 'My storage', to: '/storage', icon: HardDrive, hidden: staff, sign: 'storage' },
         // Your account on each cluster, and asking for one (nomad 1.76.0): where people
         // ask for their own ([console.labs.accounts] people_ask), or a PI asked for one.
-        { label: 'My accounts', to: '/accounts', icon: IdCard, hidden: staff || !ctx.accounts,
+        { label: 'My accounts', to: '/accounts', icon: IdCard, hidden: staff || !ctx.accounts, sign: 'accounts',
           words: 'account accounts request new access join lab sponsor' },
       ],
     },
@@ -69,10 +74,10 @@ export function menuFor(ctx) {
   // A PI: the labs they lead. Staff have every lab under Admin.
   if (ctx.hasLab && !staff) {
     sections.push({
-      title: 'My lab',
+      title: 'My lab', tone: 'lab',
       items: [
         // A member's page, whole (fix 121): Over time and What would help in one.
-        { label: 'Members', to: '/lab?tab=members', icon: Users, also: ['/edu/recommendations'], pages: [
+        { label: 'Members', to: '/lab?tab=members', icon: Users, sign: 'approve', also: ['/edu/recommendations'], pages: [
           { label: 'Members', to: '/lab?tab=members' },
           { label: "How they're doing", to: '/edu/trajectory' },
         ] },
@@ -91,7 +96,7 @@ export function menuFor(ctx) {
   // Someone who teaches a course this term (staff: under Admin).
   if (ctx.hasCourse && !staff) {
     sections.push({
-      title: 'My courses',
+      title: 'My courses', tone: 'courses',
       items: [{ label: 'My courses', to: '/courses', icon: School }],
     })
   }
@@ -110,18 +115,18 @@ export function menuFor(ctx) {
       { label: 'Job similarity', to: '/network', icon: Network },
     )
   }
-  sections.push({ title: 'The clusters', items: clusters })
+  sections.push({ title: 'The clusters', tone: 'clusters', items: clusters })
 
   if (staff) {
     const work = [
       // What needs attention now, and how each site has been doing (fix 128: one entry;
       // Alerts and Trends and signals were two, about the same things).
-      { label: 'Alerts and trends', to: '/alerts', icon: Bell, pages: [
+      { label: 'Alerts and trends', to: '/alerts', icon: Bell, sign: 'alerts', pages: [
         { label: 'Now', to: '/alerts', words: 'alerts' },
         { label: 'Trends', to: '/insights', words: 'signals insights' },
         { label: 'Dynamics', to: '/dynamics' },
       ] },
-      { label: 'Policy watch', to: '/watch', icon: ShieldAlert },
+      { label: 'Policy watch', to: '/watch', icon: ShieldAlert, sign: 'watch' },
       { label: 'Jobs', to: '/edu/explain', icon: ListChecks },
       { label: 'People', to: '/edu/trajectory', icon: Route, pages: [
         { label: 'Over time', to: '/edu/trajectory' },
@@ -146,7 +151,7 @@ export function menuFor(ctx) {
       ] },
     )
     // When each license of the center's software ends (fix 137, nomad 1.56.0).
-    work.push({ label: 'Licenses', to: '/licenses', icon: KeyRound,
+    work.push({ label: 'Licenses', to: '/licenses', icon: KeyRound, sign: 'licenses',
       words: 'license licence renew renewal expire expiry expiration certificate posit rstudio flexlm gurobi ansys' })
     if (admin) work.push({ label: 'Actions', to: '/actions', icon: SquareTerminal })
     // The hallway screen's preview and setup (fix 99).
@@ -155,11 +160,11 @@ export function menuFor(ctx) {
     if (admin && ctx.shell) work.push({ label: 'Shell', to: '/shell', icon: Terminal,
       words: 'terminal ssh command line login root sudo' })
     work.push({ label: 'Audit log', to: '/activity', icon: Activity })
-    sections.push({ title: 'Admin', items: work })
+    sections.push({ title: 'Admin', tone: 'admin', items: work })
 
     if (ctx.hasCloud) {
       sections.push({
-        title: 'Cloud',
+        title: 'Cloud', tone: 'cloud',
         items: [
           { label: 'Cloud', to: '/cloud', icon: Cloud, pages: [
             { label: 'Monitoring', to: '/cloud' },
@@ -172,14 +177,14 @@ export function menuFor(ctx) {
   }
 
   sections.push({
-    title: 'Help',
+    title: 'Help', tone: 'help',
     items: [
       // How to read the Console and size a job, for everyone (fix 121); nomad's
       // reference (collectors, commands, settings), which Guide opened before, for staff.
       { label: 'Guide', to: '/guide', icon: BookOpen },
       // A request to the computing center (fix 134), by the name the site gives it
       // ([support] team: "Ask HPC"; "Ask Research Computing" by default).
-      { label: `Ask ${ctx.team || 'Research Computing'}`, to: '/help', icon: LifeBuoy,
+      { label: `Ask ${ctx.team || 'Research Computing'}`, to: '/help', icon: LifeBuoy, sign: 'help',
         words: 'help support question problem contact request ticket' },
       { label: 'Reference', to: '/reference', icon: Library, hidden: !staff },
       // Research computing's policies (fix 129: [[console.policies]] in

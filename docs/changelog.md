@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.82.0 (December 2026)
+
+- **The menu says what waits for you.** Beside a menu item, a few words
+  when something there waits for the person or is going on, and nothing
+  otherwise: "2 running" on Home; "backup late" on My storage; "1 answer"
+  on Ask; for a PI, "1 to approve" on Members (their members' own asks);
+  for staff, "2 critical" on Alerts and trends, "4 now" on Policy watch,
+  "1 ending" on Licenses and "3 waiting" on Ask. Amber when it waits for
+  them, grey when it is news. Only the person's own counts
+  (`GET /api/home/signs`, in the access check: a viewer gets none of
+  staff's). See [Console page rules](console-pages.md#the-menu).
+- **A colour for each part of the menu.** Me, My lab, My courses, The
+  clusters, Admin, Cloud and Help each have their own colour for their
+  icons and the mark beside the page you are on, so whose a page is reads
+  at a glance. Never amber or red, which mean "worth a look" and "wrong".
+- **My storage, calmer.** When the figures were read is said once under
+  the table, and on a line only where it differs; each line's size has a
+  bar, its part not changed in a year striped (the ">365 days" column
+  before); the backups are a row each ("ran yesterday 11:41 PM · nothing
+  new to copy"); a line with nothing on it is named once; the quota column
+  shows only where someone has a quota; "33.5 TB in all · 30.4 TiB as du
+  -h counts" instead of a sentence about the two rulers. On a phone the
+  bar sits under the path. The same lines open under a member on My lab.
+
 ## v1.81.1 (December 2026)
 
 - **Type a folder's path, in My files and Copy to...** Beside the

@@ -729,6 +729,25 @@ def brief_for(who: str) -> dict:
     return {"on": True, "ask": _people_ask(s), "open": open_, "any": bool(reqs or mine)}
 
 
+def waiting_for_pi(who: str) -> int:
+    """How many of their labs' members' own asks wait for ``who``, a PI
+    (nomad 1.82.0, the menu's sign on Members). 0 for anyone who leads no lab."""
+    A, D, config, cs, s, conn, rec_path = _context()
+    try:
+        if not s.enabled or not who or not hasattr(A, "asks"):
+            return 0
+        led = _led(conn, config, who)
+        if not led:
+            return 0
+        rec = A.open_records(rec_path)
+        try:
+            return sum(1 for g in sorted(led) for a in A.asks(rec, lab=g, s=s) if a["state"] == "waiting")
+        finally:
+            _close(rec)
+    finally:
+        _close(conn)
+
+
 @router.get("/mine")
 async def lab_accounts_mine(brief: bool = Query(False), caller: dict = Depends(require_user)):
     """The caller's accounts: on each cluster accounts are asked for on,
