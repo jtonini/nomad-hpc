@@ -82,9 +82,9 @@ export function InteractiveCard({ data }) {
     ? `${data.previous_idle_pct}% the week before` : null
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-4">
-      <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      <h2 className="text-base font-semibold">
         RStudio and Jupyter · last {data.window_days} days
-        {data.sites?.length ? <span className="normal-case tracking-normal"> · {data.sites.join(', ')}</span> : null}
+        {data.sites?.length ? <span className="font-normal text-muted-foreground"> · {data.sites.join(', ')}</span> : null}
         <span className="ml-1 inline-block align-middle">
           <InfoTip label="What these figures mean">{INTERACTIVE_HELP}</InfoTip>
         </span>

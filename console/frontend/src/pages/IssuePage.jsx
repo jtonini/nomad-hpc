@@ -226,7 +226,7 @@ function IssueForm({ sysInfo, config }) {
           <summary className="text-muted-foreground cursor-pointer hover:text-foreground">
             Preview system info
           </summary>
-          <pre className="mt-2 p-3 rounded-md bg-muted/50 border border-border overflow-x-auto font-mono text-[11px]"
+          <pre className="mt-2 p-3 rounded-md bg-muted/50 border border-border overflow-x-auto font-mono text-[12px]"
             style={{ color: 'hsl(var(--foreground))' }}>
             {JSON.stringify(sysInfo, null, 2)}
           </pre>

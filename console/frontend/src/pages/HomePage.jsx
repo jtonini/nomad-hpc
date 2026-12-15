@@ -12,6 +12,7 @@
 // lab, with this term's check of who is in it.
 // Fix 137: staff see a line when a license has ended, ends within 30 days,
 // or can't be read (GET /api/licenses), with the way to Licenses.
+import { Fragment, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Home, Loader2, AlertTriangle, ChevronRight, KeyRound } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
@@ -30,7 +31,7 @@ import { mergeLive, liveNotes } from '@/lib/liveJobs'
 import { accountWords, askFor, have, list, missing } from '@/lib/accounts'
 import { homeLine as accountLine } from '@/lib/labAccounts'
 
-import { q, jobLink, isRunning, ago, waitWords, asked, timeNow, outcome, endedWhat, nodesOf } from '@/lib/jobs'
+import { q, jobLink, isRunning, ago, waitWords, asked, timeNow, outcome, endedWhat, nodesOf, groupEnded } from '@/lib/jobs'
 
 function greeting(now = new Date()) {
   const h = now.getHours()
@@ -178,7 +179,9 @@ function MyAccountLine({ ask }) {
 // My clusters (fix 133): each cluster this Console sends jobs to, whether you
 // have an account there, and how busy it is; how to get an account where you
 // have none. Without the accounts answer, the clusters as before.
-function ClustersCard({ accounts }) {
+// ``started``: Getting started is on the page and already offers the account,
+// so the card doesn't offer it again.
+function ClustersCard({ accounts, started = false }) {
   const { data, loading } = useApi('/v1/sites')
   const busy = Object.fromEntries((data?.sites || []).filter((s) => s.cpu).map((s) => [s.name, s]))
   const mine = accounts?.sites || []
@@ -198,8 +201,8 @@ function ClustersCard({ accounts }) {
               </li>
             ))}
           </ul>
-          {none.length > 0 && <p className="mt-2">No account on {list(none)} yet. <AskLine ask={accounts.ask} /></p>}
-          {!none.length && !have(accounts).length && accounts?.ask?.how === 'self' && !accounts.ask.open && (
+          {none.length > 0 && <p className="mt-2">No account on {list(none)} yet.{started ? '' : ' '}{!started && <AskLine ask={accounts.ask} />}</p>}
+          {!started && !none.length && !have(accounts).length && accounts?.ask?.how === 'self' && !accounts.ask.open && (
             <p className="mt-2"><AskLine ask={accounts.ask} /></p>
           )}
           <MyAccountLine ask={accounts?.ask} />
@@ -306,6 +309,33 @@ function LicensesLine() {
   )
 }
 
+// One job that ended lately: its number and name, how it ended, what it
+// used, and the links. ``runs``: the "6 runs" button of a group;
+// ``inner``: one of a group's other runs, shown under it.
+function EndedRow({ j, now, me, submitOpen, onOpen, runs, inner }) {
+  const o = outcome(j)
+  return (
+    <li onClick={(e) => onOpen(e, j)} onAuxClick={(e) => onOpen(e, j)}
+        className={cn('flex cursor-pointer flex-col gap-1 px-3 py-2.5 text-sm hover:bg-muted/30 sm:flex-row sm:items-center sm:gap-4',
+                      inner && 'bg-muted/20 pl-8')}>
+      <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 sm:shrink-0', inner ? 'sm:w-[18.75rem]' : 'sm:w-80')}>
+        <Link to={jobLink(j, { me, mine: true })} className="font-mono font-medium hover:underline">{j.job_id}</Link>
+        {j.job_name && <span className="text-muted-foreground">{j.job_name}</span>}
+        <span className="ml-auto sm:ml-0"><Chip tone={o.tone}>{o.word}</Chip></span>
+        {runs}
+      </div>
+      <p className="min-w-0 text-muted-foreground sm:flex-1">
+        {endedWhat(j)}{ago(j.end_time, now) ? ` Ended ${ago(j.end_time, now)} ago on ${j.site}.` : ''}
+      </p>
+      <div className="flex gap-4 self-start sm:self-auto">
+        <Link to={jobLink(j, { me, mine: true })} className="font-medium text-brand-400 hover:underline">Why?</Link>
+        {/* Sized again from how it ran, then sent as you (fix 75), where Submit is open to them (fix 122). */}
+        {submitOpen && <Link to={`/submit?${q({ site: j.site, again: j.job_id })}`} className="font-medium text-brand-400 hover:underline">Run it again</Link>}
+      </div>
+    </li>
+  )
+}
+
 export function HomePage() {
   // Asked again every two minutes while open: nomad reads the queues every few.
   const { data, loading, error } = useApi('/home', { refreshInterval: 120000 })
@@ -315,6 +345,8 @@ export function HomePage() {
   const { data: accounts } = useApi('/home/accounts')
   const submitOpen = useSubmitOpen()
   const me = currentUser()?.username || data?.user
+  // Which group of runs under Ended lately shows its other runs (its first job's key).
+  const [openRuns, setOpenRuns] = useState(null)
   // A job's row opens its details on My jobs, as picking it there does
   // (fix 56); its number is the link for the keyboard. Not when text was
   // being selected; Ctrl, Cmd or the middle button open a new tab, as on a link.
@@ -484,25 +516,26 @@ export function HomePage() {
           <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">None of your jobs submitted in the last {data?.finished_days ?? 90} days has ended yet.</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {done.map((j) => {
-              const o = outcome(j)
+            {/* Runs of one job that ended the same way, one after another: one
+                line, "6 runs", its others under it on asking (the page rules). */}
+            {groupEnded(done).map((g) => {
+              const key = rowKey(g[0])
+              const many = g.length > 1
+              const shown = many && openRuns === key
               return (
-                <li key={rowKey(j)} onClick={(e) => open(e, j)} onAuxClick={(e) => open(e, j)}
-                    className="flex cursor-pointer flex-col gap-1 px-3 py-2.5 text-sm hover:bg-muted/30 sm:flex-row sm:items-center sm:gap-4">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:w-80 sm:shrink-0">
-                    <Link to={jobLink(j, { me, mine: true })} className="font-mono font-medium hover:underline">{j.job_id}</Link>
-                    {j.job_name && <span className="text-muted-foreground">{j.job_name}</span>}
-                    <span className="ml-auto sm:ml-0"><Chip tone={o.tone}>{o.word}</Chip></span>
-                  </div>
-                  <p className="min-w-0 text-muted-foreground sm:flex-1">
-                    {endedWhat(j)}{ago(j.end_time, now) ? ` Ended ${ago(j.end_time, now)} ago on ${j.site}.` : ''}
-                  </p>
-                  <div className="flex gap-4 self-start sm:self-auto">
-                    <Link to={jobLink(j, { me, mine: true })} className="font-medium text-brand-400 hover:underline">Why?</Link>
-                    {/* Sized again from how it ran, then sent as you (fix 75), where Submit is open to them (fix 122). */}
-                    {submitOpen && <Link to={`/submit?${q({ site: j.site, again: j.job_id })}`} className="font-medium text-brand-400 hover:underline">Run it again</Link>}
-                  </div>
-                </li>
+                <Fragment key={key}>
+                  <EndedRow j={g[0]} now={now} me={me} submitOpen={submitOpen} onOpen={open}
+                            runs={many ? (
+                              <button type="button" aria-expanded={shown} onClick={() => setOpenRuns(shown ? null : key)}
+                                      className="inline-flex items-center gap-0.5 rounded border border-border px-1.5 text-xs text-muted-foreground hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                                      title={shown ? 'Hide the other runs' : `This job's last ${g.length} runs ended the same way: show the other ${g.length - 1}`}>
+                                {g.length} runs <ChevronRight className={cn('h-3 w-3 transition-transform', shown && 'rotate-90')} aria-hidden="true" />
+                              </button>
+                            ) : null} />
+                  {shown && g.slice(1).map((j) => (
+                    <EndedRow key={rowKey(j)} j={j} now={now} me={me} submitOpen={submitOpen} onOpen={open} inner />
+                  ))}
+                </Fragment>
               )
             })}
           </ul>
@@ -512,7 +545,7 @@ export function HomePage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <HowCard />
         <StorageCard />
-        <ClustersCard accounts={accounts} />
+        <ClustersCard accounts={accounts} started={newcomer} />
       </div>
     </div>
   )

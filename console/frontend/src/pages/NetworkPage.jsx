@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { endWord } from '@/lib/jobs'
 import { useTheme } from '@/hooks/useTheme.jsx'
 import { useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
@@ -142,7 +143,7 @@ function ThreeCanvas({ jobs, edges, featureStats, viewMode, axisX, axisY, axisZ 
     const tooltip = document.createElement('div')
     tooltip.style.cssText = `
       position: absolute; background: rgba(10,10,15,0.95); border: 1px solid #30363d;
-      border-radius: 8px; padding: 10px 14px; font-size: 11px; color: #e6edf3;
+      border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #e6edf3;
       pointer-events: none; display: none; z-index: 1000; max-width: 260px;
       font-family: system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
     `
@@ -346,7 +347,7 @@ export function NetworkPage() {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <Network className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Job Similarity Network</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Job similarity</h1>
       </div>
 
       {/* Controls */}
@@ -411,7 +412,7 @@ export function NetworkPage() {
             <div key={state} className="rounded-md border border-border p-2 text-center">
               <div className="flex items-center justify-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: STATE_CSS[state] || '#6b7280' }} />
-                <span className="text-xs">{state}</span>
+                <span className="text-xs">{endWord(state)}</span>
               </div>
               <div className="text-lg font-semibold mt-0.5">{count}</div>
             </div>
@@ -432,11 +433,11 @@ export function NetworkPage() {
       )}
 
       {/* Legend */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
         {Object.entries(STATE_CSS).map(([state, color]) => (
           <span key={state} className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-            {state}
+            {endWord(state)}
           </span>
         ))}
       </div>
@@ -454,7 +455,7 @@ export function NetworkPage() {
         />
       </div>
 
-      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
         <Info className="h-3 w-3" />
         Drag to rotate · Scroll to zoom · Hover for job details ·
         Simpson similarity (Vilhena &amp; Antonelli bipartite approach)

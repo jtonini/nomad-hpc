@@ -11,6 +11,7 @@ import {
 import { cn } from '@/lib/utils'
 import { InlineDetail, LOADING, holdInPlace, reveal, useRevealOnLoad, useWide } from '@/hooks/useWide'
 import { InfoTip } from '@/components/common/InfoTip'
+import { ScrollBox } from '@/components/common/ScrollBox'
 import { JobsNow, nowUrl } from '@/components/JobsNow'
 import { stateWords as stateWord } from '@/components/layout/Search'
 import { currentUser, isStaff, viewingAs } from '@/lib/session'
@@ -43,7 +44,7 @@ const dimName = (name) => (name === 'io' ? 'I/O' : name === 'cpu' ? 'CPU' : name
 function LevelBadge({ level }) {
   if (!level) return <span className="text-xs text-muted-foreground">{'\u2014'}</span>
   return (
-    <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full', LEVEL_COLORS[level] || 'bg-muted text-muted-foreground')}>
+    <span className={cn('text-[12px] font-medium px-2 py-0.5 rounded-full', LEVEL_COLORS[level] || 'bg-muted text-muted-foreground')}>
       {level}
     </span>
   )
@@ -69,7 +70,7 @@ function DimensionBar({ name, dim }) {
           <span className="text-sm">{dimName(name)}</span>
           <span className="text-xs text-muted-foreground">not judged</span>
         </div>
-        <p className="text-[11px] text-muted-foreground">{dim.detail}</p>
+        <p className="text-[12px] text-muted-foreground">{dim.detail}</p>
       </div>
     )
   }
@@ -86,7 +87,7 @@ function DimensionBar({ name, dim }) {
         </div>
       </div>
       <ProgressBar value={dim.score || 0} color={SCORE_COLORS(dim.score || 0)} />
-      {dim.detail && <p className="text-[11px] text-muted-foreground">{dim.detail}</p>}
+      {dim.detail && <p className="text-[12px] text-muted-foreground">{dim.detail}</p>}
     </div>
   )
 }
@@ -149,7 +150,7 @@ function UsedAsked({ j, summary }) {
   const said = [cores, mem].filter((f) => f?.tone || f?.said)
   return (
     <div className="space-y-1.5">
-      <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">What it used, of what it asked</h4>
+      <h4 className="text-sm font-semibold">What it used, of what it asked</h4>
       <div>
         {cores && <Fact label="Cores kept busy"><span className={cn(TONE[cores.tone])} title={cores.title}>{cores.text}</span></Fact>}
         {mem && <Fact label="Memory at its peak"><span className={cn(TONE[mem.tone])} title={mem.title}>{mem.text}</span></Fact>}
@@ -255,7 +256,7 @@ function LiveUse({ j, now }) {
   const when = ago(f.asOf, now)
   return (
     <div className="space-y-1.5">
-      <h4 className="flex items-center gap-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      <h4 className="flex items-center gap-1 text-sm font-semibold">
         In use now
         <InfoTip label="Where these figures come from">
           Slurm&apos;s own accounting of running jobs (sstat), read at the cluster every few minutes:
@@ -330,7 +331,7 @@ function ActiveJob({ data }) {
 
       {shown > 0 && (
         <div className="space-y-1.5">
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <h4 className="text-sm font-semibold">
             Its nodes now{all > shown ? ` (${shown} of ${all})` : ''}
           </h4>
           {data.nodes.map((n) => (
@@ -513,7 +514,7 @@ export function JobDetail({ jobId, site, submit, onReady }) {
 
       {/* Proficiency Scores */}
       <div className="space-y-3">
-        <h4 className="flex items-center gap-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <h4 className="flex items-center gap-1 text-sm font-semibold">
           Proficiency Scores
           <InfoTip label="What these scores are">
             This job's score, 0 to 100, on each dimension that applies to it; one it doesn't use,
@@ -554,7 +555,7 @@ export function JobDetail({ jobId, site, submit, onReady }) {
       )}
       {!j.practice && Object.values(dims).some(d => worthSaying(d.suggestion)) && (
         <div className="space-y-2">
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Recommendations for the next job</h4>
+          <h4 className="text-sm font-semibold">Recommendations for the next job</h4>
           {Object.entries(dims).map(([name, dim]) => {
             if (!worthSaying(dim.suggestion)) return null
             return (
@@ -575,7 +576,7 @@ export function JobDetail({ jobId, site, submit, onReady }) {
           nomad never sent, so this never showed. */}
       {Object.keys(progress).length > 0 && (
         <div className="space-y-2">
-          <h4 className="flex items-center gap-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <h4 className="flex items-center gap-1 text-sm font-semibold">
             Compared with recent jobs
             <InfoTip label="What this compares">
               On the left, the average score of {data.user}'s recent finished jobs: their 30
@@ -683,7 +684,12 @@ export function EduExplainPage() {
   // the pointer; on a phone it goes to the top, as before.
   const pick = (j, e) => {
     const row = e?.currentTarget?.closest ? e.currentTarget.closest('tr') || e.currentTarget : null
-    if (isSelected(j)) { openJob(null); return }
+    if (isSelected(j)) {
+      // Closed: the list goes back into its box; the row kept in sight.
+      if (row) hold.current = { row, top: row.getBoundingClientRect().top, at: Date.now(), once: true }
+      openJob(null)
+      return
+    }
     if (!wide) {
       ask()
       reveal(row)
@@ -698,7 +704,7 @@ export function EduExplainPage() {
     const h = hold.current
     if (!h) return
     holdInPlace(h.row, h.top)
-    if (readyFor === selKey || Date.now() - h.at > 3000) hold.current = null
+    if (h.once || readyFor === selKey || Date.now() - h.at > 3000) hold.current = null
   })
   // The running and waiting list, asked for as JobsNow asks (one request):
   // whether the job open is one of them, so its details open under its row.
@@ -746,7 +752,7 @@ export function EduExplainPage() {
         </p>
       )}
       {jobs.length > 0 && !narrowed && (
-        <p className="-mt-3 text-sm text-muted-foreground">
+        <p className="-mt-3 max-w-3xl text-sm text-muted-foreground">
           {scoped && allMine ? 'Your' : scoped ? "Your and your lab's members'" : 'The'} jobs running and waiting now, then the {jobs.length} that
           ended last, newest first. Pick one to see how well it used what it asked for.
         </p>
@@ -788,10 +794,12 @@ export function EduExplainPage() {
       ) : (
 
       <div>
-        {/* Job list: each job's details open under its row (fix 118). */}
-        <div className="rounded-lg border border-border bg-card overflow-x-auto">
+        {/* Job list: each job's details open under its row (fix 118), in a
+            box about 12 rows tall that scrolls inside (the page rules); with
+            a job open, the whole list, so its details have the room. */}
+        <ScrollBox label="Jobs that ended" rowRem={2.85} open={jobs.some(isSelected)} className="border border-border bg-card">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-card z-10">
+            <thead>
               <tr className="border-b border-border bg-muted/50">
                 <th className="text-left px-3 py-2.5 font-medium text-muted-foreground text-xs">Job ID</th>
                 <th className="hidden sm:table-cell text-left px-3 py-2.5 font-medium text-muted-foreground text-xs">Cluster</th>
@@ -845,11 +853,11 @@ export function EduExplainPage() {
                   <td className="px-3 py-2 font-mono text-xs">
                     {j.job_id}
                     {j.practice && (
-                      <span className="ml-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-1 font-sans text-[10px] text-amber-400"
+                      <span className="ml-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-1 font-sans text-[12px] text-amber-400"
                             title={`A practice run (nomad's ${j.practice} kit): its results mean nothing for research`}>practice</span>
                     )}
                     {/* On a phone the columns left out, on a line of their own. */}
-                    <div className="sm:hidden font-sans text-[10px] text-muted-foreground truncate max-w-[52vw]">
+                    <div className="sm:hidden font-sans text-[12px] text-muted-foreground truncate max-w-[52vw]">
                       {[j.state, showUser && j.user_name, j.job_name, j.site, whenShort(j.end_time) && `ended ${whenShort(j.end_time)}`].filter(Boolean).join(' · ')}
                     </div>
                   </td>
@@ -885,7 +893,7 @@ export function EduExplainPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
 
       </div>
       )}

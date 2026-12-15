@@ -36,7 +36,7 @@ async function post(path, body) {
 // Fix 127: each card says first what the ranking would have meant for the newest jobs,
 // then where what the models know comes from, then TESSERA against a simple model;
 // sizes and parts last, smaller.
-const LABEL = 'text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
+const LABEL = 'text-[12px] font-medium uppercase tracking-wide text-muted-foreground'
 
 // Fix 131: each test, one row each (a period held out in turn, or a group of new people); one that
 // couldn't be measured says why.
@@ -45,9 +45,9 @@ function Tests({ list, first }) {
   const without = rows.some((m) => m.without)
   return (
     <details>
-      <summary className="cursor-pointer text-[11px] text-muted-foreground">Each test</summary>
+      <summary className="cursor-pointer text-[12px] text-muted-foreground">Each test</summary>
       <div className="mt-1 overflow-x-auto">
-        <table className="w-full text-[11px] text-muted-foreground">
+        <table className="w-full text-[12px] text-muted-foreground">
           <thead>
             <tr className="text-left">
               <th className="pr-2 font-medium">{first}</th>
@@ -115,7 +115,7 @@ function Result({ r }) {
               ))}
               {!t.skipped && (
                 <details className="space-y-3">
-                  <summary className="cursor-pointer text-[11px] text-muted-foreground">Details</summary>
+                  <summary className="cursor-pointer text-[12px] text-muted-foreground">Details</summary>
                   {meaning && (
                     <div className="space-y-1">
                       <p className={LABEL}>What it would have meant</p>
@@ -144,14 +144,14 @@ function Result({ r }) {
                       <Tests list={list} first={first} />
                     </div>
                   ))}
-                  <p className="text-[11px] text-muted-foreground">{sizeWords(t, target)}</p>
+                  <p className="text-[12px] text-muted-foreground">{sizeWords(t, target)}</p>
                   {t.weights && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       TESSERA's parts, by weight: {partsWords(t.weights)}{sim ? ` · ${sim}` : ''}
                     </p>
                   )}
                   {t.spread && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       {spreadWords(t.spread, target === 'idle' ? r.plan?.idle_threshold : threshold)}
                     </p>
                   )}
@@ -161,7 +161,7 @@ function Result({ r }) {
           )
         })}
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] text-muted-foreground">
         In Details, AUC is how often a model ranks a job that did it ahead of one that didn't (0.5 is chance, 1 is
         always), and the range in brackets is where 95 in 100 resamples of the newest jobs put it. The basic
         statistical model is a logistic regression trained on the same jobs.

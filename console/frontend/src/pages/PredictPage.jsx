@@ -1,4 +1,6 @@
 import { useApi } from '@/hooks/useApi'
+import { STATE_COLORS, endWord } from '@/lib/jobs'
+import { ScrollBox } from '@/components/common/ScrollBox'
 import { ProgressBar } from '@/components/common/ProgressBar'
 import {
   BrainCircuit, Loader2, AlertTriangle, TrendingDown, Clock, Users, Cpu,
@@ -18,7 +20,6 @@ const TOOLTIP_STYLE = {
   fontSize: '12px',
   color: '#e2e8f0',
 }
-const COLORS = ['#ef4444', '#f59e0b', '#f97316', '#e879f9']
 
 // A wait: "0h" under a minute, then minutes, hours, and days past two.
 function formatWait(s) {
@@ -47,7 +48,7 @@ function WaitPatterns({ patterns, idle, days }) {
     <div className="rounded-lg border border-border bg-card p-4 space-y-4">
       <h3 className="text-sm font-medium flex items-center gap-2">
         <Clock className="h-4 w-4 text-muted-foreground" />
-        Waits by Partition
+        Waits by partition
         <span className="text-xs font-normal text-muted-foreground">last {days} days</span>
         <InfoTip label="How the waits are measured">
           From when a job could start to when it started, for every job submitted in the
@@ -68,18 +69,18 @@ function WaitPatterns({ patterns, idle, days }) {
               <div key={`${w.site}/${w.partition}`}
                    className={cn('rounded-md border border-border p-3', w.jobs < 10 && 'opacity-60')}>
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs text-muted-foreground uppercase tracking-wider truncate">{w.partition}</span>
-                  <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+                  <span className="text-sm font-medium truncate">{w.partition}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums shrink-0">
                     {w.jobs.toLocaleString()} {w.jobs === 1 ? 'job' : 'jobs'}
                   </span>
                 </div>
-                <div className="text-[10px] text-muted-foreground mt-1">median wait</div>
+                <div className="text-xs text-muted-foreground mt-1">median wait</div>
                 <div className="text-lg font-semibold leading-tight">{formatWait(w.median_wait)}</div>
-                <div className="text-[10px] text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   90% within {formatWait(w.p90_wait)} · {w.at_once_share}% in under a minute
                 </div>
                 {w.from_eligible != null && w.from_eligible < w.jobs && (
-                  <div className="text-[10px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     {w.from_eligible === 0 ? 'all from submission'
                       : `${w.from_eligible.toLocaleString()} from when they could start`}
                   </div>
@@ -88,7 +89,7 @@ function WaitPatterns({ patterns, idle, days }) {
             ))}
           </div>
           {idleBySite[site] && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               No jobs in the last {days} days: {idleBySite[site].map((i) =>
                 `${i.partition} (last ${shortDate(i.last_job)})`).join(', ')}
             </p>
@@ -103,26 +104,26 @@ function MLPredictionsPanel({ predictions }) {
   const p = predictions
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-3 py-2">
+      <div className="flex items-center gap-2 text-sm">
         <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-        <span className="text-sm text-emerald-400 font-medium">ML model trained — showing real predictions</span>
+        <span className="font-medium">A model is trained: these are its predictions.</span>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="rounded-md border border-border p-3">
-          <div className="text-xs text-muted-foreground">Jobs Analyzed</div>
+          <div className="text-xs text-muted-foreground">Jobs read</div>
           <div className="text-lg font-semibold">{p.n_jobs}</div>
         </div>
         <div className="rounded-md border border-border p-3">
-          <div className="text-xs text-muted-foreground">Anomalies</div>
-          <div className="text-lg font-semibold text-amber-400">{p.n_anomalies}</div>
+          <div className="text-xs text-muted-foreground">Unusual jobs</div>
+          <div className="text-lg font-semibold">{p.n_anomalies}</div>
         </div>
         <div className="rounded-md border border-border p-3">
           <div className="text-xs text-muted-foreground">Threshold</div>
           <div className="text-lg font-semibold">{p.threshold}</div>
         </div>
         <div className="rounded-md border border-border p-3">
-          <div className="text-xs text-muted-foreground">Generated</div>
+          <div className="text-xs text-muted-foreground">Made</div>
           <div className="text-xs mt-1">{p.created_at ? new Date(p.created_at).toLocaleString() : '\u2014'}</div>
         </div>
       </div>
@@ -130,13 +131,13 @@ function MLPredictionsPanel({ predictions }) {
       {/* High risk jobs */}
       {p.high_risk && p.high_risk.length > 0 && (
         <div className="rounded-lg border border-border bg-card overflow-hidden">
-          <div className="px-4 py-2.5 bg-muted/50 text-xs font-medium text-muted-foreground">High Risk Jobs</div>
+          <div className="px-4 py-2.5 bg-muted/50 text-xs font-medium text-muted-foreground">Jobs most at risk</div>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border">
-                <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Job ID</th>
+                <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Job</th>
                 <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">User</th>
-                <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Risk Score</th>
+                <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Risk</th>
               </tr>
             </thead>
             <tbody>
@@ -185,39 +186,39 @@ function AnalyticsPanel({ data }) {
         <div className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
             <TrendingDown className="h-4 w-4 text-muted-foreground" />
-            Failure Rate by Partition
+            Jobs that failed, by partition
           </h3>
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={failure_rates} margin={{ left: 8, right: 8, bottom: 8 }}>
-                <XAxis dataKey="partition" tick={{ fontSize: 11, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                       height={36} label={{ value: 'partition', position: 'insideBottom', offset: -4, style: { fontSize: 11, fill: '#94a3b8' } }} />
-                <YAxis tick={{ fontSize: 11, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                       label={{ value: 'jobs failed (%)', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#94a3b8', textAnchor: 'middle' } }} />
+                <XAxis dataKey="partition" tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                       height={36} label={{ value: 'partition', position: 'insideBottom', offset: -4, style: { fontSize: 12, fill: '#94a3b8' } }} />
+                <YAxis tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                       label={{ value: 'jobs failed (%)', angle: -90, position: 'insideLeft', style: { fontSize: 12, fill: '#94a3b8', textAnchor: 'middle' } }} />
                 <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: '#e2e8f0' }} labelStyle={{ color: '#e2e8f0' }} />
-                <Bar dataKey="failure_rate" fill="#ef4444" radius={[4, 4, 0, 0]} name="Failure %" />
+                <Bar dataKey="failure_rate" fill="#6366f1" radius={[4, 4, 0, 0]} name="Failed (%)" />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-sm font-medium mb-3">Failure Types</h3>
+          <h3 className="text-sm font-medium mb-3">How they failed</h3>
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={(failure_types || []).map(f => ({ name: f.state, value: f.count }))} cx="50%" cy="50%" innerRadius={40} outerRadius={70} paddingAngle={2} dataKey="value">
-                  {(failure_types || []).map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                <Pie data={(failure_types || []).map(f => ({ name: endWord(f.state), value: f.count }))} cx="50%" cy="50%" innerRadius={40} outerRadius={70} paddingAngle={2} dataKey="value">
+                  {(failure_types || []).map((f) => <Cell key={f.state} fill={STATE_COLORS[f.state] || '#6b7280'} />)}
                 </Pie>
                 <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: '#e2e8f0' }} labelStyle={{ color: '#e2e8f0' }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
-            {(failure_types || []).map((f, i) => (
-              <span key={f.state} className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
-                {f.state} ({f.count})
+            {(failure_types || []).map((f) => (
+              <span key={f.state} className="flex items-center gap-1 text-xs text-muted-foreground">
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: STATE_COLORS[f.state] || '#6b7280' }} />
+                {endWord(f.state)} ({f.count})
               </span>
             ))}
           </div>
@@ -234,7 +235,7 @@ function AnalyticsPanel({ data }) {
         <div className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
             <Users className="h-4 w-4 text-muted-foreground" />
-            Users Needing Support
+            People who may need help
           </h3>
           <div className="space-y-2">
             {at_risk_users.map((u) => (
@@ -242,7 +243,7 @@ function AnalyticsPanel({ data }) {
                 <span className="text-sm font-medium">{u.user_name}</span>
                 <div className="flex items-center gap-4 text-xs text-muted-foreground">
                   <span>{u.job_count} jobs</span>
-                  <span className="text-amber-400 font-medium">Score: {u.avg_score?.toFixed(1)}</span>
+                  <span className="font-medium">Score: {u.avg_score?.toFixed(1)}</span>
                 </div>
               </div>
             ))}
@@ -255,9 +256,9 @@ function AnalyticsPanel({ data }) {
         <div className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
             <Cpu className="h-4 w-4 text-muted-foreground" />
-            Over-Provisioned Jobs
+            Jobs that held many more cores than they used
           </h3>
-          <div className="rounded-lg border border-border overflow-hidden">
+          <ScrollBox label="Jobs that held many more cores than they used" rowRem={2.3} className="rounded-lg border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/50">
@@ -265,10 +266,10 @@ function AnalyticsPanel({ data }) {
                   <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">User</th>
                   <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Cluster</th>
                   <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Started</th>
-                  <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Req CPUs</th>
+                  <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Cores asked</th>
                   <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">Avg CPU %
-                      <InfoTip label="What Avg CPU % means">
+                    <span className="inline-flex items-center gap-1">CPU used, on average
+                      <InfoTip label="What CPU used, on average, means">
                         The CPU time the job used, as a share of what the cores it asked
                         for could have done while it ran: CPU seconds ÷ (run time × cores),
                         from Slurm's accounting. Listed: jobs that asked for more than 4
@@ -279,24 +280,24 @@ function AnalyticsPanel({ data }) {
                       </InfoTip>
                     </span>
                   </th>
-                  <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Peak %</th>
+                  <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">At most</th>
                 </tr>
               </thead>
               <tbody>
-                {over_provisioned.slice(0, 10).map((j) => (
+                {over_provisioned.map((j) => (
                   <tr key={`${j.site}:${j.job_id}`} className="border-b border-border last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-2 font-mono text-xs">{j.job_name}</td>
                     <td className="px-4 py-2 text-xs">{j.user_name}</td>
                     <td className="px-4 py-2 text-xs">{j.site || '\u2014'}</td>
                     <td className="px-4 py-2 text-xs whitespace-nowrap">{shortDate(j.start_time)}</td>
                     <td className="px-4 py-2 text-right text-xs">{j.req_cpus}</td>
-                    <td className="px-4 py-2 text-right text-xs text-amber-400">{j.avg_cpu_percent?.toFixed(1)}%</td>
+                    <td className="px-4 py-2 text-right text-xs">{j.avg_cpu_percent?.toFixed(1)}%</td>
                     <td className="px-4 py-2 text-right text-xs">{j.peak_cpu_percent?.toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </div>
       )}
     </div>

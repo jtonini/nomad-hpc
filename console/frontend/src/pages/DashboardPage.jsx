@@ -1,4 +1,5 @@
 import { MachineName } from '@/components/common/MachineName'
+import { STATE_COLORS, endWord } from '@/lib/jobs'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dashboardRefreshSeconds } from '@/pages/SettingsPage'
@@ -49,14 +50,7 @@ const LINK = 'rounded focus-visible:outline-none focus-visible:ring-2 focus-visi
 // stands apart from the rows with nowhere to go.
 const INLINE = 'underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 hover:text-brand-400 hover:decoration-solid'
 
-const JOB_STATE_COLORS = {
-  COMPLETED: '#22c55e',
-  FAILED: '#ef4444',
-  CANCELLED: '#f59e0b',
-  TIMEOUT: '#f97316',
-  OUT_OF_MEMORY: '#e879f9',
-  NODE_FAIL: '#ec4899',
-}
+const JOB_STATE_COLORS = STATE_COLORS
 
 const TOOLTIP_STYLE = {
   backgroundColor: 'hsl(240 10% 6%)',
@@ -120,8 +114,8 @@ function Tile({ label, value, sub, note, icon: Icon, tone, info, to, where }) {
       </div>
       <span className="text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-      {note && <span className={cn('text-[11px]', TONE[note.tone] || 'text-muted-foreground')}>{note.text}</span>}
-      {to && <span aria-hidden="true" className="mt-auto pt-1 text-[11px] text-brand-400">{where} →</span>}
+      {note && <span className={cn('text-[12px]', TONE[note.tone] || 'text-muted-foreground')}>{note.text}</span>}
+      {to && <span aria-hidden="true" className="mt-auto pt-1 text-[12px] text-brand-400">{where} →</span>}
     </div>
   )
 }
@@ -205,6 +199,9 @@ function UnavailableNodes({ nodes, staff }) {
           Show them on Nodes
         </Link>
       </summary>
+      {/* In a box of its own: on a phone it scrolls inside it (index.css), and
+          the reason wraps, rather than the page sliding sideways. */}
+      <div>
       <table className="mt-3 w-full text-xs">
         <thead>
           <tr className="text-muted-foreground">
@@ -223,11 +220,12 @@ function UnavailableNodes({ nodes, staff }) {
               </td>
               <td className="py-1.5 pr-4 text-muted-foreground">{u.site}</td>
               <td className={cn('py-1.5 pr-4', u.condition === 'down' ? 'text-red-400' : 'text-amber-400')}>{u.state}</td>
-              <td className="py-1.5 text-muted-foreground">{u.reason || '—'}</td>
+              <td className="py-1.5 text-muted-foreground min-w-[10rem]" style={{ whiteSpace: 'normal' }}>{u.reason || '—'}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
     </details>
   )
 }
@@ -300,7 +298,7 @@ function Storage({ storage, links }) {
   const machines = byMachine(storage)
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium">Storage</h2>
+      <h2 className="text-lg font-semibold">Storage</h2>
       <div className="rounded-lg border border-border bg-card overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
@@ -344,12 +342,12 @@ function Storage({ storage, links }) {
                       })()}
                       {s.stale && <span className="ml-2 text-amber-400">last reading {ago(s.age_hours)}</span>}
                       {s.paths.length > 1 && (
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-[12px] text-muted-foreground">
                           one pool: same size and same use, so they share their space
                         </div>
                       )}
                       {s.elsewhere.length > 0 && (
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-[12px] text-muted-foreground">
                           looks like {s.elsewhere.map((o) => `${o.path} on ${o.site}`).join(', ')}: probably the same filesystem
                         </div>
                       )}
@@ -363,7 +361,7 @@ function Storage({ storage, links }) {
                         </div>
                         <span className={cn('w-10 text-right tabular-nums', TONE[tone])}>{pct(s.used_percent)}</span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">{bytes(s.available_bytes)} free</div>
+                      <div className="mt-0.5 text-[12px] text-muted-foreground">{bytes(s.available_bytes)} free</div>
                     </td>
                     <td className={cn('px-4 py-2 text-right tabular-nums', g.muted && 'text-muted-foreground')}>{g.text}</td>
                     <td className={cn('px-4 py-2 text-right tabular-nums', TONE[f.tone])}>{f.text}</td>
@@ -374,7 +372,7 @@ function Storage({ storage, links }) {
           ))}
         </table>
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] text-muted-foreground">
         Growth and "full in" follow the trend of the last 30 days' daily averages; a filesystem that fills in bursts can fill sooner.
         Colours follow nomad's alert thresholds (80% warning, 95% critical).
       </p>
@@ -405,16 +403,16 @@ function JobStateChart({ jobsByState, days, role }) {
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
             {data.map((d) => (
-              <Link key={d.name} to={jobsLink({ states: [d.name], days })} title={jobsTitle(role, d.name)}
-                    className={cn('flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground hover:underline', LINK)}>
+              <Link key={d.name} to={jobsLink({ states: [d.name], days })} title={jobsTitle(role, endWord(d.name))}
+                    className={cn('flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline', LINK)}>
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: JOB_STATE_COLORS[d.name] || '#6b7280' }} />
-                {d.name} ({d.value.toLocaleString()})
+                {endWord(d.name)} ({d.value.toLocaleString()})
               </Link>
             ))}
           </div>
           {data.some((d) => FAILED.includes(d.name)) && (
             <Link to={jobsLink({ states: FAILED, days })} title={jobsTitle(role, 'Failed or hit a limit')}
-                  className={cn('mt-2 inline-block text-[11px] text-brand-400 hover:underline', LINK)}>
+                  className={cn('mt-2 inline-block text-xs text-brand-400 hover:underline', LINK)}>
               {role === 'staff' ? 'Every job' : role === 'pi' ? "Your lab's jobs" : 'Your jobs'} that failed or hit a time or memory limit →
             </Link>
           )}
@@ -447,16 +445,19 @@ function FailedCell({ u, days, role, me }) {
   const all = open(FAILED)
   const count = `${u.failed.toLocaleString()} (${pct((100 * u.failed) / u.job_count)})`
   const split = failureSplit(u.failed_by)
+  // Amber from one job in five; below that, plain (the page rules: colour
+  // where something needs a look, not on every row).
+  const tone = u.failed / u.job_count >= 0.2 ? 'text-amber-400' : 'text-foreground'
   return (
     <>
       {all ? (
         <Link to={all} title={personJobsTitle(u.user_name, 'failed or hit a limit')}
-              className={cn('text-red-400', INLINE, LINK)}>{count}</Link>
-      ) : <span className="text-red-400">{count}</span>}
+              className={cn(tone, INLINE, LINK)}>{count}</Link>
+      ) : <span className={tone}>{count}</span>}
       {split.length > 0 && (
         // On a phone the column's figures don't wrap (index.css), but this
         // line may, between kinds, so the table still fits the screen.
-        <span className="mt-0.5 block whitespace-normal text-[10px] leading-snug text-muted-foreground">
+        <span className="mt-0.5 block whitespace-normal text-xs leading-snug text-muted-foreground">
           {split.map((k, i) => {
             const to = open([k.state])
             const text = `${k.count.toLocaleString()} ${k.label}`
@@ -536,7 +537,7 @@ function Waiting({ infra }) {
   const days = infra.cluster_days ?? 30
   return (
     <section className="space-y-3">
-      <h2 className="flex items-center gap-1 text-sm font-medium">
+      <h2 className="flex items-center gap-1 text-lg font-semibold">
         Waiting to start
         <InfoTip label="What the wait is">
           From when a job could start to when it did, for the jobs submitted on each cluster in the last {days} days
@@ -626,7 +627,7 @@ export function DashboardPage() {
 
       {/* Now */}
       <section className="space-y-3">
-        <h2 className="text-sm font-medium">Now</h2>
+        <h2 className="text-lg font-semibold">Now</h2>
         <Freshness clusters={clusters} />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <Tile label="Nodes available" value={nt.value} sub={nt.sub} note={nt.note} icon={Server} tone={nt.tone}
@@ -665,7 +666,7 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center gap-4">
-            <span className="text-sm font-medium">${cloud.total_cost_7d.toLocaleString()} <span className="text-xs text-muted-foreground">7d cost</span></span>
+            <span className="text-sm font-medium">${Number(cloud.total_cost_7d || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs text-muted-foreground">in the last 7 days</span></span>
             {cloudLink(role) && <Link to={cloudLink(role)} className={cn('text-xs text-brand-400 hover:underline', LINK)}>View Cloud →</Link>}
           </div>
         </div>
@@ -674,7 +675,7 @@ export function DashboardPage() {
       {/* The window */}
       {staff && <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-medium">Jobs that finished in the last {data.days} days</h2>
+          <h2 className="text-lg font-semibold">Jobs that finished in the last {data.days} days</h2>
           <div className="flex rounded-md border border-border overflow-hidden text-xs">
             {WINDOWS.map((d) => (
               <button key={d} onClick={() => setDays(d)}

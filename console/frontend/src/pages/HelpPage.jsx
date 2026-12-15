@@ -322,7 +322,7 @@ export function HelpPage() {
         <LifeBuoy className="h-6 w-6 text-brand-500" />
         <h1 className="text-2xl font-semibold tracking-tight">{askLabel(team)}</h1>
       </div>
-      <p className="-mt-3 text-sm text-muted-foreground">
+      <p className="-mt-3 max-w-3xl text-sm text-muted-foreground">
         A question or a problem with the clusters, your jobs, your storage or software: {team} gets it with a
         number, and the answer comes back here and by email.
         {isAdmin() && <> A problem with NØMAÐ itself? <Link to="/issue" className="text-brand-500 hover:underline">Report it to its developers</Link>.</>}

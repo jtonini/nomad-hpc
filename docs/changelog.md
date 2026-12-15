@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.81.0 (December 2026)
+
+- **Calmer Console pages.** Every page, in every view (a student's, a
+  PI's, staff's), follows one set of rules, written down in
+  [Console page rules](console-pages.md): a page opens with one summary,
+  and the figures behind a piece of advice open on a click; a long list
+  (jobs, a lab's members, folders, nodes, workstations) scrolls in a box
+  about a dozen rows tall, its column names kept at the top; runs of a job
+  that ended the same way one after another are one line ("3 runs");
+  pages stop widening at 1280 px; text is 12 px at the least, second
+  lines 13 px, headings in sentence case; red and amber only for what
+  needs doing, a card that needs a look plain with its colour on its left
+  edge; the usual state quiet ("online" a dot and the word); job states
+  in plain words in charts' legends ("Out of memory"). How I'm doing puts
+  what to change before the scores; Trends shows the critical and warning
+  findings first, the rest on a click; the audit log is one line an
+  entry; Data readiness is one summary with the four scores it is made
+  of; Dynamics gives each section's figures as one line, its overlap
+  table in one colour; a chart with nothing to draw is left out; the
+  Overview fits a phone's width.
+- **The gate takes a NAS's settings from a nomad.toml writable by its
+  account's own group.** A group with no one else in it (the account's
+  user private group, which a umask of 002 gives new files) can't let
+  anyone else change the file, so it is taken as the account's own, as
+  the gate already does for people's files.
+
 ## v1.80.1 (December 2026)
 
 - **A lab NAS's copy: all its settings in nomad.toml.** One table on the

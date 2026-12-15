@@ -107,7 +107,7 @@ function Person({ name, onReady }) {
         {/* Headed only when there is something to change; the time limit and I/O
             come under their own "Also worth a look" (IssueList). */}
         {(insights.loading || issues.length === 0 || issues.some((i) => !countsLess(i))) && (
-          <h3 className="flex items-center gap-1 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+          <h3 className="flex items-center gap-1 text-lg font-semibold">
             What to change
             <InfoTip label="How these are chosen">{ISSUES_HELP}</InfoTip>
           </h3>
@@ -237,9 +237,9 @@ export function EduTrajectoryPage() {
                       <span className="text-sm font-medium">{u.user_name}</span>
                       <Score value={u.overall} suffix={false} className="text-xs" />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground mt-0.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground mt-0.5">
                       <span>{u.scored_jobs.toLocaleString()} of {plural(u.jobs, 'job')} measured</span>
-                      <Change value={u.change} className="text-[10px]" />
+                      <Change value={u.change} className="text-xs" />
                     </div>
                   </button>
                   {!wide && selected === u.user_name && (
@@ -255,7 +255,7 @@ export function EduTrajectoryPage() {
           <div className={cn(showList ? 'lg:col-span-3' : 'lg:col-span-4')}>
             {selected ? <Person key={selected} name={selected} onReady={setReadyFor} /> : (
               <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground">
-                {staff ? 'Select someone to see their trajectory' : 'Pick a member to see how they are doing'}
+                {staff ? 'Pick someone to see how they are doing' : 'Pick a member to see how they are doing'}
               </div>
             )}
           </div>

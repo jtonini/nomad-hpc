@@ -345,7 +345,7 @@ export function Header({ onMenu }) {
         {open && (
           <div className="absolute top-full left-0 mt-1 w-64 rounded-lg border border-border bg-card shadow-lg z-[100] backdrop-blur-sm">
             <div className="px-3 py-2 border-b border-border">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="text-[12px] font-medium uppercase tracking-wider text-muted-foreground">
                 Switch Cluster
               </span>
             </div>
@@ -365,14 +365,14 @@ export function Header({ onMenu }) {
                   <div className="flex items-center justify-between">
                     <span className="font-medium">{c.name}</span>
                     <div className="flex items-center gap-1.5">
-                      {c.is_active && <span className="text-[10px] text-brand-400">Active</span>}
+                      {c.is_active && <span className="text-[12px] text-brand-400">Active</span>}
                       {!c.synced && c.id !== 'local' && (
-                        <span className="text-[10px] text-amber-400">Not synced</span>
+                        <span className="text-[12px] text-amber-400">Not synced</span>
                       )}
                     </div>
                   </div>
                   {c.hostname && (
-                    <div className="text-[10px] text-muted-foreground">{c.hostname}</div>
+                    <div className="text-[12px] text-muted-foreground">{c.hostname}</div>
                   )}
                 </button>
               ))}

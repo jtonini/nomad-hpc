@@ -94,9 +94,9 @@ function Chart({ group, data, win, info, shown, focus, step, last }) {
           <LineChart data={data.rows} syncId={SYNC} syncMethod="value" margin={{ top: 6, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="#334155" strokeDasharray="3 3" vertical={false} />
             <XAxis type="number" dataKey="t" domain={[win.from, win.to]} scale="time" allowDataOverflow
-                   ticks={ticks} tickFormatter={(t) => tick(t, spanHours)} tick={{ fontSize: 11, fill: '#94a3b8' }}
+                   ticks={ticks} tickFormatter={(t) => tick(t, spanHours)} tick={{ fontSize: 12, fill: '#94a3b8' }}
                    height={last ? 22 : 16} interval={0} />
-            <YAxis domain={yDomain} width={44} tick={{ fontSize: 11, fill: '#94a3b8' }} allowDataOverflow
+            <YAxis domain={yDomain} width={44} tick={{ fontSize: 12, fill: '#94a3b8' }} allowDataOverflow
                    tickFormatter={(v) => (unit === '°C' ? `${v}°` : `${v}%`)} />
             {shown.spans.map((s, i) => (
               <ReferenceArea key={`s${i}`} x1={s.x1} x2={s.x2} fill={s.colour} fillOpacity={s.kind === 'gap' ? 0.08 : 0.14}

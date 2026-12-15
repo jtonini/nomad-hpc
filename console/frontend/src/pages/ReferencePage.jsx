@@ -17,18 +17,20 @@ import {
 const API = '/api/reference'
 
 const CATEGORY_META = {
-  commands:   { label: 'Commands',   icon: Terminal,   color: 'text-blue-400',   bg: 'bg-blue-500/10' },
-  collectors: { label: 'Collectors', icon: Cpu,        color: 'text-green-400',  bg: 'bg-green-500/10' },
-  concepts:   { label: 'Concepts',   icon: Lightbulb,  color: 'text-amber-400',  bg: 'bg-amber-500/10' },
-  config:     { label: 'Config',     icon: Settings,   color: 'text-purple-400', bg: 'bg-purple-500/10' },
-  alerts:     { label: 'Alerts',     icon: FileText,   color: 'text-red-400',    bg: 'bg-red-500/10' },
+  commands:   { label: 'Commands',   icon: Terminal,   color: 'text-muted-foreground', bg: 'bg-muted' },
+  collectors: { label: 'Collectors', icon: Cpu,        color: 'text-muted-foreground', bg: 'bg-muted' },
+  concepts:   { label: 'Concepts',   icon: Lightbulb,  color: 'text-muted-foreground', bg: 'bg-muted' },
+  config:     { label: 'Config',     icon: Settings,   color: 'text-muted-foreground', bg: 'bg-muted' },
+  alerts:     { label: 'Alerts',     icon: FileText,   color: 'text-muted-foreground', bg: 'bg-muted' },
 }
 
+// One quiet colour for every category: the icon and name tell them apart
+// (the page rules; red for "Alerts" read as an alarm).
 function CategoryBadge({ category }) {
   const meta = CATEGORY_META[category] || { label: category, icon: Tag, color: 'text-muted-foreground', bg: 'bg-muted' }
   const Icon = meta.icon
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${meta.bg} ${meta.color}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${meta.bg} ${meta.color}`}>
       <Icon className="h-3 w-3" />
       {meta.label}
     </span>
@@ -93,9 +95,9 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {entry.source_files.length > 0 && (
             <div className="rounded-lg border border-border bg-card p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+              <h3 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
                 <Code className="h-3.5 w-3.5" />
-                Source Files
+                Source files
               </h3>
               <div className="space-y-1">
                 {entry.source_files.map((f, i) => (
@@ -106,7 +108,7 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
           )}
           {entry.config_section && (
             <div className="rounded-lg border border-border bg-card p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+              <h3 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
                 <Settings className="h-3.5 w-3.5" />
                 Configuration
               </h3>
@@ -123,11 +125,11 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
         </div>
       )}
 
-      {/* Mathematical Basis */}
+      {/* Mathematical basis */}
       {entry.math && (
         <div className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
-            Mathematical Basis
+          <h3 className="text-sm font-semibold mb-3">
+            Mathematical basis
           </h3>
           <pre className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed">
             {entry.math}
@@ -138,7 +140,7 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
       {/* Examples */}
       {entry.examples.length > 0 && (
         <div className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5">
+          <h3 className="text-sm font-semibold mb-3 flex items-center gap-1.5">
             <Terminal className="h-3.5 w-3.5" />
             Examples
           </h3>
@@ -155,7 +157,7 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
       {/* Related & See Also */}
       {(entry.related.length > 0 || entry.see_also.length > 0) && (
         <div className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          <h3 className="text-sm font-semibold mb-3">
             Related
           </h3>
           <div className="flex flex-wrap gap-2">
@@ -180,7 +182,7 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
       {entry.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {entry.tags.map((tag, i) => (
-            <span key={i} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+            <span key={i} className="rounded-full bg-muted px-2 py-0.5 text-[12px] text-muted-foreground">
               {tag}
             </span>
           ))}
@@ -190,7 +192,7 @@ function EntryDetail({ entry, children, onNavigate, onBack }) {
       {/* Subtopics */}
       {children.length > 0 && (
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          <h3 className="text-sm font-semibold mb-3">
             Subtopics
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

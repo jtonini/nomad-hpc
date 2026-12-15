@@ -94,6 +94,14 @@ async def cloud_report(days: int = 7):
     return {"report": asdict(report)}
 
 
+def saving_words(usd: float, pct: float) -> str:
+    """A smaller type's saving in words (1.81.0). An instance whose cost
+    isn't recorded saves "$0.00" by the arithmetic: its share alone."""
+    if usd > 0:
+        return f"Save ~${usd:.2f}/week ({pct:.0f}%)"
+    return f"About {pct:.0f}% cheaper (its cost isn't recorded here)"
+
+
 @router.get("/recommendations")
 async def cloud_recommendations(days: int = 7):
     """Get prioritized cloud optimization recommendations."""
@@ -129,7 +137,7 @@ async def cloud_recommendations(days: int = 7):
                     "instance": prof.instance_id,
                     "current_type": prof.instance_type,
                     "action": f"Downsize to {prof.right_size_suggestion}",
-                    "impact": f"Save ~${prof.potential_savings_usd:.2f}/week ({prof.potential_savings_pct:.0f}%)",
+                    "impact": saving_words(prof.potential_savings_usd, prof.potential_savings_pct),
                     "detail": f"Avg CPU: {prof.avg_cpu:.0f}%, Avg Memory: {prof.avg_memory:.0f}%",
                 })
 

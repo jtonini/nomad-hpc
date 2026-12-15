@@ -504,7 +504,7 @@ export function FilesPage() {
           )}
         </div>
       )}
-      <p className="-mt-3 text-sm text-muted-foreground">
+      <p className="-mt-3 max-w-3xl text-sm text-muted-foreground">
         Your files on {site}: drop files or folders here to put them in the folder shown, download a file, or copy
         one to another machine. It is done as you, with your own permissions, and nothing is ever written over a file
         without asking.

@@ -39,7 +39,7 @@ function Hints({ person, sites }) {
   const hints = hintsOf(person)
   if (!hints.length) return null
   const all = sites.length > 0 && coveredOn(person, sites).length === sites.length
-  return <span className={cn('text-[11px]', all ? 'text-amber-300' : 'text-muted-foreground')}> · {hints.join('; ')}</span>
+  return <span className={cn('text-[12px]', all ? 'text-amber-300' : 'text-muted-foreground')}> · {hints.join('; ')}</span>
 }
 
 // One line of the check: found (a box to send them), several (pick one), or why not.
@@ -56,7 +56,7 @@ function Line({ r, i, pick, setPick, sites, busy }) {
           <label htmlFor={name}>
             <span className="font-medium">{r.name}</span> <span className="font-mono text-muted-foreground">{r.netid}</span>
             <Hints person={r} sites={sites} />
-            {r.text.toLowerCase() !== r.netid && <span className="text-[11px] text-muted-foreground"> · from “{r.text}”</span>}
+            {r.text.toLowerCase() !== r.netid && <span className="text-[12px] text-muted-foreground"> · from “{r.text}”</span>}
           </label>
         </span>
       </li>
@@ -160,12 +160,12 @@ function Ask({ group, sites, most, onSent, onCancel }) {
         <label htmlFor={`people-${group}`} className="font-medium">Who</label>
         <textarea id={`people-${group}`} rows={4} value={text} disabled={busy} placeholder={placeholder(w.username)}
                   onChange={(e) => { setText(e.target.value); setRows(null) }}
-                  className="w-full rounded-md border border-border bg-background px-2 py-1 font-mono text-[11px]" />
+                  className="w-full rounded-md border border-border bg-background px-2 py-1 font-mono text-[12px]" />
         <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
           <span>or a table:</span>
           <input ref={fileInput} type="file" accept={FILE_TYPES} disabled={busy} aria-label="A table of people"
                  onChange={(e) => read(e.target.files?.[0])}
-                 className="text-[11px] file:mr-2 file:rounded-md file:border file:border-border file:bg-background file:px-2 file:py-0.5 file:text-foreground" />
+                 className="text-[12px] file:mr-2 file:rounded-md file:border file:border-border file:bg-background file:px-2 file:py-0.5 file:text-foreground" />
           {file && (
             <button type="button" className="hover:text-foreground" disabled={busy}
                     onClick={() => { setFile(null); setRows(null); if (fileInput.current) fileInput.current.value = '' }}>

@@ -437,3 +437,18 @@ export function membersByActivity(each) {
 export function recommendationsLink(person) {
   return withQuery('/edu/recommendations', { user: person })
 }
+
+// A finding's title as a sentence ("gpu_jobs_out_of_memory" → "GPU jobs out of
+// memory"): the page rules' headings in sentence case, acronyms kept whole.
+const ACRONYMS = { gpu: 'GPU', gpus: 'GPUs', cpu: 'CPU', cpus: 'CPUs', nfs: 'NFS', io: 'I/O', mpi: 'MPI', oom: 'OOM', nic: 'NIC', ib: 'IB' }
+export function findingTitle(title) {
+  const words = String(title ?? '').replace(/_/g, ' ').trim().split(/\s+/).filter(Boolean)
+    .map((w) => ACRONYMS[w.toLowerCase()] || w.toLowerCase())
+  if (words.length && !ACRONYMS[words[0].toLowerCase()]) words[0] = words[0][0].toUpperCase() + words[0].slice(1)
+  return words.join(' ')
+}
+
+// Worst first, the quieter signals (notice, info) apart: a page shows the
+// critical and warning ones and the others on a click (the page rules).
+export const QUIET = new Set(['notice', 'info'])
+export const quietCount = (signals) => (signals || []).filter((s) => QUIET.has(s.severity)).length

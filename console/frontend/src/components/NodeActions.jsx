@@ -87,7 +87,7 @@ function Answer({ a, site }) {
         <div>
           <span className="text-muted-foreground">{a.jobs_running} {a.jobs_running === 1 ? 'job' : 'jobs'} running there</span>
           {jobs.length > 0 && (
-            <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
+            <ul className="mt-1 space-y-0.5 font-mono text-[12px]">
               {jobs.slice(0, 10).map((j) => (
                 <li key={j.job}>{j.job} · {j.user} · {j.cpus ?? '?'} cores{j.nodes > 1 ? ` on ${j.nodes} nodes` : ''} · {j.left} left</li>
               ))}
@@ -110,7 +110,7 @@ function Answer({ a, site }) {
             The command {a.applied ? 'it ran' : 'it would run'}{a.runs_as ? `, as ${a.runs_as === 'self' ? a.account : a.runs_as}` : ''}
             {a.host ? ` on ${a.host}` : ''}
           </summary>
-          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">{commandText(a.command)}</pre>
+          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[12px] text-muted-foreground">{commandText(a.command)}</pre>
         </details>
       )}
     </div>
@@ -157,7 +157,7 @@ export function NodeActions({ site, node, state }) {
   return (
     <div className="rounded-md border border-border p-2.5 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+        <span className="text-[12px] uppercase tracking-wider text-muted-foreground flex items-center gap-1">
           In Slurm
           <InfoTip label="Draining and resuming a node">
             Draining: no new job starts on the node; the jobs running there run to their end. Slurm keeps the

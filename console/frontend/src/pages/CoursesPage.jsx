@@ -189,11 +189,11 @@ function Caterpillar({ rows, field, unit }) {
     <div ref={box} className="min-w-0">
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img"
          aria-label={`Each student's ${unit} per week: typical week and range`}>
-      <text x={LABEL - 10} y={12} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">student</text>
+      <text x={LABEL - 10} y={12} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">student</text>
       {ticks.map((t) => (
         <g key={t}>
           <line x1={x(t)} x2={x(t)} y1={TOP - 4} y2={H - 20} className="stroke-zinc-200 dark:stroke-zinc-800" strokeWidth="1" />
-          <text x={x(t)} y={H - 6} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">{label(t)}</text>
+          <text x={x(t)} y={H - 6} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">{label(t)}</text>
         </g>
       ))}
       {rows.map((r, i) => {
@@ -210,7 +210,7 @@ function Caterpillar({ rows, field, unit }) {
           <g key={r.user} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
             <title>{tip}</title>
             <rect x="0" y={y - ROW / 2} width={W} height={ROW} className={on ? 'fill-zinc-100 dark:fill-zinc-800' : 'fill-transparent'} />
-            <text x={LABEL - 10} y={y + 4} textAnchor="end" className="fill-zinc-900 dark:fill-zinc-100 text-[11px]">{r.user}</text>
+            <text x={LABEL - 10} y={y + 4} textAnchor="end" className="fill-zinc-900 dark:fill-zinc-100 text-[12px]">{r.user}</text>
             {v && v.low != null && v.high != null && (
               <line x1={x(v.low)} x2={x(v.high)} y1={y} y2={y} strokeWidth="4" strokeLinecap="round"
                     className="stroke-brand-300 dark:stroke-brand-700" />
@@ -221,13 +221,13 @@ function Caterpillar({ rows, field, unit }) {
                                  'stroke-brand-600 dark:stroke-brand-400'} />
             )}
             {on && v && (
-              <text x={W - RIGHT + 8} y={y + 4} className="fill-zinc-900 dark:fill-zinc-100 text-[11px] font-medium">{hours(v.typical)} h</text>
+              <text x={W - RIGHT + 8} y={y + 4} className="fill-zinc-900 dark:fill-zinc-100 text-[12px] font-medium">{hours(v.typical)} h</text>
             )}
           </g>
         )
       })}
     </svg>
-    <p className="pl-[92px] text-center text-[11px] text-zinc-500 dark:text-zinc-400">hours {unit} a week</p>
+    <p className="pl-[92px] text-center text-[12px] text-zinc-500 dark:text-zinc-400">hours {unit} a week</p>
     </div>
   )
 }
@@ -308,12 +308,12 @@ function Weeks({ weeks, field, unit }) {
     <div ref={box} className="min-w-0">
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" role="img" aria-label={`Class ${unit} per week`}>
       <text transform={`translate(10, ${(TOP + H - BOTTOM) / 2}) rotate(-90)`} textAnchor="middle"
-            className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">hours {unit}</text>
-      <text x={LEFT + (W - LEFT) / 2} y={H - 4} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">week starting</text>
+            className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">hours {unit}</text>
+      <text x={LEFT + (W - LEFT) / 2} y={H - 4} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">week starting</text>
       {ticks.map((t) => (
         <g key={t}>
           <line x1={LEFT} x2={W} y1={y(t)} y2={y(t)} className="stroke-zinc-200 dark:stroke-zinc-800" strokeWidth="1" />
-          <text x={LEFT - 6} y={y(t) + 3} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">{tick(t)}</text>
+          <text x={LEFT - 6} y={y(t) + 3} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">{tick(t)}</text>
         </g>
       ))}
       {weeks.map((w, i) => {
@@ -334,7 +334,7 @@ function Weeks({ weeks, field, unit }) {
                     d={`M${cx - bar / 2},${H - BOTTOM} V${top + Math.min(4, h)} q0,-${Math.min(4, h)} ${Math.min(4, bar / 2)},-${Math.min(4, h)} H${cx + bar / 2 - Math.min(4, bar / 2)} q${Math.min(4, bar / 2)},0 ${Math.min(4, bar / 2)},${Math.min(4, h)} V${H - BOTTOM} Z`} />
             )}
             {(i % Math.ceil(weeks.length / 8) === 0) && (
-              <text x={cx} y={H - BOTTOM + 14} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">{label}</text>
+              <text x={cx} y={H - BOTTOM + 14} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">{label}</text>
             )}
           </g>
         )
@@ -355,16 +355,16 @@ function WhenGrid({ grid, label }) {
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="max-w-full h-auto" role="img"
          aria-label={`Students ${label}, on average, by weekday and hour`}>
       <text transform={`translate(10, ${TOP + 3.5 * CELL}) rotate(-90)`} textAnchor="middle"
-            className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">day</text>
-      <text x={LEFT + 12 * CELL} y={H - 3} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">
+            className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">day</text>
+      <text x={LEFT + 12 * CELL} y={H - 3} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">
         hour of the day (darker: more students {label})
       </text>
       {[0, 6, 12, 18].map((h) => (
-        <text key={h} x={LEFT + h * CELL + CELL / 2} y={10} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">{h}:00</text>
+        <text key={h} x={LEFT + h * CELL + CELL / 2} y={10} textAnchor="middle" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">{h}:00</text>
       ))}
       {grid.map((row, d) => (
         <g key={d}>
-          <text x={LEFT - 6} y={TOP + d * CELL + CELL / 2 + 3} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[10px]">{WEEKDAYS[d]}</text>
+          <text x={LEFT - 6} y={TOP + d * CELL + CELL / 2 + 3} textAnchor="end" className="fill-zinc-500 dark:fill-zinc-400 text-[12px]">{WEEKDAYS[d]}</text>
           {row.map((v, h) => (
             <rect key={h} x={LEFT + h * CELL + 1} y={TOP + d * CELL + 1} width={CELL - 2} height={CELL - 2} rx="3"
                   className={v ? 'fill-brand-600 dark:fill-brand-400' : 'fill-zinc-100 dark:fill-zinc-900'}

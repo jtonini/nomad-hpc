@@ -8,7 +8,7 @@ import {
   LAB_SORTS, sortLabs,
   nowLink, personJobsLink, personJobsTitle, proficiencyLink, recommendationsLink, roleKind, shownNodes,
   signalGroups, signalKind, siteLink, sourceLink, sourceTitle, storageLink, storageTitle, viewLabel,
-  workstationsLink,
+  workstationsLink, findingTitle, quietCount,
 } from './dashLinks.js'
 
 const ROLES = ['staff', 'pi', 'viewer']
@@ -371,4 +371,14 @@ test('Systems and busy times: figures open what they count (fix 115)', async () 
   assert.equal(peopleNote(1, 1, 'viewer'), 'and 1 other person')
   assert.equal(peopleNote(2, 17, 'pi'), 'and 17 other people, outside your labs')
   assert.equal(peopleNote(2, 0, 'staff'), null)
+})
+
+test("a finding's title reads as a sentence, its acronyms whole", () => {
+  assert.equal(findingTitle('gpu_jobs_out_of_memory'), 'GPU jobs out of memory')
+  assert.equal(findingTitle('network_issues_and_failures'), 'Network issues and failures')
+  assert.equal(findingTitle('Widespread Workstation Pressure'), 'Widespread workstation pressure')
+  assert.equal(findingTitle('cloud_cost_optimization'), 'Cloud cost optimization')
+  assert.equal(findingTitle(''), '')
+  assert.equal(findingTitle(null), '')
+  assert.equal(quietCount([{ severity: 'warning' }, { severity: 'notice' }, { severity: 'info' }, {}]), 2)
 })

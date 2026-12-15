@@ -32,6 +32,7 @@ import { reasonsOf, runsWords } from '@/lib/tries'
 import { MachineName } from '@/components/common/MachineName'
 import { WriteToThem } from '@/components/ColdLetter'
 import { offersLetter } from '@/lib/coldLetter'
+import { ScrollBox } from '@/components/common/ScrollBox'
 
 const WINDOWS = [30, 90]
 const num = (v, digits = 0) =>
@@ -386,7 +387,7 @@ function MemberName({ r, open, onToggle }) {
 function RaBadge() {
   return (
     <span title="Research assistant of this lab"
-          className="ml-1.5 rounded bg-brand-500/15 px-1 py-px font-sans text-[10px] font-medium text-brand-500">
+          className="ml-1.5 rounded bg-brand-500/15 px-1 py-px font-sans text-[12px] font-medium text-brand-500">
       RA
     </span>
   )
@@ -532,8 +533,9 @@ function Attention({ items, as, days, unchecked }) {
   const folded = attentionShown(items)
   const shown = all ? items : folded.shown
   return (
-    <div className="rounded-md border border-orange-500/30 bg-orange-500/5 px-3 py-2 text-sm space-y-1.5">
-      <div className="flex items-center gap-1 text-xs font-medium">
+    // Plain, its colour on its left edge (the page rules: a tinted box reads as an alarm).
+    <div className="rounded-md border border-border border-l-4 border-l-orange-500 bg-card px-3 py-2 text-sm space-y-1.5">
+      <div className="flex items-center gap-1 text-sm font-semibold">
         Needs attention
         {tip}
       </div>
@@ -658,7 +660,9 @@ function Lab({ lab, days, onChanged, check = false }) {
         </div>
       ) : (
         <>
-        <div className="overflow-x-auto">
+        {/* A lab of many: its members in a box about 12 rows tall that scrolls
+            inside (the page rules); with one member open, all of them. */}
+        <ScrollBox label={`${lab.name || 'The lab'}'s members`} rowRem={1.9} open={active.some((r) => r.user === opened)}>
           <table className="w-full text-xs">
             <thead className="text-muted-foreground">
               <tr>
@@ -700,7 +704,7 @@ function Lab({ lab, days, onChanged, check = false }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
         {idle.length > 0 && (
           <details className="text-xs" open={idleShown} onToggle={(e) => setIdleShown(e.currentTarget.open)}>
             <summary className="cursor-pointer text-muted-foreground">

@@ -163,12 +163,12 @@ export function JobsNow({ user = null, show = 10, onPick = null, title = null, e
                     <Link to={jobLink(j, { me, mine: (j.user_name || user) === me })} onClick={(e) => { if (onPick) { e.preventDefault(); onPick(j, e) } }}
                           className="font-mono font-medium hover:underline">{j.job_id}</Link>
                     {j.job_name && <span className="ml-2 text-muted-foreground">{j.job_name}</span>}
-                    <div className="text-[11px] text-muted-foreground sm:hidden">{phoneLine(j)}</div>
+                    <div className="text-[12px] text-muted-foreground sm:hidden">{phoneLine(j)}</div>
                   </td>
                   {many && <td className={cn(SIDE, 'px-3 py-1.5 font-mono')}>{j.user_name || '—'}</td>}
                   <td className={cn(SIDE, 'px-3 py-1.5')}>
                     {j.site ? <MachineName name={j.site} /> : '—'}{j.partition ? <span className="text-muted-foreground"> · {j.partition}</span> : ''}
-                    {nodesOf(j) && <div className="max-w-[14rem] truncate font-mono text-[11px] text-muted-foreground" title={`On ${nodesOf(j)}`}>{nodesOf(j)}</div>}
+                    {nodesOf(j) && <div className="max-w-[14rem] truncate font-mono text-[12px] text-muted-foreground" title={`On ${nodesOf(j)}`}>{nodesOf(j)}</div>}
                   </td>
                   <td className="px-3 py-1.5"><Chip tone={isRunning(j) ? 'run' : 'wait'}>{isRunning(j) ? 'Running' : 'Waiting'}</Chip></td>
                   <td className={cn(SIDE, 'px-3 py-1.5 text-muted-foreground')}>{timeNow(j, now)}</td>

@@ -16,30 +16,35 @@ const TOOLTIP_STYLE = {
   color: '#e2e8f0',
 }
 
+// A rising cost is worth a look, not an alarm: amber (the page rules).
 const TREND_ICONS = {
-  increasing: <ArrowUpRight className="h-4 w-4 text-red-400" />,
+  increasing: <ArrowUpRight className="h-4 w-4 text-amber-400" />,
   decreasing: <ArrowDownRight className="h-4 w-4 text-emerald-400" />,
   stable: <Minus className="h-4 w-4 text-muted-foreground" />,
 }
 
 const TREND_COLORS = {
-  increasing: 'text-red-400',
+  increasing: 'text-amber-400',
   decreasing: 'text-emerald-400',
   stable: 'text-muted-foreground',
 }
 
+const usd = (v) => `$${Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+// One instance: a plain card (amber edge when its cost jumped), the two
+// forecasts as one line rather than boxes inside the box.
 function ForecastCard({ forecast }) {
   const trendColor = TREND_COLORS[forecast.trend] || 'text-muted-foreground'
 
   return (
     <div className={cn(
-      'rounded-lg border bg-card p-4 space-y-3',
-      forecast.anomaly_detected ? 'border-red-500/30 bg-red-500/5' : 'border-border'
+      'rounded-lg border border-border bg-card p-4 space-y-2',
+      forecast.anomaly_detected && 'border-l-4 border-l-amber-500'
     )}>
       <div className="flex items-center justify-between">
         <div>
           <div className="text-sm font-medium">{forecast.entity}</div>
-          <div className="text-xs text-muted-foreground">Daily avg: ${forecast.current_daily_avg}</div>
+          <div className="text-xs text-muted-foreground">{usd(forecast.current_daily_avg)} a day on average</div>
         </div>
         <div className="flex items-center gap-1.5">
           {TREND_ICONS[forecast.trend]}
@@ -50,22 +55,16 @@ function ForecastCard({ forecast }) {
       </div>
 
       {/* Projections */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-md border border-border p-2.5 text-center">
-          <div className="text-[10px] text-muted-foreground uppercase tracking-wider">7-Day</div>
-          <div className="text-lg font-bold mt-0.5">${forecast.forecast_7d.toLocaleString()}</div>
-        </div>
-        <div className="rounded-md border border-border p-2.5 text-center">
-          <div className="text-[10px] text-muted-foreground uppercase tracking-wider">30-Day</div>
-          <div className="text-lg font-bold mt-0.5">${forecast.forecast_30d.toLocaleString()}</div>
-        </div>
+      <div className="text-sm">
+        <span className="text-muted-foreground">Next 7 days</span> <span className="font-semibold tabular-nums">{usd(forecast.forecast_7d)}</span>
+        <span className="text-muted-foreground"> · next 30 days</span> <span className="font-semibold tabular-nums">{usd(forecast.forecast_30d)}</span>
       </div>
 
-      {/* Anomaly alert */}
+      {/* A cost spike */}
       {forecast.anomaly_detected && (
-        <div className="flex items-start gap-2 rounded-md bg-red-500/10 border border-red-500/20 px-3 py-2">
-          <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-red-400">{forecast.anomaly_detail}</div>
+        <div className="flex items-start gap-2 text-xs">
+          <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
+          <span>{forecast.anomaly_detail}</span>
         </div>
       )}
     </div>
@@ -105,59 +104,59 @@ export function CloudForecastPage() {
     }))
 
   const barColor = (trend) =>
-    trend === 'increasing' ? '#ef4444' : trend === 'decreasing' ? '#22c55e' : '#6366f1'
+    trend === 'increasing' ? '#f59e0b' : trend === 'decreasing' ? '#22c55e' : '#6366f1'
 
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Calendar className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Cloud Cost Forecast</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Cloud cost forecast</h1>
       </div>
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="text-xs text-muted-foreground flex items-center gap-1">
-            <DollarSign className="h-3 w-3" /> Daily Average
+            <DollarSign className="h-3 w-3" /> A day, on average
           </div>
-          <div className="text-2xl font-bold mt-1">${totalDaily.toFixed(2)}</div>
+          <div className="text-2xl font-bold mt-1">{usd(totalDaily)}</div>
         </div>
         <div className="rounded-lg border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">7-Day Forecast</div>
-          <div className="text-2xl font-bold mt-1">${total7d.toLocaleString()}</div>
+          <div className="text-xs text-muted-foreground">Next 7 days, forecast</div>
+          <div className="text-2xl font-bold mt-1">{usd(total7d)}</div>
         </div>
         <div className="rounded-lg border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">30-Day Forecast</div>
-          <div className="text-2xl font-bold mt-1">${total30d.toLocaleString()}</div>
+          <div className="text-xs text-muted-foreground">Next 30 days, forecast</div>
+          <div className="text-2xl font-bold mt-1">{usd(total30d)}</div>
         </div>
         <div className="rounded-lg border border-border bg-card p-4">
-          <div className="text-xs text-muted-foreground">Alerts</div>
+          <div className="text-xs text-muted-foreground">Cost spikes</div>
           <div className="flex items-center gap-3 mt-1">
             {anomalyCount > 0 ? (
-              <span className="text-lg font-bold text-red-400">{anomalyCount} anomalies</span>
+              <span className="text-2xl font-bold text-amber-400">{anomalyCount}</span>
             ) : (
-              <span className="text-lg font-bold text-emerald-400">All normal</span>
+              <span className="text-2xl font-bold">None</span>
             )}
           </div>
           {increasingCount > 0 && (
-            <div className="text-xs text-amber-400 mt-0.5">{increasingCount} trending up</div>
+            <div className="text-xs text-muted-foreground mt-0.5">{increasingCount} {increasingCount === 1 ? 'instance' : 'instances'} costing more each day</div>
           )}
         </div>
       </div>
 
       {/* 30-day forecast chart */}
       <div className="rounded-lg border border-border bg-card p-4">
-        <h3 className="text-sm font-medium mb-3">30-Day Cost Forecast by Instance</h3>
+        <h2 className="text-base font-semibold mb-3">Each instance, the next 30 days</h2>
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} layout="vertical" margin={{ left: 16, right: 20, bottom: 8 }}>
-              <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                tickFormatter={v => `$${v}`} height={36} label={{ value: 'forecast cost, next 30 days (USD)', position: 'insideBottom', offset: -4, style: { fontSize: 11, fill: '#94a3b8' } }} />
-              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                label={{ value: 'instance', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#94a3b8', textAnchor: 'middle' } }} />
+              <XAxis type="number" tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                tickFormatter={v => `$${v}`} height={36} label={{ value: 'forecast cost, next 30 days (USD)', position: 'insideBottom', offset: -4, style: { fontSize: 12, fill: '#94a3b8' } }} />
+              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                label={{ value: 'instance', angle: -90, position: 'insideLeft', style: { fontSize: 12, fill: '#94a3b8', textAnchor: 'middle' } }} />
               <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: '#e2e8f0' }} labelStyle={{ color: '#e2e8f0' }}
-                formatter={v => [`$${v.toFixed(2)}`, '30d Forecast']} />
-              <Bar dataKey="forecast" radius={[0, 4, 4, 0]} name="30d Forecast">
+                formatter={v => [usd(v), 'next 30 days']} />
+              <Bar dataKey="forecast" radius={[0, 4, 4, 0]} name="next 30 days">
                 {chartData.map((entry, i) => (
                   <Cell key={i} fill={barColor(entry.trend)} />
                 ))}
@@ -165,8 +164,8 @@ export function CloudForecastPage() {
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="flex gap-4 mt-2 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> Increasing</span>
+        <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Increasing</span>
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Decreasing</span>
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-brand-500" /> Stable</span>
         </div>
@@ -174,20 +173,20 @@ export function CloudForecastPage() {
 
       {/* Savings opportunity */}
       {report && report.waste_usd > 0 && (
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
+        <div className="rounded-lg border border-border border-l-4 border-l-emerald-500 bg-card p-4">
           <div className="flex items-center gap-2">
             <TrendingDown className="h-5 w-5 text-emerald-400" />
-            <span className="text-sm font-medium">Optimization Opportunity</span>
+            <span className="text-sm font-medium">Smaller types would save</span>
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            Right-sizing could save <span className="text-emerald-400 font-bold">${report.waste_usd}/week</span> ({report.waste_pct}% of current spending).
-            30-day projected savings: <span className="text-emerald-400 font-bold">${(report.waste_usd * 4.3).toFixed(2)}</span>
+          <div className="text-sm text-muted-foreground mt-1">
+            <span className="text-foreground font-semibold">{usd(report.waste_usd)}/week</span> ({report.waste_pct}% of what is spent now),
+            about <span className="text-foreground font-semibold">{usd(report.waste_usd * 4.3)}</span> over 30 days. Which ones: Analytics.
           </div>
         </div>
       )}
 
       {/* Per-instance forecasts */}
-      <h3 className="text-sm font-medium">Per-Instance Forecasts</h3>
+      <h2 className="text-base font-semibold">Each instance</h2>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {forecasts.sort((a, b) => b.forecast_30d - a.forecast_30d).map(f => (
           <ForecastCard key={f.entity} forecast={f} />

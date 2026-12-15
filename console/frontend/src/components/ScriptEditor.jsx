@@ -237,7 +237,7 @@ export function ScriptEditor({ site, shown, askGate, onSaved, startOpen = false,
               )}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] text-muted-foreground">
         {fresh ? `Saved as you on ${site}, as a new file in ${folderOf(path)} (never over a file that is there).`
           : `Saved as you on ${site}, over the text shown when you opened it (if it changed on ${site} meanwhile, nothing is overwritten); the text before is kept there, under Earlier versions.`}
       </p>

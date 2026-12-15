@@ -54,6 +54,11 @@ function timeAgo(timestamp) {
   return `${Math.floor(diff / 86400)}d ago`
 }
 
+// An entry's details as words: "method: demo · why: wrong password".
+const detailWords = (d) => Object.entries(d)
+  .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+  .join(' · ').slice(0, 160)
+
 export function ActivityPage() {
   const [filter, setFilter] = useState('')
   const { data, loading, error } = useApi('/activity/?limit=100', { refreshInterval: 10000 })
@@ -77,7 +82,7 @@ export function ActivityPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Activity className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Audit Log</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Audit log</h1>
         <span className="ml-auto text-xs text-muted-foreground flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
           Auto-refresh 10s
@@ -142,19 +147,19 @@ export function ActivityPage() {
               } catch { details = null }
 
               return (
-                <div key={entry.id} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
-                  <Icon className={cn('h-4 w-4 mt-0.5 shrink-0', color)} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{entry.action}</span>
-                      {entry.target && (
-                        <span className="text-xs text-muted-foreground truncate">{entry.target}</span>
-                      )}
-                    </div>
+                // One line each (the page rules): what, on what, its details as
+                // words ("method: demo"), then who and when.
+                <div key={entry.id} className="flex items-center gap-3 px-4 py-2 hover:bg-muted/30 transition-colors">
+                  <Icon className={cn('h-4 w-4 shrink-0', color)} />
+                  <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                    <span className="shrink-0 text-sm font-medium">{entry.action}</span>
+                    {entry.target && (
+                      <span className="shrink-0 text-xs text-muted-foreground">{entry.target}</span>
+                    )}
                     {details && Object.keys(details).length > 0 && (
-                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                        {JSON.stringify(details).slice(0, 100)}
-                      </div>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground" title={JSON.stringify(details)}>
+                        · {detailWords(details)}
+                      </span>
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">

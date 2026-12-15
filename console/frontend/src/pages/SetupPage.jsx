@@ -168,7 +168,7 @@ function StepBar({ step }) {
           return (
             <li key={s.id} className="flex-1">
               <div className={`h-1.5 rounded-full ${state === 'done' ? 'bg-brand-500' : state === 'now' ? 'bg-brand-500/60' : 'bg-muted'}`} />
-              <span className={`mt-1 block text-[11px] ${state === 'now' ? 'text-foreground font-medium' : 'text-muted-foreground'}`}>{s.label}</span>
+              <span className={`mt-1 block text-[12px] ${state === 'now' ? 'text-foreground font-medium' : 'text-muted-foreground'}`}>{s.label}</span>
             </li>
           )
         })}

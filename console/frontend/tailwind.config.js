@@ -4,6 +4,12 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      // The Console's text sizes (its page rules): 12 px the least (a note),
+      // 13 px a second line, 14 px the text, 16-18 px a section, 24 px a page.
+      // Tailwind's xs is 12 px; one step up, so second lines read as easily.
+      fontSize: {
+        xs: ['0.8125rem', { lineHeight: '1.25rem' }],
+      },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
       },

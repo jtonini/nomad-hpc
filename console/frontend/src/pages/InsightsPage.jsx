@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle, Info, AlertCircle, Zap, RefreshCw } from 'l
 import { useApi } from '@/hooks/useApi'
 import { Link, useSearchParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
-import { signalGroups, signalKind } from '@/lib/dashLinks'
+import { signalGroups, signalKind, findingTitle, QUIET, quietCount } from '@/lib/dashLinks'
 
 // One site at a time, from the hub's combined database. The page says what
 // was measured, what wasn't collected here, what stopped updating, and what
@@ -41,7 +41,7 @@ function SeverityBadge({ severity }) {
   const cfg = sevConfig[severity] || sevConfig.info
   return (
     <span
-      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold"
+      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-bold"
       style={{ background: cfg.bg, color: cfg.color }}
     >
       {cfg.label}
@@ -98,8 +98,8 @@ function InsightCard({ insight }) {
     >
       <div className="flex items-center gap-2 mb-2">
         <SeverityBadge severity={insight.severity} />
-        <span className="text-sm font-semibold capitalize">
-          {insight.title.replace(/_/g, ' ')}
+        <span className="text-sm font-semibold">
+          {findingTitle(insight.title)}
         </span>
         <span className="ml-auto text-xs text-muted-foreground">
           {insight.signal_count} signals linked
@@ -147,7 +147,7 @@ function AboutNow({ signals }) {
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-muted-foreground uppercase tracking-wider text-xs font-semibold">About now</h2>
+        <h2 className="text-lg font-semibold">About now</h2>
         <Link to="/alerts" className="text-xs text-brand-400 hover:underline">Now, at every site</Link>
       </div>
       <p className="text-xs text-muted-foreground">How things stand rather than how they went; Now lists them with the rest.</p>
@@ -179,6 +179,8 @@ export default function InsightsPage() {
   const setSite = (s) => put('site', s)
   // Worst first, then by kind; or a group per kind (fix 53).
   const [by, setBy] = useState('severity')
+  // The notices and info under the critical and warning signals: on a click (the page rules).
+  const [quiet, setQuiet] = useState(false)
   const query = `/insights/?hours=${hours}${site ? `&site=${encodeURIComponent(site)}` : ''}`
   const { data, loading, error, refetch } = useApi(query)
 
@@ -216,7 +218,7 @@ export default function InsightsPage() {
 
   if (loading && !data) {
     return (
-      <div className="p-6 max-w-4xl">
+      <div className="max-w-4xl">
         {header}
         <div className="flex items-center justify-center h-64">
           <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -227,7 +229,7 @@ export default function InsightsPage() {
 
   if (error || data?.error) {
     return (
-      <div className="p-6 max-w-4xl">
+      <div className="max-w-4xl">
         {header}
         <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-destructive text-sm">
           Could not load insights: {data?.error || error}
@@ -246,7 +248,7 @@ export default function InsightsPage() {
   const measured = (data.coverage || []).filter((c) => c.status === 'measured').map((c) => c.label.toLowerCase())
 
   return (
-    <div className="p-6 max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       {header}
 
       {/* Health, and what it rests on */}
@@ -278,8 +280,8 @@ export default function InsightsPage() {
       {/* Correlated findings */}
       {data.insights?.length > 0 && (
         <div>
-          <h2 className="mb-3 text-muted-foreground uppercase tracking-wider text-xs font-semibold">
-            Linked Findings
+          <h2 className="mb-3 text-lg font-semibold">
+            Linked findings
           </h2>
           {data.insights.map((ins, i) => <InsightCard key={i} insight={ins} />)}
         </div>
@@ -289,7 +291,7 @@ export default function InsightsPage() {
       {signals.length > 0 && (
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-muted-foreground uppercase tracking-wider text-xs font-semibold">
+            <h2 className="text-lg font-semibold">
               Trend signals ({signals.length})
             </h2>
             <Segmented options={[['severity', 'Worst first'], ['kind', 'By kind']]} value={by} onChange={setBy} />
@@ -299,7 +301,10 @@ export default function InsightsPage() {
               ? 'Critical first, then warning, notice and info; within each, by what they are about (jobs, storage, nodes, GPUs, ...).'
               : 'Grouped by what they are about, the group with the worst signal first; worst first within each.'}
           </p>
-          {signalGroups(signals, by).map((g) => (
+          {signalGroups(signals, by)
+            .filter((g) => by !== 'severity' || quiet || !g.signals.every((x) => QUIET.has(x.severity))
+              || quietCount(signals) === signals.length)
+            .map((g) => (
             <div key={g.label} className="mb-4">
               <h3 className="mb-2 text-xs font-medium text-foreground/80">
                 {g.label} <span className="text-muted-foreground">({g.signals.length})</span>
@@ -307,6 +312,12 @@ export default function InsightsPage() {
               {g.signals.map((sig, i) => <SignalCard key={i} signal={sig} />)}
             </div>
           ))}
+          {by === 'severity' && quietCount(signals) > 0 && quietCount(signals) < signals.length && (
+            <button type="button" onClick={() => setQuiet(!quiet)} aria-expanded={quiet}
+                    className="text-sm font-medium text-brand-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded">
+              {quiet ? 'Show only critical and warning' : `Show the other ${quietCount(signals)}: notices and info`}
+            </button>
+          )}
         </div>
       )}
 

@@ -73,12 +73,18 @@ function DiskOwners({ d }) {
   )
 }
 
+// A node's box: plain when idle, indigo the more of it is given to jobs; out
+// of service a plain box with a coloured left edge, amber when drained on
+// purpose, red when down or failing (the page rules: colour for action).
 const BUCKET_STYLE = {
-  idle:      'bg-emerald-500/10 border-emerald-500/30',
+  idle:      'bg-card border-border',
   mixed:     'bg-brand-500/10 border-brand-400/30',
   allocated: 'bg-brand-500/20 border-brand-500/40',
-  down:      'bg-red-500/10 border-red-500/40',
+  down:      'bg-card border-border border-l-4 border-l-red-500',
 }
+const drained = (n) => /drain/i.test(String(n.state || '')) && !/down|fail/i.test(String(n.state || ''))
+const boxStyle = (n) => (n.bucket === 'down' && drained(n)
+  ? 'bg-card border-border border-l-4 border-l-amber-500' : BUCKET_STYLE[n.bucket] || BUCKET_STYLE.idle)
 
 const BUCKET_DOT = {
   idle: 'bg-emerald-500', mixed: 'bg-brand-400',
@@ -111,17 +117,17 @@ function NodeBox({ n, onOpen, open, pointed, boxRef, sort, to }) {
       {...(onOpen ? { type: 'button', onClick: onOpen, 'aria-label': `Open ${n.name}` }
         : to ? { to, 'aria-label': `${n.name}: its timeline` } : {})}
       {...(pointed && !onOpen ? { 'aria-current': 'true', tabIndex: -1 } : {})}
-      className={cn('rounded-md border p-2.5 text-left w-full scroll-mt-24', BUCKET_STYLE[n.bucket] || BUCKET_STYLE.idle,
+      className={cn('rounded-md border p-2.5 text-left w-full scroll-mt-24', boxStyle(n),
         (onOpen || to) && 'block cursor-pointer transition hover:ring-1 hover:ring-brand-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
         (open || pointed) && 'ring-2 ring-brand-500')}>
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium truncate">{n.name}</span>
         {n.is_gpu && <Zap className="h-3 w-3 text-amber-400 shrink-0" title="GPU node" />}
       </div>
-      <div className="text-[10px] text-muted-foreground mt-1">
+      <div className="text-[12px] text-muted-foreground mt-1">
         {n.cpus_total}c · {n.memory_gb}GB
       </div>
-      {sortedBy(n, sort) && <div className="text-[10px] text-foreground/80 mt-0.5 truncate">{sortedBy(n, sort)}</div>}
+      {sortedBy(n, sort) && <div className="text-[12px] text-foreground/80 mt-0.5 truncate">{sortedBy(n, sort)}</div>}
       <div className="mt-1.5 space-y-1">
         <Bar label="cpu" pct={n.cpu_alloc_percent} used={n.cpu_busy_percent ?? null} title={coresUse(n).title} />
         {(() => {
@@ -136,7 +142,9 @@ function NodeBox({ n, onOpen, open, pointed, boxRef, sort, to }) {
         ))}
       </div>
       {!n.healthy && n.reason && (
-        <div className="text-[10px] text-red-400 mt-1 truncate" title={n.reason}>{n.reason}</div>
+        <div className="text-xs text-foreground/80 mt-1 truncate" title={n.reason}>
+          <span className={drained(n) ? 'text-amber-400' : 'text-red-400'}>{drained(n) ? 'drained' : 'down'}:</span> {n.reason}
+        </div>
       )}
     </Tag>
   )
@@ -236,14 +244,14 @@ function Bar({ label, pct, used = null, held = null, colour = 'bg-brand-500/70',
   const shown = used != null && !pct && used > 0 ? used : pct
   return (
     <div className="flex items-center gap-1" title={title}>
-      <span className="text-[9px] text-muted-foreground w-6">{label}</span>
+      <span className="text-[12px] text-muted-foreground w-8">{label}</span>
       <div className={cn('relative flex-1 rounded-full bg-muted/40 overflow-hidden', inUse ? 'h-1.5' : 'h-1')}>
         <div className={cn('absolute inset-y-0 left-0', inUse ? ALLOCATED : colour)}
              style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
         {held != null && <div className={cn('absolute inset-y-0 left-0', HELD)} style={{ width: `${Math.min(100, held)}%` }} />}
         {used != null && <div className={cn('absolute inset-y-0 left-0', IN_USE)} style={{ width: `${Math.min(100, used)}%` }} />}
       </div>
-      <span className="text-[9px] text-muted-foreground w-7 text-right">{shown == null ? '?' : `${Math.round(shown)}%`}</span>
+      <span className="text-[12px] tabular-nums text-muted-foreground w-9 text-right">{shown == null ? '?' : `${Math.round(shown)}%`}</span>
     </div>
   )
 }
@@ -271,8 +279,8 @@ function ClusterSection({ c, nodes, onOpen, openNode, pointed, pointedRef, sort,
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-          {ct.down > 0 && <span className="text-red-400 font-medium">{ct.down} down</span>}
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          {ct.down > 0 && <span className="text-amber-400 font-medium">{ct.down} out of service</span>}
           {ct.allocated > 0 && <span>{ct.allocated} busy</span>}
           {ct.mixed > 0 && <span>{ct.mixed} mixed</span>}
           <span>{ct.idle} idle</span>
@@ -364,12 +372,12 @@ export function NodesPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Nodes</h1>
         <span className="text-sm text-muted-foreground">
           {totalNodes} nodes across {clusters.length} cluster{clusters.length !== 1 ? 's' : ''}
-          {totalDown > 0 && <span className="text-red-400"> · {totalDown} down</span>}
+          {totalDown > 0 && <span className="text-amber-400"> · {totalDown} out of service</span>}
         </span>
         <InfoTip label="What the boxes show">
-          Each node as its cluster last reported it (every few minutes). Green: idle. Indigo:
-          some of its cores given to jobs, darker when all of them are. Red: down, drained or
-          failing a health check. The bars are the share of the node's cores and memory given
+          Each node as its cluster last reported it (every few minutes). Plain: idle. Indigo:
+          some of its cores given to jobs, darker when all of them are. A coloured left edge:
+          out of service, amber when drained, red when down or failing a health check. The bars are the share of the node's cores and memory given
           to jobs (pale), and, solid over it, how much is in use: cores busy, from the node's
           load average, and memory in use, its total less what Slurm reports free (on some
           Slurm versions the file cache counts as used). A job holds what it was given whether

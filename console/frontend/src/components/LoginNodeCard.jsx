@@ -22,7 +22,7 @@ function CopyButton({ text }) {
   }
   return (
     <button type="button" onClick={onCopy}
-            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground">
+            className="inline-flex items-center gap-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground">
       {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
       {copied ? 'Copied' : 'Copy'}
     </button>
@@ -60,7 +60,7 @@ function Finding({ f, now }) {
           {steps(f).map((s, i) => (s.command ? (
             <div key={i} className="rounded-md border border-border bg-muted/30">
               <div className="flex items-center justify-between border-b border-border px-3 py-1">
-                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Command</span>
+                <span className="text-[12px] uppercase tracking-wide text-muted-foreground">Command</span>
                 <CopyButton text={s.text} />
               </div>
               <pre className="overflow-x-auto whitespace-pre px-3 py-2 font-mono text-xs text-foreground/90">{s.text}</pre>

@@ -23,8 +23,8 @@ function Lines({ found, folder, empty }) {
       {found.map((f) => (
         'lines' in f ? (
           <div key={f.path} className="space-y-0.5">
-            <p className="font-mono text-[11px] text-muted-foreground">{practiceFiles(f.path, folder)}</p>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 text-[11px] leading-snug">
+            <p className="font-mono text-[12px] text-muted-foreground">{practiceFiles(f.path, folder)}</p>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 text-[12px] leading-snug">
               {f.lines.length ? f.lines.join('\n') : '(no line of it says so yet)'}
             </pre>
           </div>
@@ -55,19 +55,19 @@ export function PracticeLook({ p, where, note, className }) {
       {p.error && <p className="text-xs text-muted-foreground">{p.error}</p>}
       {(p.look || []).length > 0 && (
         <div className="space-y-3">
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">What to look at</h4>
+          <h4 className="text-sm font-semibold">What to look at</h4>
           {p.look.map((x, i) => (
             <div key={x.file + x.what} className="space-y-1.5">
               <p className="text-xs"><span className="font-mono">{x.file}</span>: {x.what}</p>
               {fromGate && (
                 <div className={cn('grid gap-2', rec(i, x) && 'md:grid-cols-2')}>
                   <div className="min-w-0 space-y-1">
-                    <p className="text-[11px] text-muted-foreground">This run</p>
+                    <p className="text-[12px] text-muted-foreground">This run</p>
                     <Lines found={x.found} folder={p.folder} empty="Not there yet: has it run, and ended?" />
                   </div>
                   {rec(i, x) && (
                     <div className="min-w-0 space-y-1">
-                      <p className="text-[11px] text-muted-foreground">The recorded run</p>
+                      <p className="text-[12px] text-muted-foreground">The recorded run</p>
                       <Lines found={rec(i, x)} folder="recorded" empty="Not kept with the kit." />
                     </div>
                   )}

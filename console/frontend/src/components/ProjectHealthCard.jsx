@@ -51,7 +51,7 @@ function CategorySection({ name, items }) {
             <span className="text-xs text-emerald-500">{passCount} passed</span>
           )}
           {nonPassItems.length > 0 && (
-            <span className="text-xs text-amber-500">{nonPassItems.length} issues</span>
+            <span className="text-xs text-amber-500">{nonPassItems.length} {nonPassItems.length === 1 ? "issue" : "issues"}</span>
           )}
           {expanded ? (
             <ChevronUp size={14} className="text-muted-foreground" />
@@ -127,7 +127,7 @@ export default function ProjectHealthCard() {
     return (
       <div className="rounded-lg border border-border bg-card p-6">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Project Health</h3>
+          <h3 className="text-sm font-semibold text-foreground">Project health</h3>
         </div>
         <p className="text-xs text-muted-foreground">
           {health?.message || error || 'Unable to load project health data.'}
@@ -160,7 +160,7 @@ export default function ProjectHealthCard() {
             )}
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Project Health</h3>
+            <h3 className="text-sm font-semibold text-foreground">Project health</h3>
             <p className="text-xs text-muted-foreground">
               {totalChecks} checks &middot;{' '}
               {summary.pass} passed

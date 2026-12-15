@@ -57,7 +57,7 @@ export function ScoreBar({ label, value, note, help, change }) {
           {help && <InfoTip label={`What ${label} measures`}>{help}</InfoTip>}
         </span>
         <span className="flex items-baseline gap-2">
-          {note && <span className="text-[11px] text-muted-foreground">{note}</span>}
+          {note && <span className="text-[12px] text-muted-foreground">{note}</span>}
           {change !== undefined && <Change value={change} />}
           <Score value={value} />
         </span>

@@ -338,7 +338,7 @@ export function ActionsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Actions</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             nomad commands on the hub and its sites, from nomad&apos;s own list, with checked parameters: never a
-            command line. Every run is in the <NavLink to="/activity" className="underline">Audit Log</NavLink>.
+            command line. Every run is in the <NavLink to="/activity" className="underline">Audit log</NavLink>.
           </p>
         </div>
         {info?.nomad_version && (
@@ -368,7 +368,7 @@ export function ActionsPage() {
                 <div className="flex items-center gap-2">
                   {a.files ? <FileText className="h-3.5 w-3.5 shrink-0 text-brand-500" /> : <Play className="h-3.5 w-3.5 shrink-0 text-brand-500" />}
                   <span className="text-sm">{a.title}</span>
-                  <span className="ml-auto text-[10px] text-muted-foreground whitespace-nowrap">
+                  <span className="ml-auto text-[12px] text-muted-foreground whitespace-nowrap">
                     {a.where.map((w) => (w === 'hub' ? 'hub' : 'sites')).join(' · ')}
                   </span>
                 </div>

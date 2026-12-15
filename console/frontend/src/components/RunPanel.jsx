@@ -27,7 +27,7 @@ function Output({ r }) {
         <summary className="cursor-pointer text-muted-foreground">
           What it wrote{r.rc !== null && r.rc !== undefined ? ` (exit ${r.rc})` : ''}
         </summary>
-        <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[11px]">
+        <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[12px]">
           {r.output || '(nothing)'}
         </pre>
       </details>
@@ -37,7 +37,7 @@ function Output({ r }) {
             The check after: <span className="font-mono">{r.check.command}</span>
             {r.check.ok === true ? ': it shows it' : r.check.ok === false ? ": it doesn't show it" : ': no answer'}
           </summary>
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[11px]">
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[12px]">
             {r.check.output || '(nothing)'}
           </pre>
         </details>
@@ -141,7 +141,7 @@ export function RunPanel({ runs, items, onDone, onCancel }) {
                   <span className="font-medium">{i.label}</span>
                 </p>
               )}
-              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[11px]">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background/70 px-2 py-1 font-mono text-[12px]">
                 {(s.folder ? `cd ${s.folder} && ` : '') + filled(s.commands[kind], i.fields)}
               </pre>
               {r?.failed && <p className="text-destructive">{r.failed}</p>}

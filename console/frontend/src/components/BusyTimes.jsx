@@ -137,16 +137,16 @@ function WeekGrid({ grid, label, unit }) {
   return (
     <div className="max-w-xl">
       <div className="flex items-stretch gap-1">
-      <div className="text-[10px] text-muted-foreground [writing-mode:vertical-rl] rotate-180 text-center self-center">day</div>
+      <div className="text-[12px] text-muted-foreground [writing-mode:vertical-rl] rotate-180 text-center self-center">day</div>
       <div className="flex-1 min-w-0">
       <div className="grid gap-[2px]" style={{ gridTemplateColumns: '2.25rem repeat(24, minmax(0, 1fr))' }}
            role="img" aria-label={`${label}, on average, by weekday and hour`}>
         <div />
         {Array.from({ length: 24 }, (_, h) => (
-          <div key={h} className="text-[10px] leading-3 text-muted-foreground">{h % 6 === 0 ? `${h}:00` : ''}</div>
+          <div key={h} className="text-[12px] leading-3 text-muted-foreground">{h % 6 === 0 ? `${h}:00` : ''}</div>
         ))}
         {grid.map((row, d) => [
-          <div key={`l${d}`} className="pr-1.5 text-right text-[10px] leading-none text-muted-foreground self-center">{WEEKDAYS[d]}</div>,
+          <div key={`l${d}`} className="pr-1.5 text-right text-[12px] leading-none text-muted-foreground self-center">{WEEKDAYS[d]}</div>,
           ...row.map((v, h) => (
             <button key={`${d}-${h}`} type="button" title={say(d, h)} onClick={() => setCell([d, h])}
                     aria-label={say(d, h)}
@@ -159,7 +159,7 @@ function WeekGrid({ grid, label, unit }) {
           )),
         ])}
       </div>
-      <div className="pl-9 text-center text-[10px] text-muted-foreground">hour of the day</div>
+      <div className="pl-9 text-center text-[12px] text-muted-foreground">hour of the day</div>
       </div>
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground min-h-[1rem]">
@@ -298,7 +298,8 @@ export function BusyTimes({ role } = {}) {
               (m.entry.nodes_out?.most
                 ? ` (out of service: ${m.entry.nodes_out.mean < 0.05 ? '<0.1' : num(m.entry.nodes_out.mean, 1)} on average, at most ${m.entry.nodes_out.most}; left out of the totals)`
                 : '') +
-              (m.entry.every_minutes != null ? `, read about every ${num(m.entry.every_minutes)} min` : '') : ''}
+              (m.entry.every_minutes != null ? (m.entry.every_minutes < 1 ? ', read more than once a minute'
+                : `, read about every ${num(m.entry.every_minutes)} min`) : '') : ''}
             {m.kind === 'workstations' ? `, ${m.entry.machines} machine${m.entry.machines === 1 ? '' : 's'}, ${num(m.entry.cores)} CPUs` : ''}
             {' '}· since {when(m.entry.from)}
             {m.entry.stopped && <span className="text-amber-400"> · readings stopped {when(m.entry.until)}</span>}

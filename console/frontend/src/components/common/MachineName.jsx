@@ -23,7 +23,7 @@ export function MachineName({ name, shown, also = [], under = false, className, 
   return (
     <span className={className} title={note}>
       <span className={cn('underline decoration-dotted decoration-muted-foreground/60 underline-offset-2', labelClassName)}>{label}</span>
-      {under && <span className="block whitespace-normal text-[11px] font-normal leading-snug text-muted-foreground">{note}</span>}
+      {under && <span className="block whitespace-normal text-[12px] font-normal leading-snug text-muted-foreground">{note}</span>}
     </span>
   )
 }
@@ -32,5 +32,5 @@ export function MachineName({ name, shown, also = [], under = false, className, 
 export function MachineNote({ name, also = [], className }) {
   const noteOf = useMachineNotes()
   const note = [name, ...also].map(noteOf).find(Boolean)
-  return note ? <div className={className || 'text-[11px] leading-snug text-muted-foreground'}>{note}</div> : null
+  return note ? <div className={className || 'text-[12px] leading-snug text-muted-foreground'}>{note}</div> : null
 }

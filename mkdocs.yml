@@ -96,6 +96,7 @@ nav:
     - Contributing: CONTRIBUTING.md
     - Developer Toolchain: dev.md
     - Extending NØMAÐ: extending.md
+    - Console Page Rules: console-pages.md
     - Changelog: changelog.md
 
 validation:

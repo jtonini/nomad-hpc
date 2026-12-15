@@ -141,10 +141,11 @@ def nas_command(gate_path: str, name: str, config: str) -> str:
 
 def nas_settings(name: str, config: str) -> dict:
     """[nas_backups.NAME] from the nomad.toml the key's line names, read now:
-    only one its owner (this account) or root could have written."""
+    only one its owner (this account) or root could have written (its
+    account's own group may write it: a group no one else is in)."""
     from nomad.storage import nas_backups
     g = _g()
-    why = g.unsafe(config, {0, os.getuid()})
+    why = g.unsafe(config, {0, os.getuid()}, g.private_groups(g._account()))
     if why:
         raise g.Refused(f"the settings aren't safe to take ({why})")
     try:

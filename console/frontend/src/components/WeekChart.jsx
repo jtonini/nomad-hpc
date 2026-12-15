@@ -39,10 +39,10 @@ export function WeekChart({ traj, dims, days = 90 }) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chart} margin={{ left: 8, right: 8, bottom: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(240 3.7% 15.9%)" />
-            <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                   height={36} label={{ value: 'week', position: 'insideBottom', offset: -4, style: { fontSize: 11, fill: '#94a3b8' } }} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
-                   label={{ value: 'score (0–100)', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#94a3b8', textAnchor: 'middle' } }} />
+            <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                   height={36} label={{ value: 'week', position: 'insideBottom', offset: -4, style: { fontSize: 12, fill: '#94a3b8' } }} />
+            <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: 'hsl(240 5% 64.9%)' }} axisLine={false} tickLine={false}
+                   label={{ value: 'score (0–100)', angle: -90, position: 'insideLeft', style: { fontSize: 12, fill: '#94a3b8', textAnchor: 'middle' } }} />
             <Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={{ color: '#e2e8f0' }} labelStyle={{ color: '#e2e8f0' }}
                      labelFormatter={(label, items) => `Week of ${label} · ${plural(items?.[0]?.payload?.jobs || 0, 'job')}`}
                      formatter={(v, key) => [Math.round(v), key]} />

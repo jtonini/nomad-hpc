@@ -121,7 +121,7 @@ def ran_ok(argv, **kw):
     return types.SimpleNamespace(returncode=0, stdout='{"ok": true, "entries": []}', stderr="")
 
 
-def test_the_gate_takes_its_folders_from_nomad_toml(served, capsys):
+def test_the_gate_takes_its_folders_from_nomad_toml(served, capsys, monkeypatch):
     serve, toml = served
     assert serve("backup-settings") == 0
     got = json.loads(capsys.readouterr().out)
@@ -148,6 +148,12 @@ def test_the_gate_takes_its_folders_from_nomad_toml(served, capsys):
     toml.write_text('[nas_backups.nas1]\ncopies = { "/scratch/lab1" = "/mnt/pool/lab1" }\n')
     toml.chmod(0o666)
     assert serve("backup-settings") == 2 and "aren't safe to take" in capsys.readouterr().out
+    # Writable by its group: refused, unless that group is the account's own (no one else in it).
+    toml.chmod(0o664)
+    monkeypatch.setattr(G, "private_groups", lambda name: set())
+    assert serve("backup-settings") == 2 and "aren't safe to take" in capsys.readouterr().out
+    monkeypatch.setattr(G, "private_groups", lambda name: {toml.stat().st_gid})
+    assert serve("backup-settings") == 0 and json.loads(capsys.readouterr().out)["ok"] is True
 
 
 def test_the_gate_routes_serve_nas(monkeypatch):

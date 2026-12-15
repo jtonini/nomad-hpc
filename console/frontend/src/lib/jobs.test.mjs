@@ -2,7 +2,7 @@
 // A job in words, and where its details are (fixes 54 and 56).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { jobLink, waitWords, timeNow, outcome, asked, span, isRunning } from './jobs.js'
+import { jobLink, waitWords, timeNow, outcome, asked, span, isRunning, groupEnded, sameRun, endWord } from './jobs.js'
 
 test("a job's details are on the jobs page with it picked; one's own on My jobs", () => {
   assert.equal(jobLink({ job_id: '48230', site: 'alpha' }, { me: 'stu01', mine: true }),
@@ -63,4 +63,24 @@ test("a renamed job's number", async () => {
   assert.equal(jobNumber('4711_3'), '4711_3')
   assert.equal(isEarlier('40019@unknown'), true)
   assert.equal(isEarlier('40019'), false)
+})
+
+test('runs of one job ending the same way, one after another, are one group', () => {
+  const run = (id, name, state, site = 'hpc1') => ({ job_id: id, job_name: name, state, site })
+  const jobs = [run(9, 'fold', 'OUT_OF_MEMORY'), run(8, 'fold', 'OUT_OF_MEMORY'), run(7, 'fold', 'OUT_OF_MEMORY'),
+    run(6, 'fold', 'COMPLETED'), run(5, 'fold', 'OUT_OF_MEMORY', 'hpc2'), run(4, null, 'FAILED'), run(3, null, 'FAILED'),
+    run(2, 'fold', 'OUT_OF_MEMORY')]
+  assert.deepEqual(groupEnded(jobs).map((g) => g.map((j) => j.job_id)), [[9, 8, 7], [6], [5], [4], [3], [2]])
+  assert.deepEqual(groupEnded([]), [])
+  assert.deepEqual(groupEnded(null), [])
+  // The same outcome in other words (Slurm's failure reason) is the same way.
+  assert.equal(sameRun(run(1, 'a', 'OUT_OF_MEMORY'), { ...run(2, 'a', 'FAILED'), failure_reason: 4 }), true)
+})
+
+test('a legend names end states in plain words, and unknown ones readably', () => {
+  assert.equal(endWord('OUT_OF_MEMORY'), 'Out of memory')
+  assert.equal(endWord('CANCELLED by 1234'), 'Cancelled')
+  assert.equal(endWord('COMPLETED'), 'Finished')
+  assert.equal(endWord('DEADLINE'), 'Deadline')
+  assert.equal(endWord(''), 'Ended')
 })

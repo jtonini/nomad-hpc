@@ -21,7 +21,7 @@ const HELP = 'Each term Research Computing asks each lab\'s PI who is still in t
 function Choice({ on, children, onClick, disabled, title, tone }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} title={title} aria-pressed={on}
-            className={cn('rounded-md border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50',
+            className={cn('rounded-md border px-2 py-0.5 text-[12px] transition-colors disabled:opacity-50',
               on ? (tone === 'warn' ? 'border-amber-500 bg-amber-500/15 text-amber-300'
                 : 'border-brand-500 bg-brand-500/15 text-foreground')
                 : 'border-border text-muted-foreground hover:text-foreground hover:border-brand-500')}>
@@ -51,11 +51,11 @@ function Row({ q, may, why, busy, onAnswer, pending, setPending }) {
       <td className="w-24 py-1.5 pr-3 font-mono sm:w-28">
         {q.netid}
         {/* where it is, under the NetID on a phone (fix 89) */}
-        <div className="font-sans text-[10px] text-muted-foreground sm:hidden">{where}{job && <div>{job}</div>}</div>
+        <div className="font-sans text-[12px] text-muted-foreground sm:hidden">{where}{job && <div>{job}</div>}</div>
       </td>
       <td className="hidden w-56 py-1.5 pr-3 text-muted-foreground sm:table-cell">
         {where}
-        {job && <div className={cn('text-[11px]', q.quiet && 'text-amber-300/80')}>{job}</div>}
+        {job && <div className={cn('text-[12px]', q.quiet && 'text-amber-300/80')}>{job}</div>}
       </td>
       <td className="py-1.5 space-y-1">
         <div className="flex flex-wrap gap-1">
@@ -74,7 +74,7 @@ function Row({ q, may, why, busy, onAnswer, pending, setPending }) {
         </div>
         {leaving && (
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[11px] text-muted-foreground">Their data:</span>
+            <span className="text-[12px] text-muted-foreground">Their data:</span>
             {DATA_CHOICES.map((d) => (
               <Choice key={d.key} on={q.answer === 'left' && q.data === d.key} disabled={!may || busy}
                       title={!may ? why : d.help} onClick={() => onAnswer(q, 'left', d.key, note)}>
@@ -87,11 +87,11 @@ function Row({ q, may, why, busy, onAnswer, pending, setPending }) {
           <input type="text" value={note} maxLength={300} placeholder="A note for Research Computing (optional)"
                  onChange={(e) => setNote(e.target.value)} disabled={busy}
                  onBlur={() => { if ((note || '') !== (q.note || '')) onAnswer(q, q.answer, q.data, note) }}
-                 className="w-full max-w-sm rounded-md border border-border bg-background px-2 py-0.5 text-[11px]" />
+                 className="w-full max-w-sm rounded-md border border-border bg-background px-2 py-0.5 text-[12px]" />
         )}
-        {pending && <p className="text-[11px] text-amber-300">Not kept yet: say what to do with their data.</p>}
+        {pending && <p className="text-[12px] text-amber-300">Not kept yet: say what to do with their data.</p>}
         {q.last_term && !q.answer && (
-          <p className="text-[11px] text-muted-foreground">Last term: {saidOf(q.last_term.answer, q.last_term.data)}</p>
+          <p className="text-[12px] text-muted-foreground">Last term: {saidOf(q.last_term.answer, q.last_term.data)}</p>
         )}
       </td>
     </tr>
@@ -232,13 +232,13 @@ export function LabCheckCard({ v, onChanged, onAnswered }) {
             {quiet.length === 1 ? 'This one hasn\'t' : `These ${quiet.length} haven't`} sent a job to any cluster
             in the last year, and {quiet.length === 1 ? 'was' : 'were'} in {v.lab} before that:
           </p>
-          <p className="font-mono text-[11px] leading-relaxed break-words">{quiet.map((q) => q.netid).join(' ')}</p>
+          <p className="font-mono text-[12px] leading-relaxed break-words">{quiet.map((q) => q.netid).join(' ')}</p>
           <p className="text-muted-foreground">
             Someone who works without the clusters (storage only, say) may still be in your lab: you can change
             anyone's answer afterwards.
           </p>
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[11px]">Mark them as having left; their data:</span>
+            <span className="text-[12px]">Mark them as having left; their data:</span>
             {DATA_CHOICES.map((d) => (
               <Choice key={d.key} disabled={busy} title={d.help} onClick={() => markQuiet(d.key)}>{d.label}</Choice>
             ))}

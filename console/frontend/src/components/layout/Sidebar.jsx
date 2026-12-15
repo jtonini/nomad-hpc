@@ -109,7 +109,7 @@ export function Sidebar({ open = false, onClose = () => {} }) {
       <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Main">
         {sections.filter((s) => s.items.some((item) => !item.hidden)).map((s) => (
           <div key={s.title} className="pb-2">
-            <h2 className="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+            <h2 className="px-3 pt-3 pb-1 text-[12px] font-semibold uppercase tracking-widest text-muted-foreground">
               {s.title}
             </h2>
             <div className="space-y-0.5">
@@ -123,7 +123,7 @@ export function Sidebar({ open = false, onClose = () => {} }) {
 
       {/* Footer */}
       <div className="border-t border-sidebar-border px-5 py-3">
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[12px] text-muted-foreground">
           Console 0.1.0{nomadVersion ? ` · nomad ${nomadVersion}` : ''}
         </p>
       </div>

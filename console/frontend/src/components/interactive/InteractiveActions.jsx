@@ -105,7 +105,7 @@ function Lines({ a, skip = null }) {
           <summary className="cursor-pointer text-muted-foreground">
             The command {a.applied ? 'it ran' : 'it would run'}{a.runs_as ? `, as ${a.runs_as}` : ''}{a.host ? ` on ${a.host}` : ''}
           </summary>
-          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">{commandText(a.command)}</pre>
+          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[12px] text-muted-foreground">{commandText(a.command)}</pre>
         </details>
       )}
     </>
@@ -137,7 +137,7 @@ function ClearAnswer({ a }) {
         </div>
       )}
       {!a.applied && list.length > 0 && (
-        <ul className="max-h-48 overflow-y-auto space-y-0.5 font-mono text-[11px] text-muted-foreground">
+        <ul className="max-h-48 overflow-y-auto space-y-0.5 font-mono text-[12px] text-muted-foreground">
           {list.map((s) => (
             <li key={keyOf(s)} className={s.why_not ? 'text-amber-400/80' : ''}>
               {s.user} · {s.kind} · {idleWords(s.idle_hours, s.idle_at_least)} · open {age(s.age_hours)}{s.why_not ? ' · left alone' : ''}
@@ -146,7 +146,7 @@ function ClearAnswer({ a }) {
         </ul>
       )}
       {a.applied && (a.results || []).length > 0 && (
-        <ul className="max-h-48 overflow-y-auto space-y-0.5 font-mono text-[11px]">
+        <ul className="max-h-48 overflow-y-auto space-y-0.5 font-mono text-[12px]">
           {a.results.map((r) => (
             <li key={`${r.pid}:${r.started}`} className={r.ok ? 'text-muted-foreground' : 'text-red-400'}>
               {r.user} · {r.kind} · {r.said}
@@ -308,7 +308,7 @@ function SessionRow({ s, site, ready, index, canAct, staleHours, onChanged }) {
           {acts && (
             <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open) }} aria-expanded={open}
               aria-label={`${verb} ${s.user}'s ${kindOf(s)} session`}
-              className={cn('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors',
+              className={cn('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] transition-colors',
                 open ? 'border-amber-500 text-amber-400' : 'border-border hover:border-amber-500 hover:text-amber-400')}>
               {verb === 'Suspend' ? <PauseCircle className="h-3 w-3" /> : <Square className="h-3 w-3" />} {verb}…
             </button>
@@ -394,7 +394,7 @@ export function ServerPanel({ site, ready, look, looking, lookError, onLook, onC
   return (
     <section aria-label={`Acting on ${site}`} className="rounded-lg border border-border bg-card p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">On {site} now</h2>
+        <h2 className="text-base font-semibold">On {site} now</h2>
         <InfoTip label={`Acting on ${site}'s sessions`}>
           The page above is as last collected (every few minutes, then synced). Looking asks {site} itself, through
           its nomad agent: the sessions open this moment, how long each has been idle (when it last used CPU, as

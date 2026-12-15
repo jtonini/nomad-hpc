@@ -68,11 +68,11 @@ function StateBadge({ state, healthy }) {
 function Stat({ label, value, sub, help }) {
   return (
     <div className="rounded-md border border-border p-2.5">
-      <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-center gap-1 text-[12px] uppercase tracking-wider text-muted-foreground">
         {label}{help && <InfoTip label={`What ${label} means`}>{help}</InfoTip>}
       </div>
       <div className="text-base font-semibold tabular-nums">{value}</div>
-      {sub && <div className="text-[10px] text-muted-foreground">{sub}</div>}
+      {sub && <div className="text-[12px] text-muted-foreground">{sub}</div>}
     </div>
   )
 }
@@ -81,10 +81,10 @@ function Stat({ label, value, sub, help }) {
 // "12 of 350 GB held"; a dash when its site doesn't read running jobs.
 function Use({ part, word }) {
   if (!part) {
-    return <div className="text-[10px] text-muted-foreground" title="Not read: this site's nomad doesn't read running jobs (job_live), or hasn't yet">use not read</div>
+    return <div className="text-[12px] text-muted-foreground" title="Not read: this site's nomad doesn't read running jobs (job_live), or hasn't yet">use not read</div>
   }
   return (
-    <div className={cn('text-[10px]', TONE[part.tone] || 'text-muted-foreground')} title={part.title}>
+    <div className={cn('text-[12px]', TONE[part.tone] || 'text-muted-foreground')} title={part.title}>
       {part.text} {word}
     </div>
   )
@@ -158,9 +158,9 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
       </div>
 
       <div>
-        <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1.5">
+        <h4 className="text-sm font-semibold mb-1.5 flex items-center gap-1.5">
           Running now
-          <span className="normal-case tracking-normal font-normal">
+          <span className="font-normal text-muted-foreground">
             {running.length} {running.length === 1 ? 'job' : 'jobs'}
             {peopleCount > 0 && `, ${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`}
           </span>
@@ -231,10 +231,10 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
 
       {recent.length > 0 && (
         <div>
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">
+          <h4 className="text-sm font-semibold mb-1.5">
             Last jobs that ended here
             {fails.total_jobs > 0 && (
-              <span className="ml-2 normal-case tracking-normal font-normal">
+              <span className="ml-2 font-normal text-muted-foreground">
                 {fails.failed_jobs} of {fails.total_jobs} did not complete
               </span>
             )}
@@ -269,7 +269,7 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
 
       {causes.length > 0 && (
         <div className="space-y-1.5">
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">What nomad sees</h4>
+          <h4 className="text-sm font-semibold">What nomad sees</h4>
           {causes.map((c, i) => (
             <div key={i} className={cn('rounded-md border p-2.5 text-xs',
               (c.severity || c.confidence) === 'high' ? 'border-red-500/30 bg-red-500/10' : 'border-amber-500/30 bg-amber-500/10')}>

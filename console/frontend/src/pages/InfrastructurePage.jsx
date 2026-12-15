@@ -272,7 +272,7 @@ function SourceCard({ src, days, role }) {
             <h3 className="text-base font-semibold font-mono truncate">{src.name}</h3>
           )}
         </div>
-        <span className="text-[10px] uppercase tracking-wide text-muted-foreground shrink-0">{meta.label}</span>
+        <span className="text-[12px] uppercase tracking-wide text-muted-foreground shrink-0">{meta.label}</span>
       </div>
       {noteOf(src.name) && <p className="mb-2 text-xs text-muted-foreground">{noteOf(src.name)}</p>}
       {/* In declared maintenance (fix 93): said so on a site's card (a cluster, an interactive server).

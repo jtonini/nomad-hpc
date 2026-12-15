@@ -13,10 +13,12 @@ import { useMaintenance } from '@/components/Maintenance'
 import { tagText } from '@/lib/maintenance'
 import { linkFor, mailWords, sourceWords, stateWords } from '@/lib/sentAlerts'
 
+// A card's colour on its left edge, its icon and its word (the page rules: a
+// page of alerts tinted all over reads as one alarm; the edge still sorts them).
 const SEVERITY_STYLES = {
-  critical: { bg: 'bg-red-500/10 border-red-500/30', icon: AlertCircle, iconColor: 'text-red-500', badge: 'bg-red-500/20 text-red-400' },
-  warning: { bg: 'bg-amber-500/10 border-amber-500/30', icon: AlertTriangle, iconColor: 'text-amber-500', badge: 'bg-amber-500/20 text-amber-400' },
-  info: { bg: 'bg-blue-500/10 border-blue-500/30', icon: Info, iconColor: 'text-blue-500', badge: 'bg-blue-500/20 text-blue-400' },
+  critical: { bg: 'bg-card border-border border-l-4 border-l-red-500', icon: AlertCircle, iconColor: 'text-red-500', badge: 'bg-red-500/20 text-red-400' },
+  warning: { bg: 'bg-card border-border border-l-4 border-l-amber-500', icon: AlertTriangle, iconColor: 'text-amber-500', badge: 'bg-amber-500/20 text-amber-400' },
+  info: { bg: 'bg-card border-border border-l-4 border-l-blue-500', icon: Info, iconColor: 'text-blue-500', badge: 'bg-blue-500/20 text-blue-400' },
 }
 
 const CATEGORY_ICONS = {
@@ -147,11 +149,11 @@ function SentAlerts() {
                       {r.site ? `${r.site}: ` : ''}{sourceWords(r.source)}{r.host && r.host !== r.site ? `, ${r.host}` : ''}
                       {String(r.subject || '').startsWith('/') ? ` ${r.subject}` : ''}
                     </span>
-                    <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+                    <span className={cn('rounded-full px-1.5 py-0.5 text-[12px] font-medium',
                       r.now ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' : 'bg-muted text-muted-foreground')}>
                       {r.now ? 'still seen' : 'over'}
                     </span>
-                    {r.severity && <span className="text-[10px] text-muted-foreground">{r.severity}</span>}
+                    {r.severity && <span className="text-[12px] text-muted-foreground">{r.severity}</span>}
                   </div>
                   {r.message && <p className="line-clamp-2 text-xs text-muted-foreground" title={r.message}>{r.message}</p>}
                   <p className="text-xs text-muted-foreground">{[stateWords(r), mailWords(r)].filter(Boolean).join(' · ')}</p>
@@ -264,14 +266,14 @@ export function AlertsPage() {
           const to = alertLink(alert, { role: 'staff', admin, me })
           const held = alert.site ? inMaintenance[alert.site] : null
           return (
-            <div key={`${key}:${i}`} className={cn('rounded-lg border', held ? 'border-border bg-muted/30' : style.bg)}>
+            <div key={`${key}:${i}`} className={cn('rounded-lg border', held ? 'border-border border-l-4 bg-muted/30' : style.bg)}>
               <button type="button" onClick={() => setOpen(isOpen ? null : key)} aria-expanded={isOpen}
                       className="flex w-full items-start gap-3 p-4 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
                 <SevIcon className={cn('h-5 w-5 shrink-0 mt-0.5', style.iconColor)} />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <span className="text-sm font-medium">{alert.title}</span>
-                    <span className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded-full', style.badge)}>
+                    <span className={cn('text-[12px] font-medium px-1.5 py-0.5 rounded-full', style.badge)}>
                       {alert.severity}
                     </span>
                   </div>

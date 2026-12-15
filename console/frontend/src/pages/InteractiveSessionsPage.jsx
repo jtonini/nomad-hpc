@@ -82,7 +82,7 @@ function ServerOfKernels({ person, act }) {
   if (!act?.canAct || kernels < 2 || listed || !server.length) return null
   return (
     <div className="mb-1 rounded-md border border-border/60 px-2 py-1">
-      <div className="text-[11px] text-muted-foreground">
+      <div className="text-[12px] text-muted-foreground">
         Their Jupyter server: stopping it stops all {kernels} of these kernels at once.
       </div>
       <SessionTable sessions={server} {...act} />
@@ -104,6 +104,10 @@ function StatCard({ icon: Icon, label, value, sub, help }) {
     </div>
   )
 }
+
+const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
+// An issue: a plain card, its colour on the left edge and its icon only.
+const ISSUE_CARD = 'rounded-lg border border-border border-l-4 border-l-amber-500 bg-card p-4'
 
 export function InteractiveSessionsPage() {
   const { data, loading, error } = useApi('/interactive/', { refreshInterval: 15000 })
@@ -138,7 +142,7 @@ export function InteractiveSessionsPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <MonitorPlay className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Interactive Sessions</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Interactive sessions</h1>
         {/* "local" is only the collector's default name for its own machine. */}
         {(summary.source_site || (summary.server_id && summary.server_id !== 'local')) && (
           <span className="text-xs text-muted-foreground font-mono">{summary.source_site || summary.server_id}</span>
@@ -146,7 +150,7 @@ export function InteractiveSessionsPage() {
       </div>
 
       {/* Summary */}
-      <div className={cn('grid grid-cols-2 gap-3', cpus ? 'md:grid-cols-3 lg:grid-cols-5' : 'md:grid-cols-4')}>
+      <div className={cn('grid grid-cols-2 gap-3', cpus ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
         {cpus && (
           <StatCard icon={Cpu} label="CPUs in use now"
                     value={<>{Math.round(cpus.in_use).toLocaleString()} <span className="text-base font-normal text-muted-foreground">of {cpus.total.toLocaleString()}</span></>}
@@ -162,8 +166,7 @@ export function InteractiveSessionsPage() {
         )}
         <StatCard icon={Boxes} label="Sessions" value={summary.total_sessions} sub={`${summary.idle_sessions} idle`} />
         <StatCard icon={MemoryStick} label="Memory" value={`${summary.total_memory_gb} GB`} sub="across all sessions" />
-        <StatCard icon={Users} label="Users" value={summary.unique_users} />
-        <StatCard icon={Moon} label="Idle" value={summary.idle_sessions} sub={`of ${summary.total_sessions}`} />
+        <StatCard icon={Users} label="People" value={summary.unique_users} />
       </div>
       {lifetime != null && summary.total_sessions > 0 && (
         <p className="text-xs text-muted-foreground -mt-3">
@@ -184,14 +187,14 @@ export function InteractiveSessionsPage() {
       {/* Alerts */}
       {hasAlerts ? (
         <div className="space-y-3">
-          <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Needs attention</h2>
+          <h2 className="text-lg font-semibold">Needs attention</h2>
 
           {alerts.stale_sessions.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
-              <IssueToggle open={issue === 'stale'} onToggle={toggle('stale')} className="mb-2 text-amber-400"
+            <div className={ISSUE_CARD}>
+              <IssueToggle open={issue === 'stale'} onToggle={toggle('stale')} className="mb-2"
                 more={canAct ? 'What this means, and clear them all' : 'What this means'} after={<>
                 <span className="font-normal text-muted-foreground">
-                  {alerts.stale_sessions.length} sessions, {new Set(alerts.stale_sessions.map((s) => s.user)).size} people
+                  {n(alerts.stale_sessions.length, 'session')}, {n(new Set(alerts.stale_sessions.map((s) => s.user)).size, 'person', 'people')}
                 </span>
                 <InfoTip label="What makes a session stale">
                   A session open at least {thresholds.idle_session_hours} hours and idle at least that
@@ -203,7 +206,7 @@ export function InteractiveSessionsPage() {
                   up (JupyterHub's, or RStudio's session timeout), it closes sessions like these.
                 </InfoTip>
               </>}>
-                <Clock className="h-4 w-4" /> Stale sessions: idle, open {thresholds.idle_session_hours} h or more
+                <Clock className="h-4 w-4 text-amber-400" /> Stale sessions: idle, open {thresholds.idle_session_hours} h or more
               </IssueToggle>
               <PersonRows sessions={alerts.stale_sessions} showIdleOnly act={act} />
               {details('stale')}
@@ -211,9 +214,9 @@ export function InteractiveSessionsPage() {
           )}
 
           {alerts.memory_hogs.length > 0 && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4">
-              <IssueToggle open={issue === 'memory'} onToggle={toggle('memory')} className="mb-2 text-red-400">
-                <MemoryStick className="h-4 w-4" /> Memory hogs (≥ {gb(thresholds.memory_hog_mb)} GB)
+            <div className={ISSUE_CARD}>
+              <IssueToggle open={issue === 'memory'} onToggle={toggle('memory')} className="mb-2">
+                <MemoryStick className="h-4 w-4 text-amber-400" /> Sessions holding {gb(thresholds.memory_hog_mb)} GB of memory or more
               </IssueToggle>
               <SessionTable sessions={alerts.memory_hogs} {...act} />
               {details('memory')}
@@ -221,9 +224,9 @@ export function InteractiveSessionsPage() {
           )}
 
           {alerts.idle_session_hogs.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
-              <IssueToggle open={issue === 'idle'} onToggle={toggle('idle')} className="mb-2 text-amber-400">
-                <Moon className="h-4 w-4" /> Users holding many idle sessions (&gt; {thresholds.max_idle_sessions})
+            <div className={ISSUE_CARD}>
+              <IssueToggle open={issue === 'idle'} onToggle={toggle('idle')} className="mb-2">
+                <Moon className="h-4 w-4 text-amber-400" /> People holding more than {thresholds.max_idle_sessions} idle sessions
               </IssueToggle>
               <PersonRows sessions={issueSessions('idle', data)} showIdleOnly act={act} />
               {details('idle')}
@@ -238,13 +241,13 @@ export function InteractiveSessionsPage() {
 
       {/* By type */}
       <div>
-        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-2">By session type</h2>
+        <h2 className="text-lg font-semibold mb-2">By session type</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {Object.entries(by_type).map(([type, t]) => (
             <div key={type} className="rounded-lg border border-border bg-card p-3">
               <div className="text-sm font-medium">{type}</div>
               <div className="text-xs text-muted-foreground mt-1">
-                {t.total} sessions · {t.idle} idle · {gb(t.memory_mb)} GB
+                {n(t.total, 'session')} · {t.idle} idle · {gb(t.memory_mb)} GB
               </div>
             </div>
           ))}
@@ -253,7 +256,7 @@ export function InteractiveSessionsPage() {
 
       {/* Sessions by person */}
       <div>
-        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wide mb-2">
+        <h2 className="text-lg font-semibold mb-2">
           All sessions, by person
         </h2>
         <div className="rounded-lg border border-border bg-card px-3 py-2">

@@ -24,21 +24,21 @@ const METRIC_LABEL = {
 
 function metricColor(name, val) {
   if (name.includes('cpu') || name.includes('gpu') || name.includes('mem')) {
-    if (val > 90) return 'text-red-500'
-    if (val > 70) return 'text-yellow-500'
-    return 'text-emerald-500'
+    if (val > 90) return 'text-amber-400'
+    return 'text-foreground'
   }
   return 'text-foreground'
 }
 
 function metricBg(name, val) {
   if (name.includes('cpu') || name.includes('gpu') || name.includes('mem')) {
-    if (val > 90) return 'bg-red-500'
-    if (val > 70) return 'bg-yellow-500'
-    return 'bg-emerald-500'
+    if (val > 90) return 'bg-amber-500'
+    return 'bg-brand-500'
   }
   return 'bg-brand-500'
 }
+
+const usd = (v) => `$${Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 function formatBytes(b) {
   if (b > 1e9) return (b / 1e9).toFixed(1) + ' GB'
@@ -92,7 +92,7 @@ function InstanceCard({ inst, metrics, costData, sparklines }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-500">
+          <span className="text-xs px-2 py-0.5 rounded bg-muted text-muted-foreground">
             {inst.source.toUpperCase()}
           </span>
           {expanded ? (
@@ -111,7 +111,7 @@ function InstanceCard({ inst, metrics, costData, sparklines }) {
           const spark = sparklines?.[inst.node_name + '|' + metric]
           return (
             <div key={metric} className="text-center">
-              <div className="text-[11px] text-muted-foreground mb-1">
+              <div className="text-xs text-muted-foreground mb-1">
                 {METRIC_LABEL[metric] || metric}
               </div>
               <div className={cn('text-lg font-bold', metricColor(metric, val.avg_value))}>
@@ -146,8 +146,8 @@ function InstanceCard({ inst, metrics, costData, sparklines }) {
             ))}
           </div>
           {cost && (
-            <div className="text-xs text-yellow-500">
-              Cost: ${cost.total_cost.toFixed(2)} / 7d (avg ${cost.avg_daily_cost.toFixed(2)}/day)
+            <div className="text-xs text-muted-foreground">
+              Cost: {usd(cost.total_cost)} in 7 days ({usd(cost.avg_daily_cost)} a day on average)
             </div>
           )}
         </div>
@@ -161,7 +161,7 @@ function CostBreakdown({ cost, totalCost }) {
 
   return (
     <div className="rounded-lg border border-border bg-card p-4">
-      <h3 className="text-sm font-semibold mb-3">Cost Breakdown (7 days)</h3>
+      <h2 className="text-base font-semibold mb-3">Cost of each instance, last 7 days</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {cost.map((c) => {
           const name = c.node_name.replace('EC2/', '')
@@ -170,11 +170,11 @@ function CostBreakdown({ cost, totalCost }) {
             <div key={c.node_name}>
               <div className="flex justify-between text-xs mb-1">
                 <span>{name}</span>
-                <span className="text-yellow-500 font-medium">${c.total_cost.toFixed(2)}</span>
+                <span className="font-medium tabular-nums">{usd(c.total_cost)}</span>
               </div>
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full bg-yellow-500 rounded-full"
+                  className="h-full bg-brand-500 rounded-full"
                   style={{ width: `${pct}%` }}
                 />
               </div>
@@ -211,7 +211,7 @@ export function CloudPage() {
       <div className="space-y-6">
         <div className="flex items-center gap-3">
           <Cloud className="h-6 w-6 text-brand-500" />
-          <h1 className="text-2xl font-semibold tracking-tight">Cloud Monitoring</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Cloud monitoring</h1>
         </div>
         <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground">
           <p>No cloud metrics found. Enable cloud collectors in nomad.toml or run nomad demo.</p>
@@ -248,7 +248,7 @@ export function CloudPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Cloud className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Cloud Monitoring</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Cloud monitoring</h1>
       </div>
 
       {/* Summary stats */}
@@ -277,10 +277,10 @@ export function CloudPage() {
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
             <DollarSign className="h-3.5 w-3.5" />
-            7-Day Cost
+            Cost, last 7 days
           </div>
-          <div className="text-2xl font-bold text-yellow-500">
-            ${(summary.total_cost_7d || 0).toFixed(2)}
+          <div className="text-2xl font-bold">
+            {usd(summary.total_cost_7d)}
           </div>
         </div>
       </div>

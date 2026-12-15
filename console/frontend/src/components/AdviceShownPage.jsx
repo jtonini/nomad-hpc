@@ -57,7 +57,7 @@ export function AdviceShownPage() {
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-[12px] text-muted-foreground">
             Pages: people who opened them that week. Dimensions: people shown advice on it.
           </p>
         </div>

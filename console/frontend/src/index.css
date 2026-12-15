@@ -203,3 +203,27 @@ input, select, textarea {
     -webkit-touch-callout: default;
   }
 }
+
+/* A long list in a box of its own (components/common/ScrollBox.jsx): a
+   table's column names stay at the top of the box while its rows scroll
+   (the line under them drawn as a shadow: a collapsed border stays behind). */
+.scroll-box thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: hsl(var(--card));
+  box-shadow: inset 0 -1px 0 hsl(var(--border));
+}
+
+/* Light mode: the pale warning and link colours most pages use were made
+   for the dark background, and read faintly on white (amber 1.7:1, red 2.8:1,
+   green 1.9:1, the link colour 2.9:1). On the light background they take
+   their darker shades, 5:1 or more. Where a page gives its own light shade
+   (text-amber-700 dark:text-amber-300, say), it has no pale class to change. */
+html.light .text-amber-300, html.light .text-amber-400 { color: #b45309; }
+html.light .text-red-400 { color: #b91c1c; }
+html.light .text-emerald-400, html.light .text-green-400 { color: #047857; }
+html.light .text-sky-400 { color: #0369a1; }
+html.light .text-orange-400 { color: #c2410c; }
+html.light .text-brand-400 { color: #4f46e5; }
+html.light .text-blue-400 { color: #1d4ed8; }

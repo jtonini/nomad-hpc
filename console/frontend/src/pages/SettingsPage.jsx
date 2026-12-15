@@ -220,7 +220,7 @@ function People() {
                     {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                   {u.role_from === 'nomad.toml' && (
-                    <span className="ml-1.5 text-[11px] text-muted-foreground" title="Set in nomad.toml's [console.roles]">nomad.toml</span>
+                    <span className="ml-1.5 text-[12px] text-muted-foreground" title="Set in nomad.toml's [console.roles]">nomad.toml</span>
                   )}
                 </td>
                 <td className="py-2 text-xs text-muted-foreground">
@@ -390,7 +390,7 @@ export function SettingsPage() {
                 © 2026 João Tonini. Free software under the GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later).
               </p>
               <div className="space-y-1.5 pt-3 border-t border-border">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">The paper</p>
+                <p className="text-sm font-semibold">The paper</p>
                 <p className="text-sm">
                   Tonini, J. F. R. (2026). NØMAÐ: Lightweight HPC Monitoring with Machine Learning-Based
                   Failure Prediction. <i>Journal of Open Research Software</i> 14: 17.{' '}
@@ -414,8 +414,6 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* A developer's view of the code: admins, and only where the repository is. */}
-      {isAdmin() && <ProjectHealthCard />}
       <div className="flex items-center gap-3">
         <Settings className="h-6 w-6 text-brand-500" />
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
@@ -452,6 +450,9 @@ export function SettingsPage() {
 
         {wide && <div className="lg:col-span-3 space-y-4">{content}</div>}
       </div>
+      {/* A developer's view of the code: admins, and only where the repository
+          is. Under the settings, not above the page's title. */}
+      {isAdmin() && <ProjectHealthCard />}
     </div>
   )
 }

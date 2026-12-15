@@ -46,7 +46,7 @@ function AddClusterForm({ onAdded }) {
   return (
     <div className="rounded-lg border border-border bg-card p-5 space-y-4">
       <h3 className="text-sm font-medium flex items-center gap-2">
-        <Plus className="h-4 w-4 text-brand-500" /> Add Cluster
+        <Plus className="h-4 w-4 text-brand-500" /> Add a cluster
       </h3>
       <div className="grid md:grid-cols-2 gap-3">
         <div>
@@ -65,17 +65,17 @@ function AddClusterForm({ onAdded }) {
             className="w-full mt-1 rounded-md border border-border px-3 py-2 text-sm" style={inputStyle} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground">SSH Port</label>
+          <label className="text-xs text-muted-foreground">SSH port</label>
           <input value={port} onChange={e => setPort(e.target.value)} placeholder="22"
             className="w-full mt-1 rounded-md border border-border px-3 py-2 text-sm" style={inputStyle} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground">Jump Host (optional)</label>
+          <label className="text-xs text-muted-foreground">Jump host (optional)</label>
           <input value={jumpHost} onChange={e => setJumpHost(e.target.value)} placeholder="e.g. gateway.example.edu"
             className="w-full mt-1 rounded-md border border-border px-3 py-2 text-sm" style={inputStyle} />
         </div>
         <div>
-          <label className="text-xs text-muted-foreground">Database Path</label>
+          <label className="text-xs text-muted-foreground">Database path</label>
           <input value={dbPath} onChange={e => setDbPath(e.target.value)} placeholder="~/nomad.db"
             className="w-full mt-1 rounded-md border border-border px-3 py-2 text-sm" style={inputStyle} />
         </div>
@@ -88,7 +88,7 @@ function AddClusterForm({ onAdded }) {
       {error && <div className="text-xs text-destructive">{error}</div>}
       <button onClick={handleSubmit} disabled={saving || !name || !hostname || !username}
         className="flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-50">
-        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add Cluster
+        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add a cluster
       </button>
     </div>
   )
@@ -142,7 +142,7 @@ function ClusterCard({ cluster, onTest, onDelete, onSync, testing, syncing, onSe
             {cluster.jump_host && ` (via ${cluster.jump_host})`}
           </div>
           {cluster.description && <div className="text-xs text-muted-foreground">{cluster.description}</div>}
-          <div className="text-[10px] text-muted-foreground">
+          <div className="text-[12px] text-muted-foreground">
             DB: <code className="bg-muted px-1 rounded">{cluster.db_path}</code>
           </div>
         </div>
@@ -166,7 +166,7 @@ function ClusterCard({ cluster, onTest, onDelete, onSync, testing, syncing, onSe
       </div>
 
       {/* Sync/test info */}
-      <div className="mt-3 pt-3 border-t border-border flex items-center gap-4 text-[10px] text-muted-foreground">
+      <div className="mt-3 pt-3 border-t border-border flex items-center gap-4 text-[12px] text-muted-foreground">
         {cluster.last_tested && (
           <span>Tested: {new Date(cluster.last_tested).toLocaleString()} —{' '}
             <span className={cluster.last_status === 'connected' ? 'text-emerald-400' : 'text-red-400'}>
@@ -218,7 +218,7 @@ function SyncResultModal({ result, onClose }) {
       <div className="rounded-lg border border-border bg-card p-6 max-w-md w-full mx-4 space-y-3" onClick={e => e.stopPropagation()}>
         <h3 className="text-sm font-medium flex items-center gap-2">
           {result.status === 'synced' ? <CheckCircle2 className="h-5 w-5 text-emerald-500" /> : <XCircle className="h-5 w-5 text-red-500" />}
-          {result.status === 'synced' ? 'Database Synced' : 'Sync Failed'}
+          {result.status === 'synced' ? 'Database synced' : 'Sync failed'}
         </h3>
         {result.status === 'synced' && (
           <div className="space-y-2 text-sm">
@@ -277,11 +277,11 @@ export function ClustersPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <Server className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Cluster Management</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Clusters</h1>
         <button onClick={() => setShowAdd(!showAdd)}
           className={cn('ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
             showAdd ? 'bg-muted text-muted-foreground' : 'bg-brand-500 text-white hover:bg-brand-600')}>
-          <Plus className="h-4 w-4" /> {showAdd ? 'Cancel' : 'Add Cluster'}
+          <Plus className="h-4 w-4" /> {showAdd ? 'Cancel' : 'Add a cluster'}
         </button>
       </div>
 
@@ -295,7 +295,7 @@ export function ClustersPage() {
           {!showAdd && (
             <button onClick={() => setShowAdd(true)}
               className="mt-4 px-4 py-2 rounded-md text-sm bg-brand-500 text-white hover:bg-brand-600">
-              Add Your First Cluster
+              Add the first cluster
             </button>
           )}
         </div>

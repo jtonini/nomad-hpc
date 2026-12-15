@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { fmtBytes } from '@/lib/disks'
 
 const WINDOWS = [30, 90, 365]
-const AXIS = { fontSize: 11, fill: '#94a3b8' }
+const AXIS = { fontSize: 12, fill: '#94a3b8' }
 const TOOLTIP_STYLE = { backgroundColor: 'hsl(240 10% 3.9%)', border: '1px solid hsl(240 3.7% 15.9%)',
                         borderRadius: 6, fontSize: 12 }
 
@@ -103,11 +103,11 @@ export function FilesystemHistory({ site, path, compact = false, note }) {
           ) : (
             <p className="text-xs text-muted-foreground">One day of readings in the last {days} days: no line to draw yet.</p>
           )}
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-[12px] text-muted-foreground">
             Daily averages. The dashed lines are nomad's alert thresholds (80% warning, 95% critical).
             Growth and "full in" follow the last 30 days' trend, as on the Dashboard.
           </p>
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-[12px] text-muted-foreground">
             {note ?? "Who holds the space isn't known: nomad-storage.sh doesn't read this filesystem."}
           </div>
         </>

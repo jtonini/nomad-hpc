@@ -22,6 +22,7 @@ import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { leftWords, summary } from '@/lib/labCleanup'
 import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
+import { ScrollBox } from '@/components/common/ScrollBox'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -157,8 +158,10 @@ export function OwnerFolders({ url, binary }) {
         {data.complete ? '' : '; some scans stopped at their time limit, so these are partial'}.
       </p>
       {tops.map((t) => (
-        <div key={t.top} className="overflow-x-auto">
+        <div key={t.top}>
           <p className="text-xs font-mono mb-1">{data.path.replace(/\/$/, '')}/{t.top}</p>
+          {/* Many folders: a box about 12 rows tall that scrolls inside (the page rules). */}
+          <ScrollBox label={`Folders in ${t.top}`} rowRem={1.75}>
           <table className="w-full text-xs">
             <thead className="text-muted-foreground">
               <tr>
@@ -186,6 +189,7 @@ export function OwnerFolders({ url, binary }) {
               ))}
             </tbody>
           </table>
+          </ScrollBox>
         </div>
       ))}
     </div>
@@ -320,7 +324,7 @@ export function ServerSpace({ server, initialPath = null }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+        <h4 className="text-sm font-semibold flex items-center gap-1">
           Who holds the space
           <InfoTip label="Where these figures come from">
             nomad-storage.sh on the server reads each owner's space from the filesystem's own accounting every
@@ -371,7 +375,7 @@ function Section({ title, help, days, setDays, extra, children, id }) {
   return (
     <section id={id} className="rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3 scroll-mt-20">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
           <HardDrive className="h-4 w-4 text-brand-500" /> {title}
           {help && <InfoTip label={`What "${title}" shows`}>{help}</InfoTip>}
         </h2>
@@ -428,7 +432,7 @@ function PersonPaths({ person, binary, days, folderUrl }) {
                       <span className="font-mono whitespace-nowrap">{k}</span>
                       {p.copy_of && <span className="text-muted-foreground whitespace-nowrap"> (copy of {p.copy_of})</span>}
                     </Opener>
-                    <div className="pl-4 text-[11px] text-muted-foreground">
+                    <div className="pl-4 text-[12px] text-muted-foreground">
                       {lineTimes(p, days)}
                       {p.same_as && <> · the same counts as {p.same_as} (one filesystem): counted once</>}
                     </div>
@@ -573,7 +577,7 @@ function MemberRows({ people, binary, days, open, toggle }) {
         <td className="py-1 pr-3 font-mono whitespace-nowrap">
           <Opener open={open === m.name} onToggle={() => toggle(m.name)}>{m.label}</Opener>
           {quiet(m) && (
-            <span className="ml-2 font-sans text-[11px] text-amber-700 dark:text-amber-300"
+            <span className="ml-2 font-sans text-[12px] text-amber-700 dark:text-amber-300"
                   title={m.last_job ? `Their latest job: ${fmtDay(m.last_job)}` : 'No job of theirs on any cluster NØMAÐ collects'}>
               no jobs in {QUIET_DAYS} days
             </span>
@@ -633,7 +637,9 @@ export function LabStorage() {
           <p className="text-xs text-muted-foreground">
             Totals at each server's latest reading; the change is over {days} days. Open a member for when each line was read.
           </p>
-          <div className="overflow-x-auto">
+          {/* A lab of many: a box about 12 rows tall that scrolls inside (the page
+              rules); with a member open, all of them. */}
+          <ScrollBox label="Members' storage" rowRem={1.9} open={open != null}>
             <table className="w-full text-xs">
               <thead className="text-muted-foreground">
                 <tr>
@@ -663,7 +669,7 @@ export function LabStorage() {
                 {showSmall && <MemberRows people={small} binary={binary} days={days} open={open} toggle={toggle} />}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </>
       )}
     </Section>
@@ -682,26 +688,26 @@ function CleanupRows({ rows, binary }) {
         <td className="py-1 pr-3 whitespace-nowrap">
           <span className="font-mono">{r.person}</span>
           {left && (
-            <span className="ml-2 text-[11px] text-amber-700 dark:text-amber-300"
+            <span className="ml-2 text-[12px] text-amber-700 dark:text-amber-300"
                   title={r.lab_check ? `The lab check, ${fmtDay(r.lab_check.at)}: ${r.lab_check.said}${r.lab_check.note ? ` (“${r.lab_check.note}”)` : ''}` : undefined}>
               {left}
             </span>
           )}
           {r.lab_check?.data && (
-            <div className="text-[11px] text-muted-foreground">you said: {r.lab_check.said.split('; ').slice(1).join('; ')}</div>
+            <div className="text-[12px] text-muted-foreground">you said: {r.lab_check.said.split('; ').slice(1).join('; ')}</div>
           )}
         </td>
         <td className="py-1 pr-3">
           <span className="font-mono whitespace-nowrap"><MachineName name={r.server} />:{r.path}</span>
           {r.folders?.length > 0 && (
-            <div className="text-[11px] text-muted-foreground font-mono break-all">
+            <div className="text-[12px] text-muted-foreground font-mono break-all">
               {r.folders.slice(0, 3).join(', ')}{r.folders.length > 3 ? ` and ${r.folders.length - 3} more` : ''}
             </div>
           )}
         </td>
         <td className={NUM}>
           {fmtSize(r.bytes, binary)}
-          {!r.complete && <div className="text-[11px] text-muted-foreground" title="The scan hasn't finished all of it: at least this much.">at least</div>}
+          {!r.complete && <div className="text-[12px] text-muted-foreground" title="The scan hasn't finished all of it: at least this much.">at least</div>}
         </td>
         <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
         <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{fmtDay(r.last_change)}</td>
@@ -710,16 +716,17 @@ function CleanupRows({ rows, binary }) {
                           r.backup && (r.backup.late || !r.backup.ok) ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}
             title={r.backup?.problem || undefined}>
           {cellParts(r.backup)[0]}
-          {cellParts(r.backup)[1] && <div className="text-[11px] whitespace-nowrap">{cellParts(r.backup)[1]}</div>}
+          {cellParts(r.backup)[1] && <div className="text-[12px] whitespace-nowrap">{cellParts(r.backup)[1]}</div>}
         </td>
       </tr>
     )
   })
 }
 
-function CleanupTable({ rows, binary, ageHelp }) {
+function CleanupTable({ rows, binary, ageHelp, label }) {
+  // Many lines: a box about 12 rows tall that scrolls inside (the page rules).
   return (
-    <div className="overflow-x-auto">
+    <ScrollBox label={label} rowRem={2.4}>
       <table className="w-full text-xs">
         <thead className="text-muted-foreground">
           <tr>
@@ -736,7 +743,7 @@ function CleanupTable({ rows, binary, ageHelp }) {
           <CleanupRows rows={rows} binary={binary} />
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   )
 }
 
@@ -765,7 +772,7 @@ export function LabCleanup() {
           {s.room && <p>{s.room}</p>}
         </div>
       )}
-      {shared.length > 0 && <CleanupTable rows={shared} binary={binary} ageHelp={ageHelp} />}
+      {shared.length > 0 && <CleanupTable rows={shared} binary={binary} ageHelp={ageHelp} label="The lab's data on shared storage" />}
       {own.length > 0 && (
         <div>
           <button type="button" onClick={() => setShowOwn(!showOwn)} aria-expanded={showOwn}
@@ -773,14 +780,14 @@ export function LabCleanup() {
             <ChevronRight className={cn('h-3 w-3 transition-transform', showOwn && 'rotate-90')} aria-hidden="true" />
             On your lab's own storage: {own.length} {own.length === 1 ? 'line' : 'lines'}
           </button>
-          {showOwn && <div className="mt-2"><CleanupTable rows={own} binary={binary} ageHelp={ageHelp} /></div>}
+          {showOwn && <div className="mt-2"><CleanupTable rows={own} binary={binary} ageHelp={ageHelp} label="The lab's own storage" /></div>}
         </div>
       )}
       {(data?.not_measured || []).length > 0 && (
-        <p className="text-[11px] text-muted-foreground">Not measured: {data.not_measured.join('; ')}.</p>
+        <p className="text-[12px] text-muted-foreground">Not measured: {data.not_measured.join('; ')}.</p>
       )}
       {data?.as_of && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[12px] text-muted-foreground">
           From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.
         </p>
       )}
@@ -822,11 +829,15 @@ export function BackupNights() {
                 return (
                   <li key={key} className="py-1">
                     <button type="button" disabled={!more} onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}
-                            className={cn('flex w-full items-start gap-2 text-left', nightTone(n) === 'warn' && 'text-amber-700 dark:text-amber-300')}>
+                            className="flex w-full items-start gap-2 text-left">
                       {more ? <ChevronRight className={cn('mt-0.5 h-3 w-3 shrink-0 transition-transform', open === key && 'rotate-90')} aria-hidden="true" />
                             : <span className="w-3 shrink-0" />}
                       <span className="w-28 shrink-0 tabular-nums">{nightLabel(n.night)}</span>
-                      <span>{nightWords(n, binary)}</span>
+                      {/* A night worth a look: an amber mark, the words plain (the page rules). */}
+                      <span>
+                        {nightTone(n) === 'warn' && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-amber-500 align-middle" aria-label="worth a look" />}
+                        {nightWords(n, binary)}
+                      </span>
                     </button>
                     {open === key && (
                       <ul className="mt-1 ml-32 space-y-0.5 text-muted-foreground">

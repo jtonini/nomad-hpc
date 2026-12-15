@@ -75,7 +75,7 @@ function Item({ i, onDone, runs, onRan }) {
   return (
     <li className="border-t border-border/50 py-1.5">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className={cn('rounded border px-1.5 py-0.5 text-[10px] uppercase tracking-wide',
+        <span className={cn('rounded border px-1.5 py-0.5 text-[12px] uppercase tracking-wide',
           i.kind === 'remove' ? 'border-amber-500/60 text-amber-300'
             : i.kind === 'add' ? 'border-emerald-500/60 text-emerald-300' : 'border-border text-muted-foreground')}>
           {KIND_LABELS[i.kind] || i.kind}

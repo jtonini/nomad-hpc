@@ -65,7 +65,7 @@ export function SearchButton({ onOpen }) {
       aria-label="Search for a job, a person, a lab, a node or a page" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
       <SearchIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="hidden truncate lg:inline">Search jobs, people, pages</span>
-      <kbd className="ml-auto hidden whitespace-nowrap rounded border border-border px-1.5 font-sans text-[11px] lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+      <kbd className="ml-auto hidden whitespace-nowrap rounded border border-border px-1.5 font-sans text-[12px] lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
     </button>
   )
 }
@@ -168,14 +168,14 @@ export function SearchDialog({ open, onClose, sections }) {
             placeholder={`A job number or name, a ${w.username}, a lab, a node, a page`}
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" />
           <button type="button" onClick={onClose}
-            className="rounded border border-border px-1.5 text-[11px] text-muted-foreground hover:text-foreground">Esc</button>
+            className="rounded border border-border px-1.5 text-[12px] text-muted-foreground hover:text-foreground">Esc</button>
         </div>
         <ul id="search-results" role="listbox" aria-label="Results" className="flex-1 overflow-y-auto py-2">
           {groups.map((g) => (
             <li key={g.kind} role="presentation">
               <ul role="group" aria-labelledby={`search-group-${g.kind}`}>
                 <li role="presentation" id={`search-group-${g.kind}`}
-                    className="px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+                    className="px-4 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {TITLES[g.kind]}
                 </li>
                 {g.items.map((r) => {

@@ -71,7 +71,7 @@ export function GroupReport({ group, days = 90 }) {
       ) : (
         <div className="grid lg:grid-cols-3 gap-4">
           <div className="rounded-lg border border-border bg-card p-4">
-            <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold flex items-center gap-1.5">
               Median overall
               <InfoTip label="What Median overall means">
                 Each member's overall score: on every measured job that finished in the last{' '}
@@ -92,7 +92,7 @@ export function GroupReport({ group, days = 90 }) {
           </div>
 
           <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-            <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold flex items-center gap-1.5">
               By dimension (median)
               <InfoTip label="What the dimensions measure">
                 For each measure, every member's average score on it, then the median over
@@ -111,7 +111,7 @@ export function GroupReport({ group, days = 90 }) {
           </div>
 
           <div className="rounded-lg border border-border bg-card p-4">
-            <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold flex items-center gap-1.5">
               Most common to work on
               <InfoTip label="What Most common to work on counts">
                 For each measure, how many scored members average below 65 on it (the line
@@ -185,7 +185,7 @@ export function GroupReport({ group, days = 90 }) {
         </details>
       )}
 
-      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
         <Lock className="h-3 w-3" /> Individual results are shown to operators and administrators only.
       </p>
     </div>

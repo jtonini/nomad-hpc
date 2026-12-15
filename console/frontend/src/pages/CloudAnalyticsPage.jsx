@@ -11,18 +11,24 @@ import { InlineDetail, usePickedRow, useWide } from '@/hooks/useWide'
 const SCORE_COLOR = (s) =>
   s >= 90 ? 'bg-emerald-500' : s >= 70 ? 'bg-brand-500' : s >= 50 ? 'bg-amber-500' : 'bg-red-500'
 
+// Colour only where something needs doing (the page rules): "Needs work"
+// is amber; the rest are words.
 const LEVEL_BADGE = {
-  Excellent: 'bg-emerald-500/20 text-emerald-400',
-  Good: 'bg-brand-500/20 text-brand-400',
-  Developing: 'bg-amber-500/20 text-amber-400',
-  'Needs Work': 'bg-red-500/20 text-red-400',
+  Excellent: 'text-emerald-400',
+  Good: 'text-muted-foreground',
+  Developing: 'text-muted-foreground',
+  'Needs Work': 'bg-amber-500/15 text-amber-400',
 }
+const levelWords = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : s)
 
-const PRIORITY_COLORS = {
-  high: 'border-red-500/30 bg-red-500/5 text-red-400',
-  medium: 'border-amber-500/30 bg-amber-500/5 text-amber-400',
-  low: 'border-blue-500/30 bg-blue-500/5 text-blue-400',
+// A recommendation: a plain card, its priority on the left edge.
+const PRIORITY_EDGE = {
+  high: 'border-l-amber-500',
+  medium: 'border-l-blue-500',
+  low: 'border-l-border',
 }
+const words = (s) => String(s || '').replace(/-/g, ' ')
+const usd = (v) => `$${Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 function InstanceDetail({ instance }) {
   if (!instance) return null
@@ -33,8 +39,8 @@ function InstanceDetail({ instance }) {
     ...(instance.gpu_score != null ? [{
       key: 'gpu_score', label: 'GPU', level: instance.gpu_level, icon: Zap, detail: `Avg: ${instance.avg_gpu}% · Peak: ${instance.peak_gpu}%`
     }] : []),
-    { key: 'cost_score', label: 'Cost Efficiency', level: instance.cost_level, icon: DollarSign, detail: `Total: $${instance.total_cost.toFixed(2)}` },
-    { key: 'idle_score', label: 'Utilization Time', level: null, icon: Clock, detail: `Active: ${instance.active_hours}h · Idle: ${instance.idle_hours}h` },
+    { key: 'cost_score', label: 'Cost efficiency', level: instance.cost_level, icon: DollarSign, detail: `Total: $${instance.total_cost.toFixed(2)}` },
+    { key: 'idle_score', label: 'Time in use', level: null, icon: Clock, detail: `Active: ${instance.active_hours}h · Idle: ${instance.idle_hours}h` },
   ]
 
   return (
@@ -43,8 +49,8 @@ function InstanceDetail({ instance }) {
       <div>
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">{instance.instance_id}</span>
-          <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full', LEVEL_BADGE[instance.overall_level] || 'bg-muted text-muted-foreground')}>
-            {instance.overall_level}
+          <span className={cn('text-[12px] font-medium px-2 py-0.5 rounded-full', LEVEL_BADGE[instance.overall_level] || 'bg-muted text-muted-foreground')}>
+            {levelWords(instance.overall_level)}
           </span>
         </div>
         <div className="text-xs text-muted-foreground mt-0.5">
@@ -55,7 +61,7 @@ function InstanceDetail({ instance }) {
       {/* Overall Score */}
       <div className="rounded-md border border-border p-3">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-sm font-medium">Overall Score</span>
+          <span className="text-sm font-medium">Overall score</span>
           <span className="text-lg font-bold">{instance.overall_score}%</span>
         </div>
         <ProgressBar value={instance.overall_score} color={SCORE_COLOR(instance.overall_score)} />
@@ -76,11 +82,11 @@ function InstanceDetail({ instance }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">{score}%</span>
-                  {d.level && <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full', LEVEL_BADGE[d.level] || '')}>{d.level}</span>}
+                  {d.level && <span className={cn('text-xs px-1.5 py-0.5 rounded-full', LEVEL_BADGE[d.level] || '')}>{levelWords(d.level)}</span>}
                 </div>
               </div>
               <ProgressBar value={score} color={SCORE_COLOR(score)} />
-              <p className="text-[11px] text-muted-foreground">{d.detail}</p>
+              <p className="text-xs text-muted-foreground">{d.detail}</p>
             </div>
           )
         })}
@@ -88,16 +94,18 @@ function InstanceDetail({ instance }) {
 
       {/* Right-sizing */}
       {instance.right_size_suggestion && (
-        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3">
+        <div className="rounded-md border border-border border-l-4 border-l-emerald-500 bg-card p-3">
           <div className="text-sm font-medium flex items-center gap-2">
             <TrendingDown className="h-4 w-4 text-emerald-400" />
-            Right-sizing Opportunity
+            A smaller type would do
           </div>
           <div className="text-xs text-muted-foreground mt-1">
             {instance.instance_type} → <span className="text-emerald-400 font-medium">{instance.right_size_suggestion}</span>
           </div>
-          <div className="text-sm text-emerald-400 font-medium mt-1">
-            Save ${instance.potential_savings_usd}/week ({instance.potential_savings_pct}%)
+          <div className="text-sm font-medium mt-1">
+            {instance.potential_savings_usd > 0
+              ? `Save ${usd(instance.potential_savings_usd)}/week (${instance.potential_savings_pct}%)`
+              : `About ${instance.potential_savings_pct}% cheaper (its cost isn't recorded here)`}
           </div>
         </div>
       )}
@@ -105,7 +113,7 @@ function InstanceDetail({ instance }) {
       {/* Recommendations */}
       {instance.recommendations && instance.recommendations.length > 0 && (
         <div className="space-y-1.5">
-          <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Recommendations</h4>
+          <h4 className="text-sm font-semibold">Recommendations</h4>
           {instance.recommendations.map((r, i) => (
             <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
               <ArrowRight className="h-3 w-3 text-brand-400 shrink-0 mt-0.5" />
@@ -151,28 +159,28 @@ export function CloudAnalyticsPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <BarChart3 className="h-6 w-6 text-brand-500" />
-        <h1 className="text-2xl font-semibold tracking-tight">Cloud Analytics</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Cloud analytics</h1>
       </div>
 
       {/* Summary cards */}
       {report && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div className="rounded-lg border border-border bg-card p-4">
-            <div className="text-xs text-muted-foreground">7-Day Cost</div>
-            <div className="text-2xl font-bold mt-1">${report.total_cost_7d.toLocaleString()}</div>
+            <div className="text-xs text-muted-foreground">Cost, last 7 days</div>
+            <div className="text-2xl font-bold mt-1">{usd(report.total_cost_7d)}</div>
           </div>
           <div className="rounded-lg border border-border bg-card p-4">
-            <div className="text-xs text-muted-foreground">Avg CPU Efficiency</div>
+            <div className="text-xs text-muted-foreground">CPU use, on average</div>
             <div className="text-2xl font-bold mt-1">{report.avg_cpu_efficiency}%</div>
           </div>
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="text-xs text-muted-foreground">Waste</div>
-            <div className="text-2xl font-bold text-amber-400 mt-1">{report.waste_pct}%</div>
-            <div className="text-xs text-muted-foreground">${report.waste_usd}/week saveable</div>
+            <div className="text-2xl font-bold mt-1">{report.waste_pct}%</div>
+            <div className="text-xs text-muted-foreground">{usd(report.waste_usd)}/week could be saved</div>
           </div>
           <div className="rounded-lg border border-border bg-card p-4">
-            <div className="text-xs text-muted-foreground">30-Day Forecast</div>
-            <div className="text-2xl font-bold mt-1">${report.total_cost_30d_forecast.toLocaleString()}</div>
+            <div className="text-xs text-muted-foreground">Next 30 days, forecast</div>
+            <div className="text-2xl font-bold mt-1">{usd(report.total_cost_30d_forecast)}</div>
           </div>
         </div>
       )}
@@ -203,19 +211,19 @@ export function CloudAnalyticsPage() {
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <span className="text-sm font-medium break-all">{inst.instance_id}</span>
-                        <div className="text-[10px] text-muted-foreground">{inst.instance_type}</div>
+                        <div className="text-xs text-muted-foreground">{inst.instance_type}</div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-sm font-bold">{inst.overall_score}%</span>
-                        <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full', LEVEL_BADGE[inst.overall_level] || '')}>
-                          {inst.overall_level}
+                        <span className={cn('text-xs px-1.5 py-0.5 rounded-full', LEVEL_BADGE[inst.overall_level] || '')}>
+                          {levelWords(inst.overall_level)}
                         </span>
                         <ChevronRight className={cn('h-3 w-3 text-muted-foreground transition-transform', on && 'rotate-90')} aria-hidden="true" />
                       </div>
                     </div>
                     {inst.potential_savings_usd > 0 && (
-                      <div className="text-[10px] text-emerald-400 mt-0.5">
-                        Save ${inst.potential_savings_usd}/week → {inst.right_size_suggestion}
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Save {usd(inst.potential_savings_usd)}/week with {inst.right_size_suggestion}
                       </div>
                     )}
                   </button>
@@ -230,27 +238,25 @@ export function CloudAnalyticsPage() {
       {/* Recommendations */}
       {recs.length > 0 && (
         <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-          <h3 className="text-sm font-medium flex items-center gap-2">
+          <h2 className="text-base font-semibold flex items-center gap-2">
             <Lightbulb className="h-4 w-4 text-brand-500" />
-            Prioritized Recommendations
+            What to change, the most first
             {recsData?.total_potential_savings_weekly > 0 && (
-              <span className="ml-auto text-xs text-emerald-400 font-medium">
-                Total saveable: ${recsData.total_potential_savings_weekly}/week
+              <span className="ml-auto text-xs text-muted-foreground font-normal">
+                {usd(recsData.total_potential_savings_weekly)}/week could be saved in all
               </span>
             )}
-          </h3>
+          </h2>
           <div className="space-y-2">
             {recs.map((r, i) => (
-              <div key={i} className={cn('rounded-md border px-4 py-3', PRIORITY_COLORS[r.priority] || PRIORITY_COLORS.low)}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-medium uppercase">{r.priority}</span>
-                    <span className="text-sm font-medium">{r.instance}</span>
-                    <span className="text-xs text-muted-foreground">{r.current_type}</span>
+              <div key={i} className={cn('rounded-md border border-border border-l-4 bg-card px-4 py-3', PRIORITY_EDGE[r.priority] || PRIORITY_EDGE.low)}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-sm font-medium">{r.action}</span>
+                    <span className="text-xs text-muted-foreground">{r.instance}{r.current_type ? `, ${r.current_type}` : ''}</span>
                   </div>
-                  <span className="text-xs font-medium">{r.category}</span>
+                  <span className="text-xs text-muted-foreground">{r.priority} priority · {words(r.category)}</span>
                 </div>
-                <div className="text-sm mt-1">{r.action}</div>
                 <div className="text-xs text-muted-foreground mt-0.5">{r.impact}</div>
               </div>
             ))}

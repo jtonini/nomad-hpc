@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { cn } from '@/lib/utils'
 import { Link } from 'react-router-dom'
 import { useApi } from '@/hooks/useApi'
 import { UserCircle, Loader2, AlertTriangle } from 'lucide-react'
@@ -28,18 +27,6 @@ function Trend({ ins }) {
   }
   if (ins.overall_change == null) return <span>{changeWords(null)}</span>
   return <><Change value={ins.overall_change} /><span>since your first measured week</span></>
-}
-
-function Card({ label, help, children }) {
-  return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <p className="flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground">
-        {label}
-        {help && <InfoTip label={`What "${label}" means`}>{help}</InfoTip>}
-      </p>
-      {children}
-    </div>
-  )
 }
 
 // The dimensions that count fully lead (fix 114): cores, memory, GPUs. The time
@@ -140,75 +127,51 @@ export function MyActivityPage() {
         </div>
       ) : (
         <>
-          {/* Workstation sessions only for someone who has them (fix 114: fewer figures for most people). */}
-          <div className={cn('grid gap-4', sessions > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-            <Card label="Overall score" help={overallHelp(days, ins?.weights)}>
-              <p className="mt-1 text-2xl">
+          {/* One card to start from (the page rules): the score, what it rests
+              on, its direction, and what follows in a sentence. Workstation
+              sessions only for someone who has them (fix 114). */}
+          <section aria-label="Your score" className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-lg border border-border bg-card p-5">
+            <div>
+              <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                Overall score <InfoTip label='What "Overall score" means'>{overallHelp(days, ins?.weights)}</InfoTip>
+              </p>
+              <p className="text-4xl leading-tight">
                 {scored > 0 && ins.overall_score != null ? <Score value={ins.overall_score} /> : '—'}
               </p>
-              <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+            </div>
+            <div className="min-w-0 flex-1 basis-72 space-y-1 text-sm">
+              <p>
                 {scored > 0 ? (
-                  <Trend ins={ins} />
-                ) : (
-                  <span>no measured jobs to score</span>
-                )}
-              </div>
-            </Card>
-            <Card label={measuredOnly ? 'Jobs measured' : 'Jobs analysed'} help={measuredHelp(days)}>
-              <p className="mt-1 text-2xl font-semibold">{scored.toLocaleString()}</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {measuredOnly
-                  ? `of ${plural(finished, 'finished job')}, last ${days} days${ran > finished ? ` · ${ran.toLocaleString()} in all` : ''}`
-                  : `of ${ran.toLocaleString()} run, last ${days} days`}
+                  measuredOnly
+                    ? `Over your ${plural(scored, 'measured job')} of the last ${days} days${ran > scored ? ` (${ran.toLocaleString()} in all)` : ''}.`
+                    : `Over ${plural(scored, 'analysed job')} of the ${ran.toLocaleString()} you ran in the last ${days} days.`
+                ) : `No measured jobs to score in the last ${days} days.`}
+                {' '}<InfoTip label={measuredOnly ? 'What "measured" means' : 'What "analysed" means'} className="align-middle">{measuredHelp(days)}</InfoTip>
               </p>
-            </Card>
-            {sessions > 0 && (
-              <Card label="Workstation sessions" help={sessionsHelp(ins.session_window_days ?? 7)}>
-                <p className="mt-1 text-2xl font-semibold">{sessions}</p>
-                <p className="mt-1 text-sm text-muted-foreground">last {ins.session_window_days ?? 7} days</p>
-              </Card>
-            )}
-          </div>
-
-          <InteractiveCard data={inter} />
-
-          {scoredDims.length > 0 && (
-            <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-              <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Your scores by dimension · average over {plural(scored, 'measured job')}
-              </h2>
-              <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
-                {mainDims.map((d) => <ScoreBar key={d} label={DIM_NAMES[d]} value={dims[d]} help={DIM_HELP[d]}
-                                               note={seeJobs(d)} change={over ? traj?.improvement?.[d] ?? null : undefined} />)}
-              </div>
-              {lessDims.length > 0 && (
-                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    Counting less
-                    <InfoTip label="Why these count less">
-                      {weightsOrNull(ins?.weights)
-                        ? `In the overall score: ${weightWords(ins.weights)}. The cores and memory a job holds keep others waiting; a generous time limit mostly makes the job itself start later.`
-                        : 'The cores and memory a job holds keep others waiting; a generous time limit mostly makes the job itself start later.'}
-                    </InfoTip>
-                  </span>
-                  {lessDims.map((d) => (
-                    <span key={d} className="inline-flex items-center gap-1">
-                      {DIM_NAMES[d]} <Score value={dims[d]} />
-                      {over && <Change value={traj?.improvement?.[d] ?? null} />}
-                      <InfoTip label={`What ${DIM_NAMES[d]} measures`}>{DIM_HELP[d]}</InfoTip>
-                      {seeJobs(d) && <span className="text-[11px]">· {seeJobs(d)}</span>}
-                    </span>
-                  ))}
+              {scored > 0 && <p className="flex items-center gap-2 text-muted-foreground"><Trend ins={ins} /></p>}
+              {sessions > 0 && (
+                <p className="text-muted-foreground">
+                  {plural(sessions, 'workstation session')} in the last {ins.session_window_days ?? 7} days.{' '}
+                  <InfoTip label='What "Workstation sessions" means' className="align-middle">{sessionsHelp(ins.session_window_days ?? 7)}</InfoTip>
                 </p>
               )}
-              {unscoredDims.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Not scored: {unscoredDims.map((d) => DIM_NAMES[d]).join(', ')} — not measured for
-                  these jobs, or not used by them.
-                </p>
+              {scored > 0 && (
+                mainIssues.length > 0 ? (
+                  <p className="font-medium">
+                    {mainIssues.length === 1 ? 'One change would help most' : `${mainIssues.length} changes would help most`}: below.
+                  </p>
+                ) : lessIssues.length > 0 ? (
+                  <p className="font-medium">Nothing that counts fully needs attention; {lessIssues.length === 1 ? 'one thing is' : `${lessIssues.length} things are`} worth a look below.</p>
+                ) : (
+                  <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                    Nothing needs attention: in most of your jobs, no dimension falls short.
+                  </p>
+                )
               )}
             </div>
-          )}
+          </section>
+
+          <InteractiveCard data={inter} />
 
           {scored === 0 && issues.length === 0 ? (
             <div className="rounded-lg border border-border bg-card p-6 text-center">
@@ -218,29 +181,22 @@ export function MyActivityPage() {
                   : 'Only interactive sessions so far. Batch jobs you submit will be analysed here once they finish.'}
               </p>
             </div>
-          ) : mainIssues.length === 0 && lessIssues.length === 0 ? (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-6 text-center">
-              <p className="text-emerald-400">Nothing needs attention.</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                In your {plural(scored, measuredOnly ? 'measured job' : 'job')}, no dimension falls short in most of them.
-              </p>
-            </div>
           ) : (
             <>
               {mainIssues.length > 0 && (
-                <div className="space-y-3">
-                  <h2 className="flex items-center gap-1 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                <section aria-labelledby="change" className="space-y-3">
+                  <h2 id="change" className="flex items-center gap-1 text-lg font-semibold">
                     What to change
                     <InfoTip label="How these are chosen">{ISSUES_HELP}</InfoTip>
                   </h2>
-                  <IssueList issues={issues} only="main" weights={ins?.weights} openKey={openKey}
+                  <IssueList issues={issues} only="main" weights={ins?.weights} openKey={openKey} numbered
                              viewer={{ me: data?.user, mine: true }} />
-                </div>
+                </section>
               )}
               {/* The time limit and I/O apart from what to change (fix 114): they count less. */}
               {lessIssues.length > 0 && (
-                <div className="space-y-2">
-                  <h2 className="flex items-center gap-1 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                <section aria-labelledby="less" className="space-y-3">
+                  <h2 id="less" className="flex items-center gap-1 text-base font-semibold">
                     Also worth a look
                     <InfoTip label="Why these are apart">
                       These count less in your overall score: the cores and memory a job holds keep others
@@ -249,10 +205,51 @@ export function MyActivityPage() {
                   </h2>
                   <IssueList issues={issues} only="less" weights={ins?.weights} openKey={openKey}
                              viewer={{ me: data?.user, mine: true }} />
-                </div>
+                </section>
               )}
-              <p className="text-[11px] text-muted-foreground">{ADVICE_NOTE}</p>
             </>
+          )}
+
+          {/* Each dimension's score, after what to change (the page rules: the summary
+              and what to do first, the figures behind them next). */}
+          {scoredDims.length > 0 && (
+            <section aria-labelledby="scores" className="space-y-3">
+              <h2 id="scores" className="text-lg font-semibold">
+                Your scores <span className="text-sm font-normal text-muted-foreground">· the average over {plural(scored, 'measured job')}</span>
+              </h2>
+              <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+                <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
+                  {mainDims.map((d) => <ScoreBar key={d} label={DIM_NAMES[d]} value={dims[d]} help={DIM_HELP[d]}
+                                                 note={seeJobs(d)} change={over ? traj?.improvement?.[d] ?? null : undefined} />)}
+                </div>
+                {lessDims.length > 0 && (
+                  <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1">
+                      Counting less
+                      <InfoTip label="Why these count less">
+                        {weightsOrNull(ins?.weights)
+                          ? `In the overall score: ${weightWords(ins.weights)}. The cores and memory a job holds keep others waiting; a generous time limit mostly makes the job itself start later.`
+                          : 'The cores and memory a job holds keep others waiting; a generous time limit mostly makes the job itself start later.'}
+                      </InfoTip>
+                    </span>
+                    {lessDims.map((d) => (
+                      <span key={d} className="inline-flex items-center gap-1">
+                        {DIM_NAMES[d]} <Score value={dims[d]} />
+                        {over && <Change value={traj?.improvement?.[d] ?? null} />}
+                        <InfoTip label={`What ${DIM_NAMES[d]} measures`}>{DIM_HELP[d]}</InfoTip>
+                        {seeJobs(d) && <span>· {seeJobs(d)}</span>}
+                      </span>
+                    ))}
+                  </p>
+                )}
+                {unscoredDims.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Not scored: {unscoredDims.map((d) => DIM_NAMES[d]).join(', ')} (not measured for
+                    these jobs, or not used by them).
+                  </p>
+                )}
+              </div>
+            </section>
           )}
         </>
       )}
@@ -263,11 +260,15 @@ export function MyActivityPage() {
       {/* The weekly email about this page's news, on or off (fix 96). */}
       <EmailChoice />
 
-      {/* Your space on the storage servers (fix 49) is under Me > My storage (fix 54). */}
-      <p className="text-sm text-muted-foreground">
-        Your space on the storage servers is under <Link to="/storage" className="text-brand-400 hover:underline">My storage</Link>;
-        your running and waiting jobs are on <Link to="/home" className="text-brand-400 hover:underline">Home</Link>.
-      </p>
+      {/* Your space on the storage servers (fix 49) is under Me > My storage (fix 54);
+          what nomad keeps of the advice it showed, when it showed some, at the end. */}
+      <div className="space-y-1 text-xs text-muted-foreground">
+        <p>
+          Your space on the storage servers is under <Link to="/storage" className="text-brand-400 hover:underline">My storage</Link>;
+          your running and waiting jobs are on <Link to="/home" className="text-brand-400 hover:underline">Home</Link>.
+        </p>
+        {issues.length > 0 && <p>{ADVICE_NOTE}</p>}
+      </div>
     </div>
   )
 }

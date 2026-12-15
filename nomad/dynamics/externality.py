@@ -280,7 +280,10 @@ def compute_externalities(
             f"Strongest on the failure side: {', '.join(top_receivers)}."
         )
     if not edges:
-        parts = ["No significant inter-group externalities detected at current threshold."]
+        # In words (1.81.0; was "No significant inter-group externalities
+        # detected at current threshold"), the threshold as it was asked.
+        parts = ["No pair of groups where one group's busy hours go with more "
+                 f"failed jobs in the other's (a correlation of {correlation_threshold:g} or more)."]
 
     return ExternalityResult(
         group_profiles=group_profiles,

@@ -95,6 +95,25 @@ export function outcome(j) {
   return { word: s ? s[0] + s.slice(1).toLowerCase().replace(/_/g, ' ') : 'Ended', tone: 'ok' }
 }
 
+// A job's end state as a chart's legend says it: short, plain words, not
+// Slurm's names (OUT_OF_MEMORY); and its colour, the same on every chart.
+const END_WORDS = {
+  COMPLETED: 'Finished', FAILED: 'Failed', TIMEOUT: 'Time limit', OUT_OF_MEMORY: 'Out of memory',
+  CANCELLED: 'Cancelled', NODE_FAIL: 'Node failure', PREEMPTED: 'Preempted', BOOT_FAIL: 'Boot failure',
+}
+export function endWord(state) {
+  const s = String(state || '').split(' ')[0]
+  return END_WORDS[s] || (s ? s[0] + s.slice(1).toLowerCase().replace(/_/g, ' ') : 'Ended')
+}
+export const STATE_COLORS = {
+  COMPLETED: '#22c55e',
+  FAILED: '#ef4444',
+  CANCELLED: '#f59e0b',
+  TIMEOUT: '#f97316',
+  OUT_OF_MEMORY: '#e879f9',
+  NODE_FAIL: '#ec4899',
+}
+
 export function endedWhat(j) {
   const o = outcome(j).word
   const peak = j.peak_memory_gb
@@ -146,3 +165,19 @@ export function sameJob(scored, j) {
 // precedes those (fix 56).
 export const jobNumber = (id) => String(id ?? '').split(/[@~]/)[0]
 export const isEarlier = (id) => /[@~]/.test(String(id ?? ''))
+
+// Ended jobs one after another that are runs of one job ending the same way
+// (one name, one cluster, one outcome), as one group each: a list of six
+// that are one job's six failed runs reads as one line (the page rules).
+// A job without a name is a group of its own.
+export const sameRun = (a, b) => Boolean(a?.job_name) && a.job_name === b?.job_name &&
+  (a.site ?? null) === (b.site ?? null) && outcome(a).word === outcome(b).word
+export function groupEnded(jobs) {
+  const out = []
+  for (const j of jobs || []) {
+    const last = out[out.length - 1]
+    if (last && sameRun(last[0], j)) last.push(j)
+    else out.push([j])
+  }
+  return out
+}

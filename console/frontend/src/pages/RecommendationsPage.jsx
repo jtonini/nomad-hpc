@@ -91,7 +91,7 @@ function StaffRecommendations() {
   const body = (
     !selectedUser ? (
             <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground">
-              Select a user to view recommendations
+              Pick someone to see what they could change
             </div>
           ) : detail.loading ? (
             <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-4 w-4 animate-spin" /></div>
@@ -126,8 +126,8 @@ function StaffRecommendations() {
               {/* Dimension issues: cores, memory and GPUs; then those that count less */}
               {main.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">
-                    Job Efficiency
+                  <h3 className="text-sm font-semibold flex items-center gap-1 pt-1">
+                    Job efficiency
                     <InfoTip label="How these are chosen">{ISSUES_HELP}</InfoTip>
                   </h3>
                   {(() => {
@@ -192,7 +192,7 @@ function StaffRecommendations() {
                 averaging below 65, worst first. People with no measured jobs have no score.
               </InfoTip>
             </h3>
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               {sites.length > 1 && (
                 <select value={site} onChange={(e) => setSite(e.target.value)}
                         aria-label="Site"
@@ -231,7 +231,7 @@ function StaffRecommendations() {
                     </span>
                   )}
                 </div>
-                <div className="text-[10px] text-muted-foreground mt-0.5">
+                <div className="text-xs text-muted-foreground mt-0.5">
                   {u.job_count} jobs (90 days)
                   {(u.needs_work || []).length > 0 &&
                     <> · work on {u.needs_work.map((d) => DIM_NAMES[d] || d).join(', ')}</>}

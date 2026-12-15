@@ -21,7 +21,7 @@ const WINDOWS = [7, 30, 90, 365]
 const LAB = '#6366f1'
 const OTHERS = '#94a3b8'
 const ELSEWHERE = '#a5b4fc'
-const AXIS = { fontSize: 11, fill: '#94a3b8' }
+const AXIS = { fontSize: 12, fill: '#94a3b8' }
 const TOOLTIP_STYLE = { backgroundColor: 'hsl(240 10% 3.9%)', border: '1px solid hsl(240 3.7% 15.9%)',
                         borderRadius: 6, fontSize: 12 }
 const num = (v, digits = 0) =>
@@ -168,7 +168,7 @@ function Trend({ trend, days, step, condo, partial }) {
             <XAxis dataKey="label" tick={AXIS} interval="preserveStartEnd" minTickGap={24} />
             <YAxis tick={AXIS} width={52} tickFormatter={(v) => num(v)} />
             <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, name) => [v == null ? 'not shown' : num(v), name]} />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
             {condo ? (
               <>
                 <Bar dataKey="labOwn" name="On its condo" stackId="u" fill={LAB} isAnimationActive={false} />

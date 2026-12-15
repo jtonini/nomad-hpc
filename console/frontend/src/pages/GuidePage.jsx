@@ -116,7 +116,7 @@ export function GuidePage() {
         <div className="space-y-3">
           {pages.map((s) => (
             <div key={s.title}>
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{s.title}</h3>
+              <h3 className="text-base font-semibold">{s.title}</h3>
               <dl className="mt-1 divide-y divide-border rounded-lg border border-border bg-card">
                 {s.items.map((i) => (
                   <div key={i.label} className="grid gap-1 px-4 py-2.5 text-sm sm:grid-cols-[10rem_1fr] sm:gap-4">

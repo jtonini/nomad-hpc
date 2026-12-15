@@ -710,18 +710,18 @@ function WhereItStarts({ site, script, job, sha256, v, chosen, keep, onUse }) {
                   <tr key={r.partition} className={cn('border-t border-border align-top', r.recommended && 'bg-brand-500/10')}>
                     <td className="py-1.5 pr-3 font-mono">
                       {r.partition}
-                      {(r.aliases || []).length > 0 && <div className="text-[11px] text-muted-foreground">also {r.aliases.join(', ')}</div>}
+                      {(r.aliases || []).length > 0 && <div className="text-[12px] text-muted-foreground">also {r.aliases.join(', ')}</div>}
                     </td>
                     <td className="py-1.5 pr-3">
                       {ROLES[r.role] || r.role}
                       {r.role === 'guest' && (r.condos || []).length > 0 && (
-                        <div className="text-[11px] text-muted-foreground">{r.condos.join(', ')}</div>
+                        <div className="text-[12px] text-muted-foreground">{r.condos.join(', ')}</div>
                       )}
                     </td>
                     <td title={when} className={cn('py-1.5 pr-3', r.soon && r.allowed && 'font-semibold text-green-500',
                       !r.allowed && 'text-muted-foreground')}>
                       {r.error ? '—' : startText(r)}
-                      {r.later && when && <div className="text-[11px] text-muted-foreground">{fullDate(t)}</div>}
+                      {r.later && when && <div className="text-[12px] text-muted-foreground">{fullDate(t)}</div>}
                     </td>
                     <td className="py-1.5 pr-3 text-muted-foreground">{waitText(r.usual_wait_s)}</td>
                     <td className="py-1.5 pr-3 text-xs text-muted-foreground">

@@ -171,7 +171,7 @@ export function PoliciesPage() {
                   <p className="text-xs text-muted-foreground">
                     {[kindWords(p.kind), when].filter(Boolean).join(' · ')}
                   </p>
-                  {staff && p.file && <p className="break-all font-mono text-[11px] text-muted-foreground">{p.file}</p>}
+                  {staff && p.file && <p className="break-all font-mono text-[12px] text-muted-foreground">{p.file}</p>}
                   {staff && p.problem && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">Not shown to others: {p.problem}</p>
                   )}

@@ -11,11 +11,14 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
+// A finding: a plain card, its severity on the left edge and in its icon
+// (the page rules, as on Alerts).
 const SEVERITY = {
-  critical: { border: 'border-red-500/30 bg-red-500/10', icon: AlertCircle, color: 'text-red-500', badge: 'bg-red-500/20 text-red-400' },
-  warning: { border: 'border-amber-500/30 bg-amber-500/10', icon: AlertTriangle, color: 'text-amber-500', badge: 'bg-amber-500/20 text-amber-400' },
-  info: { border: 'border-blue-500/30 bg-blue-500/10', icon: Info, color: 'text-blue-500', badge: 'bg-blue-500/20 text-blue-400' },
+  critical: { border: 'border-l-red-500', icon: AlertCircle, color: 'text-red-500', dot: 'bg-red-500' },
+  warning: { border: 'border-l-amber-500', icon: AlertTriangle, color: 'text-amber-500', dot: 'bg-amber-500' },
+  info: { border: 'border-l-blue-500', icon: Info, color: 'text-blue-500', dot: 'bg-blue-500' },
 }
+const PLURAL = { critical: 'critical', warning: 'warnings', info: 'info' }
 
 const when = (ts) => {
   if (!ts) return '—'
@@ -44,15 +47,15 @@ function Finding({ f }) {
   const Icon = st.icon
   const where = (f.site ? `${f.site}:` : '') + (f.host || '?')
   return (
-    <div className={cn('rounded-lg border p-3', st.border)}>
+    <div className={cn('rounded-lg border border-border border-l-4 bg-card p-3', st.border)}>
       <div className="flex items-start gap-3">
-        <Icon className={cn('h-5 w-5 mt-0.5 shrink-0', st.color)} />
+        <Icon className={cn('h-5 w-5 mt-0.5 shrink-0', st.color)} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', st.badge)}>{f.severity}</span>
-            {f.now && <span className="rounded px-1.5 py-0.5 text-xs bg-emerald-500/20 text-emerald-400">in the last sweep</span>}
+            <span className="sr-only">{f.severity}:</span>
             <span className="font-mono text-sm text-foreground">{where}</span>
             <span className="text-sm text-muted-foreground">{f.user || (f.uid != null ? `uid ${f.uid}` : '?')}</span>
+            {f.now && <span className="text-xs text-muted-foreground">· seen in the last sweep</span>}
           </div>
           <div className="mt-1 text-sm text-foreground">
             {f.what}<span className="text-muted-foreground">{extra(f)}</span>
@@ -94,14 +97,22 @@ export function PolicyWatchPage() {
         </label>
       </div>
 
-      <p className="text-sm text-muted-foreground max-w-3xl">
-        What the watch found on the clusters' login and compute nodes and on the GPU workstations — tunnels, ssh
-        reverse forwards and SOCKS proxies, VS Code tunnels, miners, relays, services open to the network, a process
-        that reached root outside the usual path, AI-agent programs, GPUs served to the network, heavy use of a login
-        node, and job-submission patterns (bursts, fail-fast, cancel/resubmit loops). These are signs for you to
-        judge, not verdicts: an admin's own tunnel, a sanctioned service or a research server may be fine. It reads;
-        it never stops anything.
-      </p>
+      <div className="max-w-3xl space-y-1">
+        <p className="text-sm text-muted-foreground">
+          What the watch found on the clusters' login and compute nodes and on the GPU workstations. These are
+          signs for you to judge, not verdicts: an admin's own tunnel, a sanctioned service or a research server
+          may be fine. It reads; it never stops anything.
+        </p>
+        <details className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer select-none hover:text-foreground">What it looks for</summary>
+          <p className="mt-1">
+            Tunnels, ssh reverse forwards and SOCKS proxies, VS Code tunnels, miners, relays, services open to the
+            network, a process that reached root outside the usual path, AI-agent programs, GPUs served to the
+            network, heavy use of a login node, and job-submission patterns (bursts, fail-fast, cancel/resubmit
+            loops).
+          </p>
+        </details>
+      </div>
 
       {data && data.available === false ? (
         <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
@@ -109,11 +120,12 @@ export function PolicyWatchPage() {
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2 text-sm">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {['critical', 'warning', 'info'].map((s) => (
               counts[s] ? (
-                <span key={s} className={cn('rounded px-2 py-1 text-xs font-medium', (SEVERITY[s] || SEVERITY.warning).badge)}>
-                  {counts[s]} {s}
+                <span key={s} className="inline-flex items-center gap-1.5">
+                  <span className={cn('h-2 w-2 rounded-full', SEVERITY[s].dot)} aria-hidden="true" />
+                  {counts[s]} {counts[s] === 1 ? s : PLURAL[s]}
                 </span>
               ) : null
             ))}

@@ -24,6 +24,7 @@ import { isStaff, startPiView } from '@/lib/session'
 import { InfoTip } from '@/components/common/InfoTip'
 import { diskColour, fmtBytes } from '@/lib/disks'
 import { InlineDetail, LOADING, usePickedRow, useRevealOnLoad, useWide } from '@/hooks/useWide'
+import { ScrollBox } from '@/components/common/ScrollBox'
 
 const SEVERITY_COLORS = {
   high: 'text-red-400 bg-red-500/10 border-red-500/30',
@@ -38,7 +39,7 @@ function CausesList({ causes }) {
   if (!causes || causes.length === 0) return null
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Potential Causes</h4>
+      <h4 className="text-sm font-semibold">Potential causes</h4>
       {causes.map((c, i) => {
         const sev = c.severity || c.confidence || 'low'
         const title = c.issue || c.cause || 'Unknown'
@@ -63,10 +64,10 @@ function LocalDisks({ l }) {
   const age = l.age_hours
   return (
     <div className="space-y-1.5">
-      <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+      <h4 className="text-sm font-semibold flex items-center gap-1.5">
         Local disks
         {l.stale && (
-          <span className="normal-case tracking-normal font-normal text-amber-400">
+          <span className="font-normal text-amber-400">
             last reading {age < 48 ? `${Math.round(age)} h` : `${Math.round(age / 24)} days`} ago
           </span>
         )}
@@ -93,7 +94,7 @@ function LocalDisks({ l }) {
               <div className={cn('h-full', diskColour(d, l.stale))}
                    style={{ width: `${Math.min(100, d.used_percent ?? 0)}%` }} />
             </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
+            <div className="mt-1 text-xs text-muted-foreground">
               {fmtBytes(d.available_bytes)} free{d.fstype ? ` · ${d.fstype}` : ''}
               {d.system_disk && ' · the system disk'}
             </div>
@@ -114,9 +115,9 @@ function UsersNow({ u }) {
   const gib = (b) => (b == null ? null : `${(b / 2 ** 30).toFixed(1)} GB`)
   return (
     <div className="space-y-1.5">
-      <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+      <h4 className="text-sm font-semibold flex items-center gap-1.5">
         {old ? 'On it at the last reading' : 'On it now'}
-        <span className="normal-case tracking-normal font-normal">{people.length + (u.others || 0)} · {at}</span>
+        <span className="font-normal text-muted-foreground">{people.length + (u.others || 0)} · {at}</span>
         <InfoTip label="Who counts as on it">
           People with processes on the machine at the last per-person reading: signed in, on a
           remote desktop, or with something left running after they left. Logins, above,
@@ -149,7 +150,7 @@ function RecommendationsList({ recommendations }) {
   if (!recommendations || recommendations.length === 0) return null
   return (
     <div className="space-y-1.5">
-      <h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Recommendations</h4>
+      <h4 className="text-sm font-semibold">Recommendations</h4>
       {recommendations.map((r, i) => (
         <div key={i} className="flex items-start gap-2 text-sm text-muted-foreground">
           <ArrowRight className="h-3.5 w-3.5 text-brand-400 shrink-0 mt-0.5" />
@@ -197,7 +198,7 @@ function DiagPanel({ diag }) {
           <div className="rounded-md border border-border p-3">
             <div className="text-xs text-muted-foreground">Latency</div>
             <div className="text-lg font-semibold">{diag.latency_avg_ms?.toFixed(1)}ms</div>
-            <div className="text-[10px] text-muted-foreground">jitter: {diag.latency_jitter_ms?.toFixed(1)}ms</div>
+            <div className="text-xs text-muted-foreground">jitter: {diag.latency_jitter_ms?.toFixed(1)}ms</div>
           </div>
           <div className="rounded-md border border-border p-3">
             <div className="text-xs text-muted-foreground">Throughput</div>
@@ -326,7 +327,7 @@ function NetworkTab() {
 
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden">
-      <div className="px-4 py-3 border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">Network Paths</div>
+      <div className="px-4 py-3 border-b border-border bg-muted/50 text-sm font-medium">Network paths</div>
       {pathsLoading ? (
         <div className="p-4 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin inline mr-2" />Loading...</div>
       ) : paths?.not_monitored ? (
@@ -348,7 +349,7 @@ function NetworkTab() {
                 {p.dest_name || p.dest_host}
                 {p.dest_name && <span className="font-normal text-muted-foreground"> ({p.dest_host})</span>}
               </div>
-              <div className="text-[10px] text-muted-foreground">{p.path_type}</div>
+              <div className="text-xs text-muted-foreground">{p.path_type}</div>
             </button>
             {isOn(p) && <InlineDetail className="max-w-5xl">{body}</InlineDetail>}
             </Fragment>
@@ -446,7 +447,7 @@ function StorageTab({ lab = false }) {
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="px-4 py-3 border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">Storage Devices</div>
+        <div className="px-4 py-3 border-b border-border bg-muted/50 text-sm font-medium">Storage devices</div>
         {loading ? <div className="p-4"><Loader2 className="h-4 w-4 animate-spin" /></div> : (
           <div className="divide-y divide-border">
             {devices?.not_monitored && !useOnly.length && (
@@ -470,7 +471,7 @@ function StorageTab({ lab = false }) {
                   {d.name && <span className="font-normal text-muted-foreground"> ({d.hostname})</span>}
                 </div>
                 <MachineNote name={d.hostname} also={[d.name]} />
-                <div className="text-[10px] text-muted-foreground">{d.storage_type}</div>
+                <div className="text-xs text-muted-foreground">{d.storage_type}</div>
               </button>
               {selected === d.hostname && <InlineDetail className="max-w-5xl">{body}</InlineDetail>}
               </Fragment>
@@ -498,7 +499,7 @@ function StorageTab({ lab = false }) {
                           {f.used_percent == null ? '—' : `${Number(f.used_percent).toFixed(0)}%`}
                         </span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {f.space ? `df readings · who holds the space on ${f.space.server}` : 'df readings only'}
                       </div>
                     </button>
@@ -587,17 +588,29 @@ function WorkstationTab({ labels = {}, lab = false }) {
     if (ws.age_hours != null && ws.age_hours > lateAfter) {
       return { text: `no reading for ${Math.round(ws.age_hours)} h`, cls: 'bg-amber-500/20 text-amber-400' }
     }
+    // Online is the usual: a dot and the word, quiet (the page rules); the
+    // others stand out.
     return {
       text: ws.status,
-      cls: ws.status === 'online' ? 'bg-emerald-500/20 text-emerald-400'
+      quiet: ws.status === 'online',
+      cls: ws.status === 'online' ? 'text-muted-foreground'
         : ws.status === 'degraded' ? 'bg-amber-500/20 text-amber-400' : 'bg-red-500/20 text-red-400',
     }
   }
+  // The header's one line: how many, and how many are not online.
+  const notOnline = listed.filter((ws) => !(ws.age_hours != null && ws.age_hours > stoppedAfter) && ws.status !== 'online')
+  const countOf = (st) => notOnline.filter((ws) => ws.status === st).length
+  const summary = [`${listed.length} ${listed.length === 1 ? 'workstation' : 'workstations'}`,
+    ...['offline', 'degraded'].filter((st) => countOf(st)).map((st) => `${countOf(st)} ${st}`),
+    ...(stopped.length ? [`${stopped.length} stopped reporting`] : [])].join(' · ')
 
   return (
     <div>
       <div className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="px-4 py-3 border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">Workstations</div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 border-b border-border bg-muted/50">
+          <span className="text-sm font-medium">Workstations</span>
+          {listed.length > 0 && <span className="text-xs text-muted-foreground">{summary}</span>}
+        </div>
         {!loading && !all.length && (
           <p className="p-4 text-sm text-muted-foreground">
             {lab
@@ -615,10 +628,10 @@ function WorkstationTab({ labels = {}, lab = false }) {
           <p className="p-4 text-sm text-muted-foreground">No workstation reports from this site.</p>
         )}
         {loading ? <div className="p-4"><Loader2 className="h-4 w-4 animate-spin" /></div> : (
-          <div>
+          <ScrollBox label="Workstations" rows={14} rowRem={2.6} open={!!picked} className="rounded-none" noteClassName="mt-0 border-t border-border px-4 py-2">
             {Object.entries(departments).map(([dept, machines]) => (
               <div key={dept}>
-                <div className="px-4 py-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted/30">{groupLabel(dept)} ({machines.length})</div>
+                <div className="px-4 py-2 text-xs font-medium text-muted-foreground bg-muted/30">{groupLabel(dept)} ({machines.length})</div>
                 <div className="divide-y divide-border">
                   {machines.map((ws) => (
                     <Fragment key={`${ws.site}:${ws.hostname}`}>
@@ -629,7 +642,8 @@ function WorkstationTab({ labels = {}, lab = false }) {
                       <div className="flex items-center justify-between gap-2">
                         <MachineName name={ws.hostname} shown={machineName(ws)} under
                                      className="min-w-0 text-sm font-medium" labelClassName="block truncate" />
-                        <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap', badge(ws).cls)}>
+                        <span className={cn('inline-flex items-center gap-1.5 text-xs px-1.5 py-0.5 rounded-full whitespace-nowrap', badge(ws).cls)}>
+                          {badge(ws).quiet && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />}
                           {badge(ws).text}
                         </span>
                       </div>
@@ -640,7 +654,7 @@ function WorkstationTab({ labels = {}, lab = false }) {
                 </div>
               </div>
             ))}
-          </div>
+          </ScrollBox>
         )}
       </div>
     </div>
@@ -685,22 +699,22 @@ function NodesTab() {
 
   return (
     <div className="rounded-lg border border-border bg-card overflow-hidden">
-      <div className="px-4 py-3 border-b border-border bg-muted/50 text-xs font-medium text-muted-foreground">Nodes</div>
+      <div className="px-4 py-3 border-b border-border bg-muted/50 text-sm font-medium">Nodes</div>
       {loading ? <div className="p-4"><Loader2 className="h-4 w-4 animate-spin" /></div> : nodeList?.not_monitored ? (
         <p className="p-4 text-sm text-muted-foreground">{nodeList.reason}</p>
       ) : !nodes.length ? (
         <p className="p-4 text-sm text-muted-foreground">No node has reported to NØMAÐ yet.</p>
       ) : (
-        <div>
+        <ScrollBox label="Nodes" rows={12} rowRem={3.5} open={!!selected} className="rounded-none" noteClassName="mt-0 border-t border-border px-4 py-2">
           {Object.entries(clusters).sort(([a], [b]) => a.localeCompare(b)).map(([name, members]) => {
             const unhealthy = members.filter((n) => !n.is_healthy).length
             return (
               <div key={name}>
                 <div className="flex items-baseline justify-between px-4 py-2 border-b border-border bg-muted/30">
                   <span className="text-sm font-semibold">{name}</span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {members.length} node{members.length === 1 ? '' : 's'}
-                    {unhealthy > 0 && <span className="text-red-400"> · {unhealthy} not healthy</span>}
+                    {unhealthy > 0 && <span className="text-amber-400"> · {unhealthy} not healthy</span>}
                   </span>
                 </div>
                 <div className="divide-y divide-border">
@@ -715,11 +729,11 @@ function NodesTab() {
                         <MachineName name={n.hostname} className="text-sm font-medium" />
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-muted-foreground">{n.partition}</span>
-                          {n.is_healthy ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> : <XCircle className="h-3.5 w-3.5 text-red-500" />}
+                          {n.is_healthy ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-label="healthy" /> : <XCircle className="h-3.5 w-3.5 text-amber-500" aria-label="not healthy" />}
                         </div>
                       </div>
                       {/* Allocation is what Slurm reserved, not what is in use; load is the use. */}
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         CPU allocated: {n.cpu_alloc_percent != null ? `${n.cpu_alloc_percent.toFixed(0)}%` : '\u2014'} · Memory allocated: {n.memory_alloc_percent != null ? `${n.memory_alloc_percent.toFixed(0)}%` : '\u2014'} · Load: {n.cpu_load != null ? n.cpu_load.toFixed(1) : '\u2014'}
                       </div>
                     </button>
@@ -732,7 +746,7 @@ function NodesTab() {
           })}
           {/* A node a link names that isn't in the list: its details at the end. */}
           {selected && !nodes.some(isSelected) && <InlineDetail className="max-w-5xl">{body}</InlineDetail>}
-        </div>
+        </ScrollBox>
       )}
     </div>
   )

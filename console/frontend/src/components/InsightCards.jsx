@@ -59,7 +59,7 @@ function CopyButton({ text }) {
   return (
     <button
       onClick={onCopy}
-      className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+      className="inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground transition-colors"
     >
       {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
       {copied ? 'Copied' : 'Copy'}
@@ -86,7 +86,7 @@ export function VerdictCard({ issue }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <h3 className="text-base font-semibold">{issue.dimension}</h3>
-            <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full', meta.badge)}>
+            <span className={cn('text-[12px] font-medium px-2 py-0.5 rounded-full', meta.badge)}>
               {meta.label}
             </span>
           </div>
@@ -141,7 +141,7 @@ export function VerdictCard({ issue }) {
               {ctx.sbatch_snippet && (
                 <div className="rounded-md border border-border bg-background/60 overflow-hidden">
                   <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted/30">
-                    <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">sbatch directives</span>
+                    <span className="text-[12px] font-medium text-muted-foreground uppercase tracking-wide">sbatch directives</span>
                     <CopyButton text={ctx.sbatch_snippet} />
                   </div>
                   <pre className="px-3 py-2.5 text-xs font-mono text-foreground/90 overflow-x-auto whitespace-pre">{ctx.sbatch_snippet}</pre>
@@ -193,13 +193,13 @@ export function FlaggedJobs({ issue, viewer = {} }) {
         {shown.map((j) => {
           const r = jobRow(j, viewer)
           return (
-            <li key={`${j.site}-${r.id}`} className="px-3 py-2 text-[11px]">
+            <li key={`${j.site}-${r.id}`} className="px-3 py-2 text-[12px]">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 <Link to={r.link} className="font-mono font-medium text-brand-400 hover:underline">{r.id}</Link>
                 {r.name && <span className="min-w-0 max-w-[16rem] truncate text-foreground/80" title={r.name}>{r.name}</span>}
                 {!failed && r.use && <span className="w-full text-foreground sm:w-auto sm:ml-auto">{r.use}</span>}
               </div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">
+              <div className="mt-0.5 text-[12px] text-muted-foreground">
                 {[r.ended && `ended ${r.ended}`, r.outcome, !failed && r.score != null && `scored ${r.score}`]
                   .filter(Boolean).join(' · ')}
               </div>
@@ -208,7 +208,7 @@ export function FlaggedJobs({ issue, viewer = {} }) {
         })}
       </ul>
       {(note.more > 0 || note.text) && (
-        <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[12px] text-muted-foreground">
           <span>{note.text}</span>
           {note.more > 0 && (
             <button type="button" onClick={() => setAll(true)} className="text-brand-400 hover:underline">
@@ -225,7 +225,10 @@ export function FlaggedJobs({ issue, viewer = {} }) {
 // limit, I/O); its reasoning behind the (i), not a paragraph.
 // openKey ({key, n}): a page asked for this dimension's jobs (How I'm doing's
 // scores, fix 114): the card opens them, and the first such card comes into view.
-export function DimensionCard({ issue, showFraming = true, compact = false, viewer = {}, openKey = null, first = false }) {
+// number: its place in a page's list of what to change (the page rules: the
+// title and how much it matters first, the change itself the largest line,
+// why in a sentence, the numbers behind it on asking).
+export function DimensionCard({ issue, showFraming = true, compact = false, viewer = {}, openKey = null, first = false, number = null }) {
   const sev = SEVERITY_STYLES[issue.severity] || SEVERITY_STYLES.medium
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -234,42 +237,57 @@ export function DimensionCard({ issue, showFraming = true, compact = false, view
     setOpen(true)
     if (first) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [openKey?.n])
+  const jobs = (issue.jobs || []).length
+  const change = issue.directive_label ? (
+    <>Change <span className="font-mono font-medium text-foreground">{issue.directive_label}</span></>
+  ) : issue.suggested_display ? (
+    <>Use <span className="font-medium text-foreground">{issue.suggested_display}</span>
+      {issue.current_display ? <span className="text-muted-foreground"> (now {issue.current_display})</span> : null}</>
+  ) : null
+  // How the number was found: with the jobs when they open; on its own line when there are none to open.
+  const how = issue.suggestion_rationale
+    ? <p className="text-xs text-muted-foreground">How this was worked out: {issue.suggestion_rationale}.</p>
+    : null
   return (
     <div ref={ref} className={cn('scroll-mt-4 rounded-lg border border-border bg-card', compact ? 'px-4 py-3' : 'p-4')}>
-      <div className="flex items-center justify-between mb-1.5">
-        <div className="flex items-baseline gap-2">
-          <h4 className="flex items-center gap-1 text-sm font-medium">
-            {issue.dimension}
-            {compact && issue.rationale && <InfoTip label={`Why ${issue.dimension}`}>{issue.rationale}</InfoTip>}
-          </h4>
-          {issue.cluster && issue.partition && (
-            <span className="text-[11px] text-muted-foreground font-mono">
-              {issue.cluster} / {issue.partition}
-            </span>
-          )}
-        </div>
-        <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full border', sev)}>
-          {SEVERITY_LABEL[issue.severity] || issue.severity}
-        </span>
-      </div>
-      {!compact && showFraming && issue.rationale && (
-        <p className="text-xs text-muted-foreground leading-relaxed mb-2">{issue.rationale}</p>
-      )}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-        {(issue.directive_label || issue.suggested_display) && (
-          <span>
-            {issue.directive_label ? (
-              <>Change <span className="font-mono font-medium text-foreground">{issue.directive_label}</span></>
-            ) : (
-              <>Suggested <span className="font-medium text-foreground">{issue.suggested_display}</span>
-                {issue.current_display ? <> (currently {issue.current_display})</> : null}</>
-            )}
-            {issue.suggestion_rationale ? <span className="text-muted-foreground"> — {issue.suggestion_rationale}</span> : null}
+      <div className="flex items-start gap-3">
+        {number != null && (
+          <span aria-hidden="true"
+                className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-500/15 text-sm font-semibold text-brand-400">
+            {number}
           </span>
         )}
-        <Counts issue={issue} open={open} onToggle={() => setOpen(!open)} />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 className={cn('flex items-center gap-1 font-semibold', compact ? 'text-sm' : 'text-base')}>
+              {issue.dimension}
+              {compact && issue.rationale && <InfoTip label={`Why ${issue.dimension}`}>{issue.rationale}</InfoTip>}
+            </h4>
+            <span className={cn('rounded-full border px-2 py-0.5 text-[12px] font-medium', sev)}>
+              {SEVERITY_LABEL[issue.severity] || issue.severity}
+            </span>
+            {issue.cluster && issue.partition && (
+              <span className="text-xs text-muted-foreground">on {issue.cluster} / {issue.partition}</span>
+            )}
+          </div>
+          {!compact && showFraming && issue.rationale && (
+            <p className="max-w-prose text-sm text-muted-foreground">{issue.rationale}</p>
+          )}
+          {change && (
+            <p className={cn('rounded-md border border-border bg-muted/40 px-3 py-2 [overflow-wrap:anywhere]', compact ? 'text-xs' : 'text-sm')}>{change}</p>
+          )}
+          <div className="text-xs text-muted-foreground">
+            <Counts issue={issue} open={open} onToggle={() => setOpen(!open)} />
+          </div>
+          {!jobs && how}
+          {open && (
+            <>
+              {how}
+              <FlaggedJobs issue={issue} viewer={viewer} />
+            </>
+          )}
+        </div>
       </div>
-      {open && <FlaggedJobs issue={issue} viewer={viewer} />}
     </div>
   )
 }
@@ -278,7 +296,7 @@ export function DimensionCard({ issue, showFraming = true, compact = false, view
 // their own heading (fix 114). weights: the page's data says them.
 export function CountsLessHeading({ weights }) {
   return (
-    <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">
+    <h3 className="flex items-center gap-1 text-base font-semibold pt-2">
       Also worth a look
       <InfoTip label="Why these come last">
         {weightsOrNull(weights)
@@ -294,7 +312,7 @@ export function CountsLessHeading({ weights }) {
 // less in the overall last, shorter (fix 114).
 // only: 'main' (verdicts and the cards that count fully) or 'less' (the others,
 // without their heading), for a page that sets them apart itself (How I'm doing).
-export function IssueList({ issues, weights = null, viewer = {}, only = null, openKey = null }) {
+export function IssueList({ issues, weights = null, viewer = {}, only = null, openKey = null, numbered = false }) {
   const verdicts = only === 'less' ? [] : issues.filter((i) => i.kind === 'verdict')
   const dimensions = issues.filter((i) => i.kind !== 'verdict')
   const main = only === 'less' ? [] : dimensions.filter((d) => !countsLess(d))
@@ -309,7 +327,7 @@ export function IssueList({ issues, weights = null, viewer = {}, only = null, op
         const first = !seen.has(d.dimension_key)
         seen.add(d.dimension_key)
         return <DimensionCard key={`d-${i}`} issue={d} showFraming={first} viewer={viewer} openKey={openKey}
-                              first={isFirst(d)} />
+                              first={isFirst(d)} number={numbered ? verdicts.length + i + 1 : null} />
       })}
       {less.length > 0 && !only && <CountsLessHeading weights={weights} />}
       {less.map((d, i) => <DimensionCard key={`l-${i}`} issue={d} compact viewer={viewer} openKey={openKey}
@@ -367,10 +385,10 @@ export function TopIssues({ issues, limit = 3, moreTo, moreLabel }) {
                 <div className="flex items-baseline gap-2 min-w-0">
                   <span className="text-sm font-medium">{issue.dimension}</span>
                   {issue.cluster && issue.partition && (
-                    <span className="text-[11px] text-muted-foreground font-mono truncate">{issue.cluster} / {issue.partition}</span>
+                    <span className="text-[12px] text-muted-foreground font-mono truncate">{issue.cluster} / {issue.partition}</span>
                   )}
                 </div>
-                <span className={cn('text-[10px] font-medium px-2 py-0.5 rounded-full border border-transparent', sev)}>
+                <span className={cn('text-[12px] font-medium px-2 py-0.5 rounded-full border border-transparent', sev)}>
                   {issue.kind === 'verdict' ? 'Where to run it' : (SEVERITY_LABEL[issue.severity] || issue.severity)}
                 </span>
               </div>
@@ -387,7 +405,7 @@ export function TopIssues({ issues, limit = 3, moreTo, moreLabel }) {
               </div>
               {snippet && (
                 <div className="mt-1.5 flex items-start justify-between gap-2 rounded border border-border bg-background/60 px-2 py-1">
-                  <pre className="text-[11px] font-mono text-foreground/90 overflow-x-auto whitespace-pre">{snippet}</pre>
+                  <pre className="text-[12px] font-mono text-foreground/90 overflow-x-auto whitespace-pre">{snippet}</pre>
                   <CopyButton text={snippet} />
                 </div>
               )}
