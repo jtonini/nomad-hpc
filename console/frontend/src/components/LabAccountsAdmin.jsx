@@ -14,7 +14,7 @@
 // with the administrator's own Shell key, then closes the account as made.
 // nomad 1.76.0: where people ask for their own account, the asks still
 // waiting for their PI, read only (the PI decides; staff see the queue).
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { CheckCircle2, Download, Loader2, Search, UserPlus, X } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
@@ -23,6 +23,8 @@ import { InfoTip } from '@/components/common/InfoTip'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { whenOf } from '@/lib/labCheck'
 import { RunPanel } from '@/components/RunPanel'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 import { canRun, resultWords } from '@/lib/staffRuns'
 import { STATE_LABELS, figuresWords, monthWords, openNowWords, periodProblem, periods, refOf, reportQuery,
   speedWords, summaryOf } from '@/lib/labAccounts'
@@ -159,17 +161,21 @@ function Request({ req, onDone, runs, onRan }) {
 }
 
 // Find a request of any age: its number, a NetID, a name, a lab or a PI.
-function FindBox({ example, onFind, finding }) {
+function FindBox({ example, onFind, finding, names }) {
   const w = useWords()
   const [text, setText] = useState(finding || '')
+  // Tab (1.81.1) finishes a NetID, a name, a lab or a PI from the requests shown.
+  const box = useRef(null)
+  const tab = useTabComplete((t) => completeFrom(names, t), setText)
   const go = (e) => {
     e.preventDefault()
     onFind(text.trim() || null)
   }
   return (
     <form onSubmit={go} className="flex flex-wrap items-center gap-2" role="search">
-      <input type="search" value={text} maxLength={80} onChange={(e) => setText(e.target.value)}
-             aria-label="Find a request" placeholder={`Find: ${example}, a ${w.username}, a name, a lab or a PI`}
+      <input ref={box} type="search" value={text} maxLength={80} onChange={(e) => { setText(e.target.value); tab.clear() }}
+             onKeyDown={tab.onKeyDown} autoComplete="off"
+             aria-label="Find a request (Tab finishes a name)" placeholder={`Find: ${example}, a ${w.username}, a name, a lab or a PI`}
              className="w-full max-w-sm rounded-md border border-border bg-background px-2 py-1" />
       <button type="submit" disabled={!text.trim()}
               className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 hover:bg-accent disabled:opacity-50">
@@ -181,6 +187,7 @@ function FindBox({ example, onFind, finding }) {
           <X className="h-3.5 w-3.5" />Back to the list
         </button>
       )}
+      <TabChoices tab={tab} input={box} />
     </form>
   )
 }
@@ -379,7 +386,9 @@ export function LabAccountsAdmin() {
         </details>
       )}
       {(data.problems || []).map((p) => <p key={p} className="text-amber-300">{p}</p>)}
-      {data.numbered && <FindBox example={data.example} finding={finding} onFind={setFinding} />}
+      {data.numbered && <FindBox example={data.example} finding={finding} onFind={setFinding}
+                                 names={[...(data.requests || []), ...(data.asks_waiting || [])].flatMap((r) => [r.lab, r.by, r.pi,
+                                   ...(r.pis || []), r.netid, r.name, ...(r.people || []).flatMap((x) => [x.netid, x.name])])} />}
       {finding ? (
         <div className="space-y-1">
           {found.error && <p className="text-destructive">{found.error.replace(/^HTTP \d+: /, '')}</p>}

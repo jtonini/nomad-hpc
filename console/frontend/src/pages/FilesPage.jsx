@@ -36,11 +36,12 @@ import { Confirm } from '@/components/ScriptEditor'
 import { aboutSize } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import {
-  NAME_OK, cancelFile, crumbs, entriesOf, joinPath, otherName, parentOf, sendFile, sizeWords, stamp, timeLeft,
+  NAME_OK, cancelFile, entriesOf, joinPath, otherName, parentOf, sendFile, sizeWords, stamp, timeLeft,
   treeFromPicked, walkEntries, whoReads, withName,
 } from '@/lib/upload'
 import { CopyTo } from '@/components/CopyTo'
 import { FileCopies } from '@/components/FileCopies'
+import { PathBar } from '@/components/PathBar'
 
 const button = 'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50'
 const primary = cn(button, 'bg-brand-500 text-white hover:bg-brand-600')
@@ -246,6 +247,8 @@ export function FilesPage() {
   useEffect(() => { if (config?.may && dir) list(dir) }, [config?.may, site, dir])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (d) => { setSaid(null); setBigOne(null); setFind(''); setParams({ site, dir: d }) }
+  // For a typed path (1.81.1; Tab, and before going there): a folder as the server reads it.
+  const read = (d) => getJson(`/api/files/ls?site=${encodeURIComponent(site)}&dir=${encodeURIComponent(d)}`)
   const update = (id, change) => setQueue((q) => q.map((x) => (x.id === id ? { ...x, ...change } : x)))
 
   // files (each a File, or { file, rel } with its path from the folder shown) to send; batch: a folder's
@@ -529,15 +532,7 @@ export function FilesPage() {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <nav aria-label="Folder" className="flex flex-wrap items-center gap-0.5 text-sm">
-          {crumbs(listing?.dir || dir).map((c, i, all) => (
-            <span key={c.path} className="flex items-center">
-              {i > 1 && <span className="px-0.5 text-muted-foreground">/</span>}
-              {i === all.length - 1 ? <span className="font-medium">{c.name}</span>
-                : <button type="button" className="rounded px-1 text-brand-500 hover:underline" onClick={() => go(c.path)}>{c.name}</button>}
-            </span>
-          ))}
-        </nav>
+        <PathBar key={site} path={listing?.dir || dir} home={start?.home} label="Folder" onGo={go} read={read} className="text-sm" />
         <span className="ml-auto flex gap-1.5">
           <button type="button" className={plain} disabled={!listing || listing.dir === '/'} onClick={() => go(parentOf(listing.dir))}>
             <ArrowUp className="h-4 w-4" aria-hidden="true" />Up

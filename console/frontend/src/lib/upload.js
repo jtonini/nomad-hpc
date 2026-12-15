@@ -278,6 +278,52 @@ export function stamp(sec, now = new Date()) {
     : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
 }
 
+// A folder's path as someone typed it (1.81.1), made the full path the
+// gate takes: from / as it is, ~ or ~/... from their home there, anything
+// else from the folder they are in. Spaces round it, doubled and trailing
+// slashes, "." and ".." are worked out here (the gate refuses them); null
+// when nothing is typed. Whether they may go there is the server's to say.
+export function typedPath(text, here, home) {
+  let t = String(text ?? '').trim()
+  if (!t) return null
+  if (t === '~' || t.startsWith('~/')) t = `${home || '/'}/${t.slice(2)}`
+  else if (!t.startsWith('/')) t = `${here || '/'}/${t}`
+  const parts = []
+  for (const p of t.split('/')) {
+    if (!p || p === '.') continue
+    if (p === '..') parts.pop()
+    else parts.push(p)
+  }
+  return `/${parts.join('/')}`
+}
+
+// Tab in a typed path (1.81.1), as in a shell: the folder to read and the
+// start of a name, from what is typed (as typed: "~/da" keeps its "~/").
+// null when there is nothing to finish ("." or ".." last).
+export function completeParts(text, here, home) {
+  let t = String(text ?? '').replace(/^\s+/, '')
+  if (t === '~') t = '~/'
+  const cut = t.lastIndexOf('/') + 1
+  const prefix = t.slice(0, cut)
+  const part = t.slice(cut)
+  if (part === '.' || part === '..') return null
+  const dir = prefix ? typedPath(prefix, here, home) : typedPath('.', here, home)
+  return { dir, part, prefix }
+}
+
+// The folders whose name starts with ``part`` (hidden ones left out unless
+// asked for), and the longest start they share.
+export function completeWith(names, part) {
+  const matches = names.filter((n) => n.startsWith(part) && (part.startsWith('.') || !n.startsWith('.'))).sort()
+  let common = matches[0] || ''
+  for (const m of matches.slice(1)) {
+    let i = 0
+    while (i < common.length && i < m.length && common[i] === m[i]) i += 1
+    common = common.slice(0, i)
+  }
+  return { matches, common }
+}
+
 // The folders from / to ``dir``, each with its name, for the path shown above a folder.
 export function crumbs(dir) {
   const parts = String(dir || '/').split('/').filter(Boolean)

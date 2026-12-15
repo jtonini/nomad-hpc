@@ -14,6 +14,7 @@ import { places } from '@/lib/nav'
 import { followPlace } from '@/hooks/useMenu'
 import { currentUser, isStaff } from '@/lib/session'
 import { jobLink } from '@/lib/jobs'
+import { isFinishingTab } from '@/lib/complete'
 
 const MIN_SERVER = 2          // characters before the server is asked
 const WAIT_MS = 250           // after the last key
@@ -54,6 +55,16 @@ function describe(kind, r) {
 }
 
 const TITLES = { job: 'Jobs', person: 'People', lab: 'Labs', node: 'Nodes', page: 'Pages' }
+
+// Tab (1.81.1): the highlighted result's name put in the box, as a shell
+// finishes a word (a job by its number).
+function tabText(kind, r) {
+  if (kind === 'job') return String(r.job_id ?? '')
+  if (kind === 'person') return r.user || ''
+  if (kind === 'lab') return r.name || ''
+  if (kind === 'node') return r.node || ''
+  return r.label || r.item?.label || ''
+}
 
 export function SearchButton({ onOpen }) {
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
@@ -141,6 +152,10 @@ export function SearchDialog({ open, onClose, sections }) {
     else if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.max(0, Math.min(flat.length - 1, i + 1))) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)) }
     else if (e.key === 'Enter') { e.preventDefault(); go(flat[at]) }
+    else if (flat[at] && isFinishingTab(e)) {
+      const t = tabText(flat[at].kind, flat[at].r)
+      if (t && t !== text) { e.preventDefault(); setText(t) }
+    }
   }
   // The dialog keeps the focus: Tab goes between the box and Esc.
   const trap = (e) => {
@@ -204,7 +219,7 @@ export function SearchDialog({ open, onClose, sections }) {
           )}
         </ul>
         <p className="border-t border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-          ↑ ↓ to move · Enter to open · Only what you may see: your own jobs; a PI also their labs'; staff everyone's.
+          ↑ ↓ to move · Tab to fill in its name · Enter to open · Only what you may see: your own jobs; a PI also their labs'; staff everyone's.
           {answer?.notes?.length ? ` ${answer.notes.join(' ')}` : ''}
         </p>
       </div>

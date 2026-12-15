@@ -8,6 +8,38 @@ import { cn } from '@/lib/utils'
 import { InlineDetail, reveal, useWide } from '@/hooks/useWide'
 import { InfoTip } from '@/components/common/InfoTip'
 import { actionHelp } from '@/lib/actionHelp'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
+
+// What Tab finishes in an action's field (1.81.1), by the field's name: a node,
+// a person, a lab, a site. Each list read once, from what the Console has.
+const lists = new Map()
+function listOf(key, url, pick) {
+  if (!lists.has(key)) {
+    lists.set(key, fetch(url).then((r) => (r.ok ? r.json() : {})).then(pick).catch(() => { lists.delete(key); return [] }))
+  }
+  return lists.get(key)
+}
+function namesFor(p, sites) {
+  if (p.name === 'node') return () => listOf('nodes', '/api/nodes/', (d) => (d.clusters || []).flatMap((c) => (c.nodes || []).map((n) => n.name)))
+  if (p.name === 'netid' || p.name === 'person') return () => listOf('people', '/api/edu/trajectory', (d) => (d.users || []).map((u) => u.user_name))
+  if (p.name === 'lab') return () => listOf('labs', '/api/v1/lab/accounts/labs', (d) => (d.labs || []).flatMap((l) => [l.key, l.label, ...(l.pis || [])]))
+  if (p.name === 'site') return () => sites || []
+  return null
+}
+
+function NameParam({ common, names }) {
+  const box = useRef(null)
+  const tab = useTabComplete(async (t) => completeFrom(await names(), t), (v) => common.onChange({ target: { value: v } }))
+  return (
+    <>
+      <input ref={box} type="text" maxLength={64} spellCheck={false} autoComplete="off" {...common}
+             onChange={(e) => { common.onChange(e); tab.clear() }} onKeyDown={tab.onKeyDown}
+ />
+      <TabChoices tab={tab} input={box} className="mt-1" />
+    </>
+  )
+}
 
 // nomad commands on the hub and its sites, from nomad's own catalog
 // (nomad 1.9.0+). Nothing here is a command line: an action is picked, its
@@ -63,6 +95,8 @@ function ParamInput({ p, value, onChange, sites }) {
       </select>
     )
   }
+  const names = namesFor(p, sites)
+  if (names) return <NameParam common={common} names={names} />
   return <input type="text" maxLength={64} spellCheck={false} autoComplete="off" {...common} />
 }
 

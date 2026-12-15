@@ -32,6 +32,29 @@ file they couldn't write or read by logging in, they can't here either.
   whole folders, the page shows the `rsync` command to type on one's own
   computer (it goes on where it stopped too), and the `scp` one for Windows.
 
+## Going to a folder (1.81.1)
+
+The folder's path above the list takes them back up a part at a click, and
+**Your folders** (when there are several) go straight to each. **Type a
+path**, beside the path, takes one typed: from `/` (`/scratch/kim`, a
+folder on a lab machine), from `~` (their home on that machine, `~/data`)
+or from the folder shown (`runs/may`); Enter goes there, Esc closes the box.
+The same is in **Copy to...**, for the folder a copy goes in.
+
+- **Tab** finishes a folder's name, as in a shell: `/scr` Tab gives
+  `/scratch/`. When several fit, it goes as far as they share and shows
+  them to pick from (`lab-` Tab: **lab-a**, **lab-b**); when none does, it
+  says so. Hidden folders are left out unless the name typed starts with a
+  dot. With nothing typed, Tab moves on as usual.
+
+- `.` and `..` are worked out before it is asked (`../other`), and doubled
+  or trailing slashes left out.
+- The folder is read before the page goes there: one that isn't there, or
+  isn't theirs to open, is said under the box, and the folder shown stays.
+- A typed path is checked as a clicked one is: as the person, by the
+  machine's gate; never a hidden folder; with `only_in_folders`, only in
+  their folders and below.
+
 ## Whole folders (fix 139)
 
 A folder dropped on the page (or **Choose a folder**) goes whole: each of

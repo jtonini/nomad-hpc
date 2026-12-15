@@ -7,7 +7,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowUp, Copy as CopyIcon, Folder, Loader2, Monitor, Server, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { crumbs, joinPath, parentOf } from '@/lib/upload'
+import { joinPath, parentOf } from '@/lib/upload'
+import { PathBar } from '@/components/PathBar'
 import { IF_THERE, nameOf } from '@/lib/copies'
 
 const button = 'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50'
@@ -88,6 +89,9 @@ export function CopyTo({ config, from, onAsked, onConfirm, onClose }) {
     }
   }
 
+  // For a typed path (Tab, and before going there): a folder as the server reads it.
+  const read = (d) => getJson(`/api/files/ls?site=${encodeURIComponent(site)}&dir=${encodeURIComponent(d)}`)
+
   const folders = (listing?.entries || []).filter((x) => x.kind === 'folder' || x.kind === 'link')
   return (
     <div role="dialog" aria-label={`Copy ${nameOf(from.path)} to another machine`}
@@ -97,8 +101,8 @@ export function CopyTo({ config, from, onAsked, onConfirm, onClose }) {
         <div className="flex-1">
           <p className="font-medium">Copy {from.kind === 'folder' ? 'the folder' : ''} {nameOf(from.path)} from {from.site}</p>
           <p className="text-xs text-muted-foreground">
-            Choose the machine and the folder it goes in. The Console copies it as you, on both machines;
-            you can close the page, and see how far it is under Copies.
+            Choose the machine and the folder it goes in (click your way there, or Type a path). The Console
+            copies it as you, on both machines; you can close the page, and see how far it is under Copies.
           </p>
         </div>
         <button type="button" className={small} onClick={onClose} aria-label="Close"><X className="h-3 w-3" aria-hidden="true" /></button>
@@ -129,15 +133,7 @@ export function CopyTo({ config, from, onAsked, onConfirm, onClose }) {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <nav aria-label="The folder it goes in" className="flex flex-wrap items-center gap-0.5">
-          {crumbs(here).map((c, i, all) => (
-            <span key={c.path} className="flex items-center">
-              {i > 1 && <span className="px-0.5 text-muted-foreground">/</span>}
-              {i === all.length - 1 ? <span className="font-medium">{c.name}</span>
-                : <button type="button" className="rounded px-1 text-brand-500 hover:underline" onClick={() => setDir(c.path)}>{c.name}</button>}
-            </span>
-          ))}
-        </nav>
+        <PathBar key={site} path={here} home={start?.home} label="The folder it goes in" onGo={setDir} read={read} />
         <button type="button" className={cn(small, 'ml-auto')} disabled={!here || here === '/'} onClick={() => setDir(parentOf(here))}>
           <ArrowUp className="h-3 w-3" aria-hidden="true" />Up
         </button>

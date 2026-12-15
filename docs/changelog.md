@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.81.1 (December 2026)
+
+- **Type a folder's path, in My files and Copy to...** Beside the
+  folder's path, **Type a path** takes one typed: from `/` (`/scratch`, a
+  folder on a lab machine), from `~` (one's home there) or from the folder
+  shown; **Tab** finishes a folder's name as in a shell; Enter goes there.
+  The folder is read first: one that isn't there, or isn't theirs to open,
+  is said under the box, and the folder shown stays. The machine's gate
+  checks a typed path as it checks a clicked one. See
+  [My files](files.md#going-to-a-folder-1811).
+- **Tab finishes names and paths across the Console.** The same Tab as a
+  shell's, wherever a box takes a path or a name the Console knows:
+  Submit's folder and partition; the header search (the highlighted
+  result's name); Ask for an account (the lab, or its PI); the Find boxes
+  of People, the audit log, the unused data and the account requests; a
+  condo's owners; the admin actions' node, person, lab and site. One that
+  fits is finished; several go as far as they share and are shown to pick
+  from; none says so. With nothing typed, Tab moves on as usual. See
+  [Console page rules](console-pages.md#boxes-people-type-in).
+
 ## v1.81.0 (December 2026)
 
 - **Calmer Console pages.** Every page, in every view (a student's, a

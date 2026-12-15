@@ -56,6 +56,9 @@ import { useTeam } from '@/hooks/useMenu'
 import { fmtSize } from '@/lib/storage'
 import { binaryNow } from '@/lib/units'
 import { MachineRunsThere } from '@/components/MachineRuns'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
+import { completeFrom, completePath } from '@/lib/complete'
+import { typedPath } from '@/lib/upload'
 import { firstValues, machineWords, problems as runProblems } from '@/lib/machineRuns'
 
 const LABELS = { partition: 'Partition', cpus: 'CPUs', mem: 'Memory', time: 'Time limit', gpus: 'GPUs' }
@@ -139,6 +142,10 @@ function Picker({ site, start, onPick, picked, onEdit, editing, accept, marker, 
     return () => { gone = true }
   }, [site, dir, reread])                        // eslint-disable-line react-hooks/exhaustive-deps
   const go = (d) => { setDir(d); setTyped(d); setNaming(null); setMadeErr(null) }
+  // Tab finishes a folder's name (1.81.1); a typed path is from /, from ~ (your
+  // home there) or from the folder open.
+  const box = useRef(null)
+  const tab = useTabComplete((t) => completePath(t, dir, start, (d) => askGate({ site, op: 'ls', dir: d })), setTyped)
   const names = list?.ok ? list.entries.map((e) => e.name) : []
   const nameProblem = naming == null ? '' : folderNameProblem(naming.trim(), names)
   const mkdir = async () => {
@@ -150,12 +157,13 @@ function Picker({ site, start, onPick, picked, onEdit, editing, accept, marker, 
   }
   return (
     <div className="space-y-2">
-      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (typed.startsWith('/')) go(typed) }}>
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); tab.clear(); const t = typedPath(typed, dir, start); if (t) go(t) }}>
         <button type="button" onClick={() => go(parent(dir))} disabled={dir === '/'}
                 className="rounded-md border border-border px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-40" title="Up one folder">
           <ArrowUp className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Up one folder</span>
         </button>
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Folder"
+        <input ref={box} value={typed} onChange={(e) => { setTyped(e.target.value); tab.clear() }} onKeyDown={tab.onKeyDown}
+               aria-label="Folder (Tab finishes a folder's name)" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
                className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 font-mono text-sm" />
         <button type="submit" className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">Open</button>
         {canMkdir && (
@@ -165,6 +173,7 @@ function Picker({ site, start, onPick, picked, onEdit, editing, accept, marker, 
             <FolderPlus className="h-4 w-4" aria-hidden="true" /> New folder
           </button>
         )}
+        <TabChoices tab={tab} folders input={box} />
       </form>
       {canMkdir && naming != null && list?.ok && (
         <form className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-sm"
@@ -518,9 +527,30 @@ function wrong(mine) {
   return out
 }
 
-function Sizing({ plan, mine, setMine, keep, setKeep, scratch, setScratch }) {
+// A cluster's partitions, as its nodes say (the Nodes page's data), read once.
+const partitionLists = new Map()
+async function partitionsOf(site) {
+  if (!partitionLists.has(site)) {
+    partitionLists.set(site, fetch('/api/nodes/').then((r) => (r.ok ? r.json() : { clusters: [] })).then((d) => {
+      const out = new Set()
+      for (const c of d.clusters || []) {
+        if (c.site !== site && c.cluster !== site) continue
+        for (const n of c.nodes || []) for (const p of String(n.partitions || '').split(',')) if (p.trim()) out.add(p.trim())
+      }
+      return [...out]
+    }).catch(() => { partitionLists.delete(site); return [] }))
+  }
+  return partitionLists.get(site)
+}
+
+function Sizing({ site, plan, mine, setMine, keep, setKeep, scratch, setScratch }) {
   const choices = plan?.choices || {}
   const bad = keep ? {} : wrong(mine)
+  // Tab in Yours' partition (1.81.1): the cluster's partitions, as its nodes say
+  // (Where it starts soonest says which you may use).
+  const partBox = useRef(null)
+  const partTab = useTabComplete(async (t) => completeFrom(await partitionsOf(site), t),
+    (v) => setMine((m) => ({ ...m, partition: v })))
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto rounded-md border border-border">
@@ -546,10 +576,13 @@ function Sizing({ plan, mine, setMine, keep, setKeep, scratch, setScratch }) {
                   <td className="px-3 py-2">
                     <input value={mine[k] ?? ''} disabled={keep} placeholder={HINTS[k]} aria-label={`Your ${LABELS[k]}`}
                            aria-invalid={!!bad[k]} maxLength={k === 'partition' ? 64 : 16}
-                           onChange={(e) => setMine({ ...mine, [k]: e.target.value })}
+                           ref={k === 'partition' ? partBox : undefined} autoComplete="off"
+                           onKeyDown={k === 'partition' ? partTab.onKeyDown : undefined}
+                           onChange={(e) => { setMine({ ...mine, [k]: e.target.value }); if (k === 'partition') partTab.clear() }}
                            className={cn('w-32 rounded-md border bg-background px-2 py-1 font-mono text-sm disabled:opacity-40',
                              bad[k] ? 'border-red-500' : 'border-border')} />
                     {bad[k] && <p className="mt-1 text-xs text-red-400">{bad[k]}</p>}
+                    {k === 'partition' && <TabChoices tab={partTab} input={partBox} className="mt-1 max-w-xs" />}
                   </td>
                 </tr>
               )
@@ -1432,7 +1465,7 @@ export function SubmitPage() {
       {gate && (script || again) && (
         <Step n={again ? '1' : '2'} title="What it asks for">
           {!plan ? <Waiting what={wait || 'Sizing it'} /> : !plan.ok ? <Problem>{plan.error}</Problem> : (
-            <Sizing plan={plan.plan} mine={mine} setMine={setMine} keep={keep} setKeep={setKeep} scratch={scratch} setScratch={setScratch} />
+            <Sizing site={site} plan={plan.plan} mine={mine} setMine={setMine} keep={keep} setKeep={setKeep} scratch={scratch} setScratch={setScratch} />
           )}
           {plan?.ok && text?.ok && text.sha256 && (again ? text.script : script) && !busySending && (
             <WhereItStarts site={site} script={again ? null : script} job={again || null} sha256={text.sha256} v={v}

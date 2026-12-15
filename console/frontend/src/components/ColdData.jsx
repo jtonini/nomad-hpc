@@ -8,7 +8,7 @@
 // GET /api/diagnostics/cold-data, /export.csv, /cases/{n}; POST /cases, /cases/{n}.
 // Fix 138 (nomad 1.57.0): Write to them on each row, when they were written
 // to, and who to write to again (written to 30 days ago, data still there).
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { Archive, ChevronDown, Download, Loader2 } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { WriteToThem } from '@/components/ColdLetter'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 import { againWords, writtenWords } from '@/lib/coldLetter'
 import { agoWords, caseWords, dayOf, filtered, fullWords, keyOf, labsWords, nextStates, pct, tb,
   totalWords } from '@/lib/coldData'
@@ -209,6 +211,10 @@ function ColdList() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(null)
+  // Tab (1.81.1) finishes a person, a lab or a PI from the list.
+  const findBox = useRef(null)
+  const findTab = useTabComplete((t) => completeFrom((data?.rows || []).flatMap((r) => [r.person, r.case?.ref,
+    ...(r.labs || []).flatMap((l) => [l.lab, l.name, ...(l.pis || [])])]), t), setText)
   if (error) return <p className="text-destructive">{error.replace(/^HTTP \d+: /, '')}</p>
   if (!data) return loading ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : null
   const rows = filtered(data.rows, { show, server, text, again: data.again })
@@ -250,9 +256,11 @@ function ColdList() {
             {servers.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
-        <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find"
+        <input ref={findBox} type="search" value={text} onChange={(e) => { setText(e.target.value); findTab.clear() }}
+               onKeyDown={findTab.onKeyDown} aria-label="Find (Tab finishes a name)"
                placeholder={`Find: a ${w.username}, a lab, a PI, ${data.example}`} className={cn(input, 'w-full max-w-xs')} />
         <span className="text-muted-foreground">{totalWords(rows)}</span>
+        <TabChoices tab={findTab} input={findBox} />
       </div>
       {rows.length ? <ul>{rows.map((r) => <Row key={keyOf(r)} r={r} data={data} onChanged={refetch} />)}</ul>
         : <p className="text-muted-foreground">{data.rows.length ? 'None of them is shown by these choices.' : 'No one.'}</p>}

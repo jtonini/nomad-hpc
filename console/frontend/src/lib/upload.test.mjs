@@ -166,3 +166,46 @@ test('fix 136: one ruler, said honestly; a limit said roughly', async () => {
   assert.match(r.why, /du -h/)
   assert.equal(otherRuler(500, false), null)
 })
+
+test('a typed path: from /, from ~ (home there) or from the folder one is in, made the full path the gate takes', async () => {
+  const { typedPath } = await import('./upload.js')
+  const here = '/home/kim/run'
+  const home = '/home/kim'
+  assert.equal(typedPath('/scratch', here, home), '/scratch')
+  assert.equal(typedPath('  /scratch/kim/  ', here, home), '/scratch/kim')
+  assert.equal(typedPath('/scratch//kim///data', here, home), '/scratch/kim/data')
+  assert.equal(typedPath('~', here, home), '/home/kim')
+  assert.equal(typedPath('~/data/./in', here, home), '/home/kim/data/in')
+  assert.equal(typedPath('out', here, home), '/home/kim/run/out')
+  assert.equal(typedPath('../other', here, home), '/home/kim/other')
+  assert.equal(typedPath('/../../etc/..', here, home), '/')
+  assert.equal(typedPath('/', here, home), '/')
+  assert.equal(typedPath('', here, home), null)
+  assert.equal(typedPath('   ', here, home), null)
+  assert.equal(typedPath('~kim', here, home), '/home/kim/run/~kim')
+})
+
+test('Tab in a typed path: the folder to read and the start of a name, as typed', async () => {
+  const { completeParts } = await import('./upload.js')
+  const here = '/home/kim/run'
+  const home = '/home/kim'
+  assert.deepEqual(completeParts('/scr', here, home), { dir: '/', part: 'scr', prefix: '/' })
+  assert.deepEqual(completeParts('/scratch/', here, home), { dir: '/scratch', part: '', prefix: '/scratch/' })
+  assert.deepEqual(completeParts('/scratch/ki', here, home), { dir: '/scratch', part: 'ki', prefix: '/scratch/' })
+  assert.deepEqual(completeParts('~/da', here, home), { dir: '/home/kim', part: 'da', prefix: '~/' })
+  assert.deepEqual(completeParts('~', here, home), { dir: '/home/kim', part: '', prefix: '~/' })
+  assert.deepEqual(completeParts('ou', here, home), { dir: '/home/kim/run', part: 'ou', prefix: '' })
+  assert.deepEqual(completeParts('../ot', here, home), { dir: '/home/kim', part: 'ot', prefix: '../' })
+  assert.equal(completeParts('/scratch/..', here, home), null)
+})
+
+test('Tab: the folders that start so, and the start they share', async () => {
+  const { completeWith } = await import('./upload.js')
+  const names = ['data', 'data-old', 'dates', 'runs', '.cache']
+  assert.deepEqual(completeWith(names, 'ru'), { matches: ['runs'], common: 'runs' })
+  assert.deepEqual(completeWith(names, 'dat'), { matches: ['data', 'data-old', 'dates'], common: 'dat' })
+  assert.deepEqual(completeWith(names, 'data'), { matches: ['data', 'data-old'], common: 'data' })
+  assert.deepEqual(completeWith(names, 'x'), { matches: [], common: '' })
+  assert.deepEqual(completeWith(names, ''), { matches: ['data', 'data-old', 'dates', 'runs'], common: '' })
+  assert.deepEqual(completeWith(names, '.c'), { matches: ['.cache'], common: '.cache' })
+})

@@ -14,6 +14,8 @@ import { InfoTip } from '@/components/common/InfoTip'
 import { DIM_HELP, ISSUES_HELP, dimsOverWindowHelp, overallHelp } from '@/lib/help'
 import { countsLess, weightWords, weightsOrNull } from '@/lib/flaggedJobs'
 import { ViewAsButton } from '@/components/common/ViewAsButton'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 
 // One person, whole (fix 121): their score and each dimension's with its
 // change, what to change with the jobs it rests on, and week by week once
@@ -132,6 +134,9 @@ export function EduTrajectoryPage() {
   const { data, loading, error } = useApi('/edu/trajectory')
   const [params, setParams] = useSearchParams()
   const [filter, setFilter] = useState('')
+  // Tab (1.81.1) finishes a name from the list.
+  const findBox = useRef(null)
+  const findTab = useTabComplete((t) => completeFrom((data?.users || []).map((u) => u.user_name), t), setFilter)
   const users = data?.users || []
   const me = currentUser()?.username
   const selected = params.get('user')
@@ -218,9 +223,13 @@ export function EduTrajectoryPage() {
                 {users.length > 8 && (
                   <label className="flex items-center gap-2 rounded-md border border-border bg-background px-2 py-1">
                     <Search className="h-3.5 w-3.5 text-muted-foreground" />
-                    <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find"
+                    <input ref={findBox} value={filter} onChange={(e) => { setFilter(e.target.value); findTab.clear() }}
+                           onKeyDown={findTab.onKeyDown} placeholder="Find" aria-label="Find a person (Tab finishes a name)"
                            className="w-full bg-transparent text-xs outline-none" />
                   </label>
+                )}
+                {users.length > 8 && (
+                  <TabChoices tab={findTab} input={findBox} />
                 )}
               </div>
               <div className="divide-y divide-border lg:max-h-[640px] lg:overflow-y-auto">

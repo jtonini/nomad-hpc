@@ -13,6 +13,8 @@ import { AlertTriangle, Check, Eye, Info, Loader2, Plus, Send, Undo2 } from 'luc
 import { forgetAnswers, useApi } from '@/hooks/useApi'
 import { InfoTip } from '@/components/common/InfoTip'
 import { cn } from '@/lib/utils'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 
 const LISTS = new Set(['review_to', 'summary_to', 'formats'])
 // What this page itself does about an item of nomad's list (nomad says the
@@ -62,6 +64,21 @@ async function post(url, body) {
 
 // The tip sits beside the label, not in it: a button inside a <label> would
 // take the label's clicks and its name from the input.
+// A condo's owners, "a, b" (1.81.1): Tab finishes the last name from the
+// lab groups nomad saw run in the condos, and the owners named already.
+function OwnersInput({ value, onChange, changed, options, placeholder, label }) {
+  const box = useRef(null)
+  const tab = useTabComplete((t) => completeFrom(options, t, { many: true }), onChange)
+  return (
+    <div className="space-y-1">
+      <input ref={box} value={value} onChange={(ev) => { onChange(ev.target.value); tab.clear() }} onKeyDown={tab.onKeyDown}
+             placeholder={placeholder} aria-label={label} autoComplete="off" spellCheck={false}
+             className={cn('w-40 rounded-md border bg-background px-2 py-1 font-mono text-sm', changed ? 'border-brand-500' : 'border-border')} />
+      <TabChoices tab={tab} input={box} className="max-w-[16rem]" />
+    </div>
+  )
+}
+
 function Field({ label, help, value, onChange, changed, type = 'text', placeholder }) {
   const id = useId()
   return (
@@ -281,6 +298,10 @@ export function CondoReportsPage({ onChanged } = {}) {
 
       {s.clusters.map((cl) => {
         const f = foundBy[cl.name]
+        const ownerNames = [
+          ...Object.values(foundBy).flatMap((x) => (x?.condos || []).flatMap((c) => c.guess || [])),
+          ...[...Object.values(original.owners || {}), ...Object.values(owners)].flatMap((v) => String(v || '').split(/[\s,]+/)),
+        ]
         const evidence = {}
         for (const c of f?.condos || []) evidence[c.partition] = c
         return (
@@ -312,10 +333,9 @@ export function CondoReportsPage({ onChanged } = {}) {
                           {e && <div className="text-xs text-muted-foreground">{e.node_list}: {e.cores} cores{e.gpus ? `, ${e.gpus} GPUs` : ''}</div>}
                         </td>
                         <td className="py-2 pr-3">
-                          <input value={value} onChange={(ev) => setOwners({ ...owners, [key]: ev.target.value })}
-                                 placeholder={`${w.username}, ${w.username}`}
-                                 className={cn('w-40 rounded-md border bg-background px-2 py-1 font-mono text-sm',
-                                   value !== original.owners[key] ? 'border-brand-500' : 'border-border')} />
+                          <OwnersInput value={value} onChange={(v) => setOwners((o) => ({ ...o, [key]: v }))}
+                                       changed={value !== original.owners[key]} options={ownerNames}
+                                       placeholder={`${w.username}, ${w.username}`} label={`Owners of ${c.name} (Tab finishes a name)`} />
                         </td>
                         <td className="py-2 pr-3">
                           <input type="checkbox" checked={Boolean(on)} aria-label={`Confirm ${c.name}`}

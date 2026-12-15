@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useApi } from '@/hooks/useApi'
 import {
   Activity, Loader2, AlertTriangle, Clock, User, Search,
   LogIn, Settings, Server, Database, Terminal, Trash2, SquareTerminal, Download,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 
 const ACTION_ICONS = {
   login: LogIn,
@@ -72,6 +74,9 @@ export function ActivityPage() {
   })
 
   const stats = statsData || {}
+  // Tab (1.81.1) finishes an action, a person or a target from the log shown.
+  const box = useRef(null)
+  const tab = useTabComplete((t) => completeFrom((data?.entries || []).flatMap((e) => [e.action, e.user, e.target]), t), setFilter)
   const inputStyle = { backgroundColor: 'hsl(var(--background))', color: 'hsl(var(--foreground))' }
 
   if (loading) {
@@ -114,15 +119,19 @@ export function ActivityPage() {
       )}
 
       {/* Filter */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Search className="h-4 w-4 text-muted-foreground" />
         <input
+          ref={box}
           value={filter}
-          onChange={e => setFilter(e.target.value)}
-          placeholder="Filter by action, user, or target..."
+          onChange={e => { setFilter(e.target.value); tab.clear() }}
+          onKeyDown={tab.onKeyDown}
+          aria-label="Filter by action, person or target (Tab finishes a name)"
+          placeholder="Filter by action, person or target (Tab finishes a name)"
           className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
           style={inputStyle}
         />
+        <TabChoices tab={tab} input={box} className="pl-6" />
       </div>
 
       {/* Activity list */}

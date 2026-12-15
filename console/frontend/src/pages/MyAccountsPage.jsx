@@ -6,7 +6,7 @@
 // goes to Research Computing. What a PI asked for you shows here too, and
 // what became of each. GET /api/v1/lab/accounts/mine, /labs; POST /ask,
 // /ask/withdraw.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, IdCard, Loader2 } from 'lucide-react'
 import { forgetAnswers, useApi } from '@/hooks/useApi'
@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { whenOf } from '@/lib/labCheck'
 import { ASK_LABELS, canAskOn, labsMatching, refOf, standing } from '@/lib/labAccounts'
+import { completeFrom } from '@/lib/complete'
+import { TabChoices, useTabComplete } from '@/components/TabComplete'
 
 async function post(path, body) {
   const res = await fetch(`/api/v1/lab/accounts/${path}`, {
@@ -68,6 +70,19 @@ function AskForm({ sites, onSent }) {
   const labs = data?.labs || []
   const found = labsMatching(labs, text)
   const picked = labs.find((l) => l.key === lab)
+  // Tab (1.81.1) finishes a lab's or a PI's name; one lab left, it is picked.
+  const labBox = useRef(null)
+  const labTab = useTabComplete((t) => {
+    const r = completeFrom(labs.flatMap((l) => [l.label, ...(l.pis || [])]), t)
+    // a lab's name and its PI's both fit: one lab, so it is the one
+    const names = r.choices ? r.choices.map((c) => c.value) : r.value != null ? [r.value] : []
+    const hit = labs.filter((l) => names.some((n) => n === l.label || (l.pis || []).includes(n)))
+    return hit.length === 1 ? { value: hit[0].label } : r
+  }, (v) => {
+    setText(v)
+    const hit = labs.filter((l) => l.label === v || (l.pis || []).includes(v))
+    if (hit.length === 1) setLab(hit[0].key)
+  })
   const toggle = (s) => setChosen((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s].sort()))
   const send = async () => {
     setBusy(true)
@@ -91,10 +106,11 @@ function AskForm({ sites, onSent }) {
       </p>
       <div className="space-y-1.5">
         <label htmlFor="lab-find" className="font-medium">Whose lab are you in?</label>
-        <input id="lab-find" type="search" value={text} disabled={busy} autoComplete="off"
-               placeholder="Type your PI's name, or the lab's"
-               onChange={(e) => setText(e.target.value)}
+        <input id="lab-find" ref={labBox} type="search" value={text} disabled={busy} autoComplete="off"
+               placeholder="Type your PI's name, or the lab's (Tab finishes it)"
+               onChange={(e) => { setText(e.target.value); labTab.clear() }} onKeyDown={labTab.onKeyDown}
                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-base sm:text-sm" />
+        <TabChoices tab={labTab} input={labBox} />
         {loading && !data && <p className="text-muted-foreground">Loading the labs…</p>}
         {labsError && <p className="text-destructive">The labs can't be listed just now: {String(labsError.message || labsError)}</p>}
         {data && (

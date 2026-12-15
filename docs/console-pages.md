@@ -88,6 +88,23 @@ Small capitals stay only for the labels of figure tiles (the Overview's).
   background take darker shades (`index.css`), 5:1 contrast or more. A new
   colour gives both shades (`text-amber-700 dark:text-amber-300`).
 
+## Boxes people type in
+
+- A box for a path or for a name the Console knows finishes it with **Tab**,
+  as a shell does (`components/TabComplete.jsx`, `lib/complete.js`): one
+  that fits is finished; several go as far as they share and are shown to
+  pick from; none says so. A path's folders are read as the person, through
+  the machine's gate; a name comes from what the page has (the people, the
+  labs, the nodes, the partitions, the log shown).
+- Where it is: a path in My files, Copy to... and Submit's folder; the
+  header search (the highlighted result's name); Ask for an account (the
+  lab or its PI); the Find boxes of People, the audit log, the unused data
+  and the account requests; a condo's owners (the last name in the list);
+  Submit's partition; the admin actions' node, person, lab and site.
+- Tab finishes only with something typed and the caret at its end; else,
+  and with Shift, it moves on as usual. Notes, messages, passwords and the
+  script editor keep Tab as it is.
+
 ## Checking a page
 
 - Light and dark, a wide screen and a phone 390 px wide: nothing scrolls
