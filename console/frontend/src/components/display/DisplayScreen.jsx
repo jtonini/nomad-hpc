@@ -528,7 +528,7 @@ function QR({ link }) {
   if (!m) return null
   const n = qrSize(m)
   return (
-    <svg role="img" aria-label={`QR code for ${hostOf(link)}`} viewBox={`0 0 ${n} ${n}`} width="400" height="400"
+    <svg role="img" aria-label={`QR code for ${hostOf(link)}`} viewBox={`0 0 ${n} ${n}`} width="330" height="330"
          shapeRendering="crispEdges" style={{ display: 'block', borderRadius: 6, background: C.text }}>
       <path d={qrPath(m)} fill={C.ground} />
     </svg>
@@ -585,13 +585,15 @@ function StartScene({ data, link, touch, onExplore }) {
           </button>
         )}
       </section>
+      {/* Within the scene's height whatever the branding above (1.84.1: it ran under the footer). */}
       <aside aria-label={`Scan to open ${host}`} className="nd-card"
-             style={{ padding: 44, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22 }}>
+             style={{ padding: '32px 40px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16,
+                      maxHeight: '100%', boxSizing: 'border-box' }}>
         <span className="nd-eyebrow" style={{ alignSelf: 'flex-start' }}>On your phone</span>
         <QR link={link} />
-        <span className="nd-serif" style={{ fontSize: 36 }}>Scan to open</span>
-        <span className="nd-serif" style={{ fontSize: 40, color: C.accent, textAlign: 'center', overflowWrap: 'anywhere' }}>{host}</span>
-        <span style={{ fontSize: 26, color: C.muted, textAlign: 'center', maxWidth: 380, lineHeight: 1.3 }}>
+        <span className="nd-serif" style={{ fontSize: 34 }}>Scan to open</span>
+        <span className="nd-serif" style={{ fontSize: 38, color: C.accent, textAlign: 'center', overflowWrap: 'anywhere', lineHeight: 1.1 }}>{host}</span>
+        <span style={{ fontSize: 26, color: C.muted, textAlign: 'center', maxWidth: 400, lineHeight: 1.3 }}>
           With your account: your own jobs, your lab, and the clusters
         </span>
       </aside>

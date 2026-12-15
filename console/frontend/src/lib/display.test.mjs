@@ -6,7 +6,7 @@ import {
   nodeLook, waitWords, ago, countsText, gridLabel, coresText, jobsText, tour, keyFrom, hostOf,
   hourWords, timeWords, spanWords, niceTop, weekChart, betterCards, betterTitle, partitionRows, squares,
   gpuShapes, gpuWords, gpuSummary, nodeWords, gpuMarks, markColour, COLOURS, coreDots, listWords, laptopsWorth,
-  atWorkWords, nodeKinds, kindWords, gpuModels, runWords, scriptLines,
+  atWorkWords, nodeKinds, kindWords, gpuModels, runWords, scriptLines, fitRows, marks, specWords,
 } from './display.js'
 
 test('nodes: idle an outline, busier lighter, out of service dashed', () => {
@@ -180,4 +180,21 @@ test('the parts, touched: the kinds of nodes, the GPUs, a typical job (1.84.0)',
   assert.deepEqual(scriptLines({ cores: 8, minutes: 171 }).slice(1, 4),
     ['#SBATCH --cpus-per-task=8', '#SBATCH --mem=32G', '#SBATCH --time=05:00:00'])
   assert.deepEqual(tour({ now: {}, week: { finished: 3 }, better: { ready: true } }), ['intro', 'now', 'week', 'start'])
+})
+
+test('the parts fit whatever the clusters hold (1.84.1)', () => {
+  const kinds = Array.from({ length: 11 }, (_, i) => ({ nodes: 12 - i, busy: i % 3, out: i === 4 ? 1 : 0, cores: 12 + i }))
+  const rows = fitRows(kinds, 6)
+  assert.equal(rows.length, 6)
+  assert.equal(rows[5].more, 6)
+  assert.equal(rows[5].nodes, 7 + 6 + 5 + 4 + 3 + 2)
+  assert.equal(rows.slice(0, 5).reduce((n, r) => n + r.nodes, 0) + rows[5].nodes, kinds.reduce((n, k) => n + k.nodes, 0))
+  assert.equal(fitRows(kinds.slice(0, 3), 6).length, 3)
+  const gpus = fitRows([['a', 36], ['b', 28], ['c', 24], ['d', 15], ['e', 2], ['f', 1]].map(([m, n]) => ({ model: m, nodes: n })), 5)
+  assert.equal(gpus[4].more, 2); assert.equal(gpus[4].nodes, 3)
+  assert.deepEqual(marks(12, 900), { per: 1, shown: 12, pitch: 44 })
+  const m = marks(200, 900)
+  assert.equal(m.per, 5); assert.equal(m.shown, 40); assert.equal(m.pitch, 22)
+  assert.equal(specWords({ cores: 52, memory_gb: 376, gpus: 4, gpu_model: 'RTX 2080 Ti' }), '52 cores · 376 GB · 4 GPUs (RTX 2080 Ti)')
+  assert.equal(specWords({ cores: 12, memory_gb: 0, gpus: 0 }), '12 cores')
 })

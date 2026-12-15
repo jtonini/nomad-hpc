@@ -321,5 +321,5 @@ def test_one_sites_own_database_has_its_week_and_its_kinds_of_nodes(tmp_path):
     assert week["typical"] == {"cores": 8, "minutes": 120.0}
     nowp = display.now_part(c, s, {}, now)
     kinds = nowp["sites"][0]["nodes"]["kinds"]
-    assert kinds[0] == {"nodes": 3, "cores": 32, "memory_gb": 128, "gpus": 0, "gpu_model": ""}
+    assert kinds[0] == {"nodes": 3, "busy": 3, "out": 0, "cores": 32, "memory_gb": 128, "gpus": 0, "gpu_model": ""}
     assert kinds[1]["nodes"] == 1 and kinds[1]["gpus"] == 4 and kinds[1]["memory_gb"] == 256

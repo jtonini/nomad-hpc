@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.84.1 (December 2026)
+
+- **The corridor's parts fit a big site, and their pictures are their
+  figures.** A node: a row of servers for each kind of node (the biggest
+  five, the rest added up in one row), lit where they run jobs now, its
+  cores and memory beside it, and how many are in service. A GPU: a row of
+  cards for each model, a card for each GPU (or for several, on a site with
+  many), and how many are given to jobs now. The queue says how many jobs a
+  block stands for. With many kinds of nodes and GPU models, the lists ran
+  under the screen's footer.
+- **Start here's QR card** is a little smaller: it ran under the footer.
+
 ## v1.84.0 (December 2026)
 
 - **The corridor display starts with "What is a research computing

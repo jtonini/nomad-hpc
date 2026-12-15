@@ -369,6 +369,36 @@ export function nodeKinds(data) {
   return [...out.values()].sort((a, b) => b.nodes - a.nodes || a.cores - b.cores)
 }
 
+// The rows a part's picture has room for (1.84.1): the first max - 1 as they are, and the rest
+// added up in one last row ({more: how many kinds, nodes/count: how many in all}).
+export function fitRows(items, max, count = (x) => x.nodes) {
+  const xs = items || []
+  if (xs.length <= max) return xs
+  const rest = xs.slice(max - 1)
+  const more = { more: rest.length, nodes: 0, busy: 0, out: 0, count: 0 }
+  for (const x of rest) {
+    more.nodes += x.nodes || 0
+    more.busy += x.busy || 0
+    more.out += x.out || 0
+    more.count += count(x) || 0
+  }
+  return [...xs.slice(0, max - 1), more]
+}
+
+// How many marks a row draws (at most cap: then each mark is several), and their pitch in w px.
+export function marks(n, w, cap = 40, most = 44) {
+  const per = n > cap ? Math.ceil(n / cap) : 1
+  const shown = Math.ceil(n / per)
+  return { per, shown, pitch: shown ? Math.max(8, Math.min(most, Math.floor(w / shown))) : most }
+}
+
+// A kind of node's spec, short: "52 cores · 376 GB · 4 GPUs (RTX 2080 Ti)".
+export function specWords(k) {
+  return [`${grouped(k.cores)} cores`, k.memory_gb ? `${grouped(k.memory_gb)} GB` : null,
+    k.gpus ? `${k.gpus} ${k.gpus === 1 ? 'GPU' : 'GPUs'}${k.gpu_model ? ` (${k.gpu_model})` : ''}` : null]
+    .filter(Boolean).join(' · ')
+}
+
 // "6 nodes: 32 cores, 128 GB of memory each" and, with GPUs, "and 4 GPUs (A100 40GB)".
 export function kindWords(k) {
   const mem = k.memory_gb ? `, ${grouped(k.memory_gb)} GB of memory` : ''

@@ -430,14 +430,19 @@ def now_part(conn, s: dict, config: dict, now: datetime) -> dict:
         smi = _smi_models(conn, name, now)
         counts = {"busy": 0, "idle": 0, "out": 0}
         by_part: dict = {}
-        kinds: dict = {}                  # (cores, memory GB, GPUs, model) -> nodes (1.84.0)
+        kinds: dict = {}                  # (cores, memory GB, GPUs, model) -> [nodes, busy, out] (1.84.0)
         for r in rows:
             total, alloc = _num(r["cpus_total"]) or 0, _num(r["cpus_alloc"]) or 0
             g = sf._gpu_count(r["gres"])
             mem = _num(r.get("memory_total_mb")) or 0
             kind = (int(total), int(round(mem / 1024 / 8) * 8) if mem else 0, g,
                     (smi.get(r["node_name"]) or _gpu_model(r["gres"]) or "") if g else "")
-            kinds[kind] = kinds.get(kind, 0) + 1
+            k = kinds.setdefault(kind, [0, 0, 0])
+            k[0] += 1
+            if _is_out(r["state"], alloc):
+                k[2] += 1
+            elif _level(alloc, total):
+                k[1] += 1
             gpus += g
             node_gpus.append([smi.get(r["node_name"]) or _gpu_model(r["gres"]), g] if g else None)
             out_ = _is_out(r["state"], alloc)
@@ -470,8 +475,11 @@ def now_part(conn, s: dict, config: dict, now: datetime) -> dict:
             "as_of": as_of, "age_minutes": age, "stale": stale,
             "nodes": {"total": len(rows), **counts, "levels": levels, "gpus": node_gpus,
                       # What its nodes are (1.84.0, What a cluster is made of): each kind and how many.
-                      "kinds": [{"nodes": n, "cores": c, "memory_gb": m, "gpus": g, "gpu_model": gm}
-                                for (c, m, g, gm), n in sorted(kinds.items(), key=lambda x: (-x[1], x[0][:3]))]},
+                      # (1.84.1: how many of them run jobs now, and how many are out of service)
+                      "kinds": [{"nodes": n, "busy": b, "out": o, "cores": c, "memory_gb": m, "gpus": g,
+                                 "gpu_model": gm}
+                                for (c, m, g, gm), (n, b, o) in sorted(kinds.items(),
+                                                                      key=lambda x: (-x[1][0], x[0][:3]))]},
             "cores": {"in_service": cores, "in_use": in_use},
             "gpus": {"count": gpus, "in_use": min(gpus_on, gpus)},
             "queue": {"running": q.get("running", 0), "pending": q.get("pending", 0)},

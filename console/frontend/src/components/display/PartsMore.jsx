@@ -2,13 +2,15 @@
 // Copyright (C) 2026 João Tonini
 //
 // What a cluster is made of, touched (1.84.0): a node, a core, a GPU, a job
-// or the queue opens its own view -- a sketch of it, a sentence of what it
-// is, and this minute's (or this week's) figure drawn: the kinds of nodes
-// here, the cores at work as a ring, the GPU models and which are in use,
-// the week's jobs day by day with a typical job's script, the jobs running
-// and waiting as blocks. Aggregates only, as everything on the screen.
+// or the queue opens its own view -- what it is in a sentence, and a picture
+// that is its figures (1.84.1: the picture says what the words say, and fits
+// whatever the clusters hold): the nodes here, a row of servers for each kind,
+// lit where they run jobs now; the cores at work as a ring beside a chip; the
+// GPUs here, a row of cards for each model; the week's jobs day by day beside
+// a typical job's script; the jobs running and waiting as blocks. Aggregates
+// only, as everything on the screen.
 import {
-  COLOURS as C, gpuModels, grouped, kindWords, nodeKinds, runWords, scriptLines, waitWords,
+  COLOURS as C, fitRows, gpuModels, grouped, marks, nodeKinds, runWords, scriptLines, specWords, waitWords,
 } from '@/lib/display'
 import { BackButton } from '@/components/display/DisplayMore'
 
@@ -17,12 +19,12 @@ const MONO = "'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace
 
 // ── the sketches: line drawings in the screen's colours, lit where things are at work ──
 
-function RackSketch({ slabs = 10, busy = 0 }) {
+function RackSketch({ slabs = 10, busy = 0, width = 360 }) {
   const n = Math.max(4, Math.min(12, slabs))
   const lit = Math.round((busy || 0) * n)
   const h = 40
   return (
-    <svg aria-hidden="true" viewBox="0 0 360 600" width="360" height="600" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 360 600" width={width} height={width * 600 / 360} style={{ display: 'block', flex: 'none' }}>
       <rect x="40" y="10" width="280" height="580" rx="8" fill="none" stroke={C.outline} strokeWidth="4" />
       <rect x="40" y="10" width="280" height="22" fill={C.outline} />
       {Array.from({ length: n }, (_, k) => {
@@ -43,13 +45,13 @@ function RackSketch({ slabs = 10, busy = 0 }) {
   )
 }
 
-function ChipSketch({ share = 0 }) {
+function ChipSketch({ share = 0, width = 520 }) {
   const n = 36
   const lit = Math.round(share * n)
   const order = [...Array(n).keys()].sort((a, b) => (Math.imul(a + 1, 2654435761) >>> 0) - (Math.imul(b + 1, 2654435761) >>> 0))
   const on = new Set(order.slice(0, lit))
   return (
-    <svg aria-hidden="true" viewBox="0 0 520 520" width="520" height="520" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 520 520" width={width} height={width} style={{ display: 'block', flex: 'none' }}>
       {Array.from({ length: 12 }, (_, k) => {
         const t = 110 + k * 27
         return (
@@ -70,9 +72,9 @@ function ChipSketch({ share = 0 }) {
   )
 }
 
-function GpuSketch() {
+function GpuSketch({ width = 640 }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 640 360" width="640" height="360" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 640 360" width={width} height={width * 360 / 640} style={{ display: 'block', flex: 'none' }}>
       <rect x="20" y="40" width="600" height="240" rx="16" fill={C.plate} stroke={C.outline} strokeWidth="4" />
       {[170, 400].map((cx) => (
         <g key={cx}>
@@ -99,9 +101,9 @@ function GpuSketch() {
   )
 }
 
-function ScriptSketch({ lines }) {
+function ScriptSketch({ lines, width = 600 }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 600 560" width="600" height="560" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 600 560" width={width} height={width * 560 / 600} style={{ display: 'block', flex: 'none' }}>
       <path d="M40 20h430l90 90v430H40z" fill={C.plate} stroke={C.outline} strokeWidth="4" strokeLinejoin="round" />
       <path d="M470 20v90h90" fill="none" stroke={C.outline} strokeWidth="4" strokeLinejoin="round" />
       {lines.map((t, k) => (
@@ -112,15 +114,21 @@ function ScriptSketch({ lines }) {
   )
 }
 
+// How many jobs a block of the queue's picture stands for: 48 running and 14 waiting fit.
+function blockOf(running, waiting) {
+  return Math.max(1, Math.ceil(running / 48), Math.ceil(waiting / 14))
+}
+
 // Jobs as blocks: the running ones inside the cluster's box, lit; the waiting ones in a line outside.
-function QueueSketch({ running = 0, waiting = 0 }) {
-  const inside = Math.min(running, 48)
-  const outside = Math.min(waiting, 14)
+function QueueSketch({ running = 0, waiting = 0, width = 840 }) {
+  const per = blockOf(running, waiting)
+  const inside = Math.ceil(running / per)
+  const outside = Math.ceil(waiting / per)
   const rows = Math.max(3, Math.ceil(inside / 6))
   const tall = 56 + rows * 52
   const top = Math.max(40, (520 - tall) / 2)
   return (
-    <svg aria-hidden="true" viewBox="0 0 900 520" width="840" height="486" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 900 520" width={width} height={width * 520 / 900} style={{ display: 'block', flex: 'none' }}>
       <rect x="430" y={top} width="440" height={tall} rx="14" fill="none" stroke={C.outline} strokeWidth="4" />
       <text x="650" y={top - 12} fontSize="24" fill={C.muted} textAnchor="middle" fontFamily="Inter, sans-serif">the cluster</text>
       {Array.from({ length: inside }, (_, k) => (
@@ -161,11 +169,11 @@ function Ring({ part, whole, size = 300 }) {
   )
 }
 
-function DayBars({ days }) {
+function DayBars({ days, width = 760 }) {
   const top = Math.max(1, ...days.map((d) => d.finished || 0))
   const name = (d) => new Date(`${d.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short' })
   return (
-    <svg aria-hidden="true" viewBox="0 0 760 250" width="760" height="250" style={{ display: 'block' }}>
+    <svg aria-hidden="true" viewBox="0 0 760 250" width={width} height={width * 250 / 760} style={{ display: 'block', flex: 'none' }}>
       {days.map((d, k) => {
         const h = Math.round(((d.finished || 0) / top) * 160)
         const x = 20 + k * 106
@@ -181,143 +189,227 @@ function DayBars({ days }) {
   )
 }
 
-function GpuCards({ total, inUse }) {
-  const n = Math.min(total, 24)
-  const lit = Math.min(n, Math.round(((inUse || 0) / Math.max(1, total)) * n))
+// A server seen from the front: gold when it runs jobs, dark when idle, dashed when out of service.
+function Server({ w, look }) {
+  const h = 30
+  const fill = look === 'busy' ? C.accent : look === 'out' ? 'transparent' : C.plate
+  const edge = look === 'busy' ? 'transparent' : C.outline
   return (
-    <div aria-hidden="true" style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
-      {Array.from({ length: n }, (_, k) => (
-        <svg key={k} viewBox="0 0 80 44" width="80" height="44">
-          <rect x="2" y="2" width="76" height="34" rx="5" fill={k < lit ? C.accent : DIM} />
-          <circle cx="26" cy="19" r="10" fill="none" stroke={k < lit ? C.ground : C.outline} strokeWidth="3" />
-          <circle cx="54" cy="19" r="10" fill="none" stroke={k < lit ? C.ground : C.outline} strokeWidth="3" />
-          <rect x="20" y="36" width="40" height="6" fill={k < lit ? C.accentSoft : C.outline} />
-        </svg>
-      ))}
+    <svg aria-hidden="true" viewBox={`0 0 ${w} ${h}`} width={w} height={h} style={{ display: 'block', flex: 'none' }}>
+      <rect x="1" y="1" width={w - 2} height={h - 2} rx="3" fill={fill} stroke={edge} strokeWidth="2"
+            strokeDasharray={look === 'out' ? '4 3' : undefined} />
+      {w >= 22 && <circle cx={w - 8} cy={h / 2} r="3" fill={look === 'busy' ? C.ground : look === 'out' ? C.outline : C.live} />}
+    </svg>
+  )
+}
+
+// A GPU card, small.
+function Card({ w }) {
+  const h = Math.round(w * 0.55)
+  return (
+    <svg aria-hidden="true" viewBox="0 0 80 44" width={w} height={h} style={{ display: 'block', flex: 'none' }}>
+      <rect x="2" y="2" width="76" height="34" rx="5" fill={C.plate} stroke={C.soft} strokeWidth="3" />
+      <circle cx="26" cy="19" r="10" fill="none" stroke={C.soft} strokeWidth="3" />
+      <circle cx="54" cy="19" r="10" fill="none" stroke={C.soft} strokeWidth="3" />
+      <rect x="20" y="36" width="40" height="6" fill={C.accent} />
+    </svg>
+  )
+}
+
+function Key({ children, mark }) {
+  return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>{mark}{children}</span>
+}
+
+const ROW_W = 1000          // the marks' room in a row
+const big = { fontSize: 30, lineHeight: 1.35 }
+
+// The nodes here: a row for each kind (the biggest five, the rest added up), a server for each node.
+function NodeFigure({ data }) {
+  const kinds = nodeKinds(data)
+  const rows = fitRows(kinds, 6)
+  const total = kinds.reduce((n, k) => n + k.nodes, 0)
+  const out = kinds.reduce((n, k) => n + (k.out || 0), 0)
+  const many = rows.some((r) => marks(r.nodes, ROW_W).per > 1)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minWidth: 0 }}>
+      {rows.map((r) => {
+        const m = marks(r.nodes, ROW_W)
+        const lit = Math.round((r.busy || 0) / m.per)
+        const gone = Math.round((r.out || 0) / m.per)
+        return (
+          <div key={r.more ? 'more' : `${r.cores}-${r.memory_gb}-${r.gpus}-${r.gpu_model}`}
+               style={{ display: 'grid', gridTemplateColumns: `minmax(0, 1fr) ${ROW_W}px`, alignItems: 'center', gap: 28 }}>
+            <span style={{ display: 'flex', alignItems: 'baseline', gap: 14, minWidth: 0 }}>
+              <span className="nd-serif" style={{ fontSize: 40, lineHeight: 1 }}>{grouped(r.nodes)}</span>
+              <span style={{ fontSize: 24, color: r.more ? C.muted : C.soft, lineHeight: 1.25 }}>
+                {r.more ? `nodes of ${r.more} other kinds` : specWords(r)}
+              </span>
+            </span>
+            <span style={{ display: 'flex', gap: m.pitch >= 20 ? 6 : 3, flexWrap: 'nowrap', overflow: 'hidden' }}>
+              {Array.from({ length: m.shown }, (_, i) => (
+                <Server key={i} w={m.pitch - (m.pitch >= 20 ? 6 : 3)} look={i < lit ? 'busy' : i >= m.shown - gone ? 'out' : 'idle'} />
+              ))}
+            </span>
+          </div>
+        )
+      })}
+      <div style={{ marginTop: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 30px', fontSize: 24, color: C.muted }}>
+        <Key mark={<Server w={30} look="busy" />}>running jobs now</Key>
+        <Key mark={<Server w={30} look="idle" />}>idle</Key>
+        {out > 0 && <Key mark={<Server w={30} look="out" />}>out of service</Key>}
+        <span>{many ? 'a server for several nodes · ' : 'a server for each node · '}{grouped(total - out)} of {grouped(total)} in service now</span>
+      </div>
     </div>
   )
 }
 
-// ── one part's view ──
+// A model's cards: one for each GPU, two lines of 20 at most (more: a card for several).
+function cardsOf(n) {
+  const per = n > 40 ? Math.ceil(n / 40) : 1
+  return { per, shown: Math.ceil(n / per) }
+}
 
-function Layout({ eyebrow, title, words, sketch, onBack, children, label }) {
+// The GPUs here: a row of cards for each model (the biggest four, the rest added up).
+function GpuFigure({ data, t, pct }) {
+  const models = gpuModels(data).map(([model, n]) => ({ model, nodes: n }))
+  const rows = fitRows(models, 5)
+  const W = 760
   return (
-    <section aria-label={label || title} className="nd-scene"
-             style={{ flex: 1, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 64, minHeight: 0 }}>
-      <div className="nd-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, minHeight: 0,
-                                         overflow: 'hidden' }}>
-        {sketch}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 26, minHeight: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 24 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span className="nd-eyebrow">{eyebrow}</span>
-            <h2 className="nd-serif" style={{ margin: 0, fontSize: 76, lineHeight: 1, fontWeight: 300 }}>{title}</h2>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, flex: 1, minWidth: 0 }}>
+      {rows.map((r) => {
+        const m = cardsOf(r.nodes)
+        return (
+          <div key={r.more ? 'more' : r.model}
+               style={{ display: 'grid', gridTemplateColumns: `minmax(0, 1fr) ${W}px`, alignItems: 'start', gap: 24 }}>
+            <span style={{ display: 'flex', alignItems: 'baseline', gap: 12, minWidth: 0 }}>
+              <span className="nd-serif" style={{ fontSize: 40, lineHeight: 1 }}>{grouped(r.nodes)}</span>
+              <span style={{ fontSize: 26, color: r.more ? C.muted : C.soft }}>{r.more ? `of ${r.more} other models` : r.model}</span>
+            </span>
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 4px', paddingTop: 8 }}>
+              {Array.from({ length: m.shown }, (_, i) => <Card key={i} w={34} />)}
+            </span>
           </div>
-          <BackButton onClick={onBack}>The parts</BackButton>
+        )
+      })}
+      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div aria-hidden="true" style={{ height: 14, borderRadius: 3, background: DIM, overflow: 'hidden' }}>
+          <div style={{ height: 14, width: `${t.gpus ? Math.round((100 * (t.gpus_in_use || 0)) / t.gpus) : 0}%`, background: C.accent }} />
         </div>
-        <p style={{ margin: 0, fontSize: 32, lineHeight: 1.35, textWrap: 'pretty' }}>{words}</p>
+        <span style={{ fontSize: 26, color: C.soft }}>
+          {grouped(t.gpus_in_use)} of {grouped(t.gpus)} given to jobs now{pct != null ? `; busy ${pct}% of the time` : ''}
+          {rows.some((r) => cardsOf(r.nodes).per > 1) ? ' · a card for several GPUs' : ' · a card for each GPU'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+// ── one part's view: what it is in a sentence, then its picture, which is its figures ──
+
+function Layout({ title, words, onBack, children }) {
+  return (
+    <section aria-label={title} className="nd-scene" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 26, minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 32 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 1480 }}>
+          <span className="nd-eyebrow">What a cluster is made of</span>
+          <h2 className="nd-serif" style={{ margin: 0, fontSize: 72, lineHeight: 1, fontWeight: 300 }}>{title}</h2>
+          <p style={{ margin: '6px 0 0', fontSize: 30, lineHeight: 1.35, textWrap: 'pretty' }}>{words}</p>
+        </div>
+        <BackButton onClick={onBack}>The parts</BackButton>
+      </div>
+      <div className="nd-card" style={{ flex: 1, minHeight: 0, padding: '28px 36px', display: 'flex', alignItems: 'stretch',
+                                         gap: 56, overflow: 'hidden' }}>
         {children}
       </div>
     </section>
   )
 }
 
-const big = { fontSize: 30, lineHeight: 1.35 }
+function Beside({ sketch, caption }) {
+  return (
+    <figure style={{ margin: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14,
+                     flex: 'none' }}>
+      {sketch}
+      {caption && <figcaption style={{ fontSize: 24, color: C.muted, textAlign: 'center', maxWidth: 380 }}>{caption}</figcaption>}
+    </figure>
+  )
+}
 
 export function PartView({ part, data, onBack }) {
   const t = data?.now?.totals || {}
   const w = data?.week || {}
   const sites = (data?.now?.sites || []).filter((s) => !s.stale)
-  const nodes = sites.reduce((n, s) => n + (s.nodes?.total || 0), 0)
-  const inService = sites.reduce((n, s) => n + (s.nodes?.total || 0) - (s.nodes?.out || 0), 0)
-  const eyebrow = 'What a cluster is made of'
   if (part === 'node') {
-    const kinds = nodeKinds(data)
     return (
-      <Layout eyebrow={eyebrow} title="A node" onBack={onBack}
-              sketch={<RackSketch slabs={nodes} busy={t.cores ? t.in_use / t.cores : 0} />}
-              words="One computer, much bigger than a laptop, in a rack with others like it. A cluster is many nodes joined by a fast network, so a job can use one or several.">
-        <div className="nd-card" style={{ padding: '22px 28px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <span className="nd-eyebrow">The nodes here</span>
-          {kinds.slice(0, 5).map((k) => (
-            <span key={`${k.cores}-${k.memory_gb}-${k.gpus}-${k.gpu_model}`} style={{ ...big, display: 'flex', gap: 14, alignItems: 'baseline' }}>
-              <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 3, background: k.gpus ? C.live : C.accent, flex: 'none' }} />
-              {kindWords(k)}
-            </span>
-          ))}
-          {kinds.length > 5 && <span style={{ fontSize: 26, color: C.muted }}>and {kinds.length - 5} more kinds</span>}
-        </div>
-        <span style={{ ...big, color: C.soft }}>{grouped(inService)} of {grouped(nodes)} in service right now.</span>
+      <Layout title="A node" onBack={onBack}
+              words="One computer, much bigger than a laptop. A cluster is many of them in racks, joined by a fast network: a job runs on one, or on several at once.">
+        <Beside sketch={<RackSketch slabs={8} busy={t.cores ? t.in_use / t.cores : 0} width={170} />} caption="a rack of nodes" />
+        <NodeFigure data={data} />
       </Layout>
     )
   }
   if (part === 'core') {
     return (
-      <Layout eyebrow={eyebrow} title="A core" onBack={onBack} sketch={<ChipSketch share={t.cores ? t.in_use / t.cores : 0} />}
-              words="One worker inside a node's processor: it does one thing at a time, billions of small steps a second. A node has dozens; a job asks for as many as its program can keep busy.">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
+      <Layout title="A core" onBack={onBack}
+              words="One worker inside a node's processor: it does one thing at a time, billions of small steps a second. A job asks for as many cores as its program can keep busy.">
+        <Beside sketch={<ChipSketch share={t.cores ? t.in_use / t.cores : 0} width={330} />}
+                caption="a processor: each square a core, gold when at work" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 48, flex: 1 }}>
           <Ring part={t.in_use || 0} whole={t.cores || 0} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <span className="nd-serif" style={{ fontSize: 56, lineHeight: 1 }}>{grouped(t.in_use)}</span>
-            <span style={big}>of {grouped(t.cores)} cores at work this minute</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <span className="nd-serif" style={{ fontSize: 76, lineHeight: 1 }}>{grouped(t.in_use)}</span>
+            <span style={big}>of the {grouped(t.cores)} cores in service are at work this minute</span>
           </div>
         </div>
       </Layout>
     )
   }
   if (part === 'gpu') {
-    const models = gpuModels(data)
     const busy = sites.map((s) => s.gpus?.busy_pct).filter((x) => x != null)
     const pct = busy.length ? Math.round(busy.reduce((a, b) => a + b, 0) / busy.length) : null
     return (
-      <Layout eyebrow={eyebrow} title="A GPU" onBack={onBack} sketch={<GpuSketch />}
+      <Layout title="A GPU" onBack={onBack}
               words="A graphics processor: thousands of small workers doing the same sum at once. It trains AI models, and speeds up images and simulations many times over.">
-        <div className="nd-card" style={{ padding: '22px 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <span className="nd-eyebrow">The GPUs here</span>
-          {models.map(([m, n]) => <span key={m} style={big}>{grouped(n)} × {m}</span>)}
-          <GpuCards total={t.gpus || 0} inUse={t.gpus_in_use || 0} />
-          <span style={{ ...big, color: C.soft }}>
-            {grouped(t.gpus_in_use)} of {grouped(t.gpus)} given to jobs now{pct != null ? `; working ${pct}% of the time` : ''}.
-          </span>
-        </div>
+        <Beside sketch={<GpuSketch width={330} />} caption="one GPU card: a node holds several" />
+        <GpuFigure data={data} t={t} pct={pct} />
       </Layout>
     )
   }
   if (part === 'job') {
     const typical = w.typical || {}
     return (
-      <Layout eyebrow={eyebrow} title="A job" onBack={onBack} sketch={<ScriptSketch lines={scriptLines(typical)} />}
+      <Layout title="A job" onBack={onBack}
               words="A piece of work for the cluster: a short script saying what to run and what it needs. It runs when there is room, and you collect the results.">
-        {(w.days || []).some((d) => d.finished) && (
-          <div className="nd-card" style={{ padding: '22px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <span className="nd-eyebrow">Jobs finished each day this week</span>
-            <DayBars days={w.days} />
-          </div>
-        )}
-        {typical.cores != null && (
-          <span style={{ ...big, color: C.soft }}>
-            A typical job here asks for {grouped(typical.cores)} {typical.cores === 1 ? 'core' : 'cores'}
-            {typical.minutes != null ? ` and runs ${runWords(typical.minutes)}` : ''}.
-          </span>
-        )}
+        <Beside sketch={<ScriptSketch lines={scriptLines(typical)} width={400} />}
+                caption={typical.cores != null ? `like a typical job here: ${grouped(typical.cores)} ${typical.cores === 1 ? 'core' : 'cores'}${typical.minutes != null ? `, ${runWords(typical.minutes)}` : ''}` : 'a job script'} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minWidth: 0, justifyContent: 'center' }}>
+          {(w.days || []).some((d) => d.finished) ? (
+            <>
+              <span className="nd-eyebrow">Jobs finished each day this week</span>
+              <DayBars days={w.days} width={900} />
+            </>
+          ) : <span style={{ ...big, color: C.muted }}>No jobs have finished this week yet.</span>}
+        </div>
       </Layout>
     )
   }
   return (
-    <Layout eyebrow={eyebrow} title="The queue" onBack={onBack} sketch={<QueueSketch running={t.running || 0} waiting={t.pending || 0} />}
+    <Layout title="The queue" onBack={onBack}
             words="Everyone shares the cluster, so jobs take turns. Slurm, the cluster's scheduler, starts each one as soon as what it asked for is free, fitting jobs together like a puzzle.">
-      <div style={{ display: 'flex', gap: 28 }}>
+      <Beside sketch={<QueueSketch running={t.running || 0} waiting={t.pending || 0} width={760} />}
+              caption={blockOf(t.running || 0, t.pending || 0) > 1
+                ? `a block for every ${blockOf(t.running || 0, t.pending || 0)} jobs` : 'a block for each job'} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, flex: 1, justifyContent: 'center' }}>
         {[[t.running, 'running now', C.accent], [t.pending, 'waiting their turn', C.soft]].map(([n, what, tone]) => (
-          <div key={what} className="nd-card" style={{ flex: 1, padding: '22px 28px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span className="nd-serif" style={{ fontSize: 76, lineHeight: 1, color: tone }}>{grouped(n)}</span>
+          <div key={what} style={{ display: 'flex', alignItems: 'baseline', gap: 18 }}>
+            <span className="nd-serif" style={{ fontSize: 84, lineHeight: 1, color: tone }}>{grouped(n)}</span>
             <span style={big}>{what}</span>
           </div>
         ))}
+        {w.wait_median_minutes != null && (
+          <span style={{ ...big, color: C.soft }}>This week, a job usually waited {waitWords(w.wait_median_minutes)} to start.</span>
+        )}
       </div>
-      {w.wait_median_minutes != null && (
-        <span style={{ ...big, color: C.soft }}>This week, a job usually waited {waitWords(w.wait_median_minutes)} to start.</span>
-      )}
     </Layout>
   )
 }
