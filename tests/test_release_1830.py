@@ -12,7 +12,6 @@ server's other paths copies; a backup of a line's whole path covers it.
 from __future__ import annotations
 
 import sqlite3
-import tomllib
 from collections import defaultdict
 from pathlib import Path
 
@@ -101,9 +100,10 @@ def test_a_month_of_readings_by_default():
 
 def test_the_labs_condo_and_cluster_use_name_the_cluster(made):
     from nomad.condo.config import load
+    from nomad.config import read_toml
     from nomad.facts.share import share
     toml = Path(made["toml"])
-    config = tomllib.loads(toml.read_text())
+    config = read_toml(toml)                # tomllib is 3.11's: CI runs 3.10 too
     settings = load(toml.with_name("report.toml"))
     c = _conn(made)
     out = share(c, config, "grace", days=7, condos=settings, min_others=3)

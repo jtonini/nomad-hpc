@@ -17,7 +17,60 @@ export const COLOURS = {
   chosenEdge: '#9fd4ae',
 }
 export const RAMP = [null, '#3a7a71', '#4f9a8e', '#7cc3b5', '#c4e8de']
-export const SCENE_NAMES = { now: 'Now', week: 'This week', better: 'Getting better', start: 'Start here' }
+export const SCENE_NAMES = { intro: 'What it is', now: 'Now', week: 'This week', better: 'Getting better', start: 'Start here' }
+// Getting better (better) is shown only where nomad.toml lists it (1.84.0): it is the staff's more than a hallway's.
+
+// What it is (1.84.0): the first scene, for someone who has never used a
+// cluster. A typical laptop's cores, to say how many laptops' worth the
+// clusters hold; and what people here use it for unless nomad.toml says
+// ([console.display] examples).
+export const LAPTOP_CORES = 8
+export const EXAMPLES = ['simulate molecules', 'read genomes', 'train AI models', 'teach programming']
+const MAX_DOTS = 4000
+
+// The cores as a field of dots: how many cores a dot is (one, unless there
+// are more than MAX_DOTS), how many dots, how many lit (at work now), and
+// how they sit in a box w x h: the pitch, the radius, the columns. Which
+// dots are lit is scattered, the same ones each time for the same counts,
+// so a few more at work lights a few more and moves none.
+export function coreDots(cores, inUse, w, h) {
+  const total = Math.max(0, Math.round(cores || 0))
+  const per = total > MAX_DOTS ? Math.ceil(total / MAX_DOTS) : 1
+  const n = Math.ceil(total / per)
+  const lit = Math.min(n, Math.max(0, Math.round((inUse || 0) / per)))
+  if (!n) return { per, n: 0, lit: 0, pitch: 0, r: 0, cols: 0, rows: 0, on: new Set() }
+  let pitch = Math.min(44, Math.floor(Math.sqrt((w * h) / n)))
+  while (pitch > 4 && Math.floor(w / pitch) * Math.floor(h / pitch) < n) pitch -= 1
+  const cols = Math.max(1, Math.floor(w / pitch))
+  const rows = Math.ceil(n / cols)
+  const order = Array.from({ length: n }, (_, i) => i)
+    .sort((a, b) => (Math.imul(a + 1, 2654435761) >>> 0) - (Math.imul(b + 1, 2654435761) >>> 0))
+  return { per, n, lit, pitch, r: Math.max(1.5, pitch * 0.32), cols, rows, on: new Set(order.slice(0, lit)) }
+}
+
+// "simulate molecules, read genomes and train AI models".
+export function listWords(items) {
+  const xs = (items || []).map((x) => String(x).trim()).filter(Boolean)
+  if (xs.length < 2) return xs[0] || ''
+  return `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+}
+
+// How many laptops' worth of cores, rounded as one says it: "about 50".
+export function laptopsWorth(cores, laptop = LAPTOP_CORES) {
+  const n = (cores || 0) / laptop
+  if (n < 2) return null
+  if (n < 20) return `${Math.round(n)}`
+  const step = n < 200 ? 10 : n < 2000 ? 50 : 100
+  return `about ${grouped(Math.round(n / step) * step)}`
+}
+
+// The scene's live line: "Right now: 213 of 384 cores at work, on 27 jobs."
+export function atWorkWords(t) {
+  const x = t || {}
+  if (!x.cores) return 'No cluster is reporting right now.'
+  const jobs = x.running ? `, on ${grouped(x.running)} ${x.running === 1 ? 'job' : 'jobs'}` : ''
+  return `Right now: ${grouped(x.in_use || 0)} of ${grouped(x.cores)} cores at work${jobs}.`
+}
 
 export function nodeLook(level, stale = false) {
   if (level === 'out') return { fill: 'transparent', edge: `2px dashed ${COLOURS.outline}`, out: true }
@@ -142,7 +195,7 @@ export const share = (part, whole) => (whole ? Math.max(0, Math.min(100, (100 * 
 // The scenes the tour goes through: as nomad.toml lists them, less those
 // with nothing to show yet. The preview keeps Getting better, to say why.
 export function tour(data, preview = false) {
-  const want = data?.settings?.scenes?.length ? data.settings.scenes : ['now', 'week', 'better', 'start']
+  const want = data?.settings?.scenes?.length ? data.settings.scenes : ['intro', 'now', 'week', 'start']
   const out = want.filter((s) => {
     if (s === 'better') return preview || !!data?.better?.ready
     if (s === 'week') return data?.week?.finished != null || (data?.week?.hours || []).some((h) => h.cores != null)
@@ -297,4 +350,57 @@ export function squares(n, width, height, sizes = [40, 32, 24, 18, 14, 10]) {
   }
   const s = sizes[sizes.length - 1]
   return { size: s, gap: 3 }
+}
+
+// What a cluster is made of, touched (1.84.0): the parts, in figures.
+
+// Every live cluster's kinds of nodes, added up: [{nodes, cores, memory_gb, gpus, gpu_model}].
+export function nodeKinds(data) {
+  const out = new Map()
+  for (const site of data?.now?.sites || []) {
+    if (site.stale) continue
+    for (const k of site.nodes?.kinds || []) {
+      const key = [k.cores, k.memory_gb, k.gpus, k.gpu_model].join('|')
+      const e = out.get(key) || { ...k, nodes: 0 }
+      e.nodes += k.nodes
+      out.set(key, e)
+    }
+  }
+  return [...out.values()].sort((a, b) => b.nodes - a.nodes || a.cores - b.cores)
+}
+
+// "6 nodes: 32 cores, 128 GB of memory each" and, with GPUs, "and 4 GPUs (A100 40GB)".
+export function kindWords(k) {
+  const mem = k.memory_gb ? `, ${grouped(k.memory_gb)} GB of memory` : ''
+  const gpu = k.gpus ? ` and ${k.gpus} ${k.gpus === 1 ? 'GPU' : 'GPUs'}${k.gpu_model ? ` (${k.gpu_model})` : ''}` : ''
+  return `${grouped(k.nodes)} ${k.nodes === 1 ? 'node' : 'nodes'}: ${grouped(k.cores)} cores${mem}${gpu}${k.nodes === 1 ? '' : ' each'}`
+}
+
+// The GPUs, by model: [[model, how many]], the most first.
+export function gpuModels(data) {
+  const out = new Map()
+  for (const k of nodeKinds(data)) {
+    if (k.gpus) out.set(k.gpu_model || 'GPU', (out.get(k.gpu_model || 'GPU') || 0) + k.gpus * k.nodes)
+  }
+  return [...out].sort((a, b) => b[1] - a[1])
+}
+
+// A time in minutes as one says it of a job's run: "about 3 hours", "40 minutes".
+export function runWords(minutes) {
+  if (minutes == null) return null
+  if (minutes < 1) return 'under a minute'
+  if (minutes < 55) return `${Math.round(minutes)} minutes`
+  const h = minutes / 60
+  if (h < 1.5) return 'about an hour'
+  if (h < 36) return `about ${Math.round(h)} hours`
+  return `about ${Math.round(h / 24)} days`
+}
+
+// The job script the sketch shows: the week's typical job's request, as Slurm is asked.
+export function scriptLines(typical) {
+  const cores = Math.max(1, Math.round(typical?.cores || 4))
+  const minutes = typical?.minutes || 120
+  const hours = Math.max(1, Math.ceil((minutes * 1.5) / 60))
+  return ['#!/bin/bash', `#SBATCH --cpus-per-task=${cores}`, `#SBATCH --mem=${cores * 4}G`,
+    `#SBATCH --time=${String(hours).padStart(2, '0')}:00:00`, '', 'module load python', 'python analyse.py data/']
 }

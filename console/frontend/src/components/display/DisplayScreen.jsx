@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 João Tonini
 //
-// The corridor display (fix 99): scenes on a loop -- Now, This week, Getting
-// better, Start here -- and, touched, one cluster's nodes and partitions,
+// The corridor display (fix 99): scenes on a loop -- What it is (1.84.0,
+// IntroScene.jsx), Now, This week, Getting better, Start here -- and,
+// touched, one cluster's nodes and partitions,
 // back to the tour on its own. Drawn at 1920 x 1080; the page around it
 // scales it to the screen (DisplayPage) or into the Admin page's preview
 // (CorridorPage). Everything it shows is /api/display's answer: aggregates
 // any signed-in person already sees. Touched (fix 103), a node, a partition,
-// a day, a card or "What's a cluster?" opens more (DisplayMore.jsx).
+// a day, a card or "What is a cluster made of?" opens more (DisplayMore.jsx).
 //
 // Accessible as built: text 7:1 or more on the ground and 24 px or larger;
 // nodes told apart by shape and counted in words; a Pause button on every
@@ -24,6 +25,7 @@ import {
 import { qrMatrix, qrPath, qrSize } from '@/lib/qr'
 import { dayBands, dayOf, moreQuery } from '@/lib/displayMore'
 import { ClusterExplainer, DayView, ExplainView, NodePanel, PartitionPanel } from '@/components/display/DisplayMore'
+import { IntroScene } from '@/components/display/IntroScene'
 import wordmark from '@/assets/nomad-wordmark.webp'
 
 const FRESH_MINUTES = 20        // a reading older than this isn't "Live"
@@ -579,7 +581,7 @@ function StartScene({ data, link, touch, onExplore }) {
         {touch && (
           <button type="button" className="nd-square" onClick={() => { setExplain(true); onExplore(true) }}
                   style={{ alignSelf: 'flex-start', fontSize: 28, padding: '12px 32px', minHeight: 60 }}>
-            What's a cluster?
+            What is a cluster made of?
           </button>
         )}
       </section>
@@ -803,7 +805,8 @@ export function DisplayScreen({ data, preview = false, fresh = true, kiosk = fal
         : at === 'week' ? <WeekScene key={`week-${round}`} data={data} touch={touch} onExplore={explore} />
           : at === 'better' ? <BetterScene key={`better-${round}`} data={data} preview={preview} touch={touch} onExplore={explore} />
             : at === 'start' ? <StartScene key={`start-${round}`} data={data} link={link} touch={touch} onExplore={explore} />
-              : <NowScene key="now" data={data} onOpen={open} touch={touch} />}
+              : at === 'intro' ? <IntroScene key={`intro-${round}`} data={data} touch={touch} onExplore={explore} />
+                : <NowScene key="now" data={data} onOpen={open} touch={touch} />}
       <Footer scenes={scenes} at={away ? null : at} onScene={pick} paused={paused || away}
               onPause={away ? back : togglePause} progress={progress} link={link} touch={touch} />
       <p className="nd-sr" aria-live="polite">{paused && !site ? 'The tour is paused.' : ''}</p>

@@ -131,6 +131,8 @@ mail_domain = "example.edu"          # a person's address: their username@exampl
 [console.display]                    # the corridor screen
 link = "https://nomad.example.edu"   # its QR code
 contact = "hpc@example.edu"          # default: [support] email
+examples = ["simulate molecules", "read genomes", "train AI models"]   # its first scene, What it is:
+                                     # "People here use it to ..." (default: these and "teach programming")
 ```
 
 A lab whose PI runs NØMAÐ might say `team = "the Smith lab"`,

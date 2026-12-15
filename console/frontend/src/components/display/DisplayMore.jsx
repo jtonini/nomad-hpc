@@ -3,13 +3,14 @@
 //
 // The corridor display, touched (fix 103): what opens when a curious person
 // touches a node, a partition, a day of the week, a card of Getting better,
-// or "What's a cluster?". Each says what it is in words a passer-by reads,
+// or "What is a cluster made of?". Each says what it is in words a passer-by reads,
 // with the day's data drawn; each has its own Back, and the screen returns
 // to the tour on its own when no one has touched it for a while. The node's
 // and the partition's come from /api/display/more, by the display's rules
 // (no person, job or node reason; counts only where enough people make them).
 import { useEffect, useState } from 'react'
 import { COLOURS as C, grouped, waitWords } from '@/lib/display'
+import { PartView } from '@/components/display/PartsMore'
 import {
   EXPLAIN, at, comparedWords, dayName, hourPoints, jobWords, nodeLabel, nodeNowWords, nodeTitle, partitionNow,
   partitionTitle, partitionWeek, smooth, spanText, specWords, timeChart, warmWords, workWords,
@@ -259,37 +260,56 @@ export function ExplainView({ card, better, onBack }) {
   )
 }
 
-// ── What's a cluster? With the numbers of this moment ──
+// ── What a cluster is made of, with the numbers of this moment ──
 
-export function ClusterExplainer({ data, onBack }) {
+export function ClusterExplainer({ data, onBack, back = 'Start here', touch = true }) {
+  const [part, setPart] = useState(null)              // a part touched (1.84.0): its own view
   const t = data?.now?.totals || {}
   const sites = data?.now?.sites || []
   const nodes = sites.filter((s) => !s.stale).reduce((n, s) => n + (s.nodes?.total || 0), 0)
   const wait = data?.week?.wait_median_minutes
   const tiles = [
-    ['A node', `One computer in a rack, with many cores and lots of memory: ${grouped(nodes)} of them, across ${t.clusters === 1 ? 'one cluster' : `${grouped(t.clusters)} clusters`}.`],
-    ['A core', `One worker inside a node: a node has dozens. ${grouped(t.in_use)} of the ${grouped(t.cores)} cores in service are running jobs this minute.`],
-    t.gpus > 0 && ['A GPU', `A graphics processor, thousands of small workers at once: for AI, images and simulations. ${grouped(t.gpus_in_use)} of ${grouped(t.gpus)} are in use.`],
-    ['A job', `Work someone asks the cluster to do: a script, with the cores, memory and time it needs. ${grouped(t.running)} running now.`],
-    ['The queue', `Slurm starts each job where what it asked for is free; when nothing is, the job waits its turn. ${grouped(t.pending)} waiting now${wait != null ? `; usually ${waitWords(wait)} this week` : ''}.`],
+    ['node', 'A node', `One computer in a rack, with many cores and lots of memory: ${grouped(nodes)} of them, across ${t.clusters === 1 ? 'one cluster' : `${grouped(t.clusters)} clusters`}.`],
+    ['core', 'A core', `One worker inside a node: a node has dozens. ${grouped(t.in_use)} of the ${grouped(t.cores)} cores in service are running jobs this minute.`],
+    t.gpus > 0 && ['gpu', 'A GPU', `A graphics processor, thousands of small workers at once: for AI, images and simulations. ${grouped(t.gpus_in_use)} of ${grouped(t.gpus)} are in use.`],
+    ['job', 'A job', `Work someone asks the cluster to do: a script, with the cores, memory and time it needs. ${grouped(t.running)} running now.`],
+    ['queue', 'The queue', `Slurm starts each job where what it asked for is free; when nothing is, the job waits its turn. ${grouped(t.pending)} waiting now${wait != null ? `; usually ${waitWords(wait)} this week` : ''}.`],
   ].filter(Boolean)
+  if (part) return <PartView part={part} data={data} onBack={() => setPart(null)} />
   return (
-    <section aria-label="What's a cluster?" className="nd-scene" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 22, minHeight: 0 }}>
+    <section aria-label="What a cluster is made of" className="nd-scene" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 22, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2 className="nd-serif" style={{ margin: 0, fontSize: 56 }}>What's a cluster?</h2>
-          <p style={{ margin: 0, fontSize: 28, color: C.muted }}>Many computers working as one, for work too big for a laptop. The numbers are this minute's.</p>
+          <h2 className="nd-serif" style={{ margin: 0, fontSize: 56 }}>What a cluster is made of</h2>
+          <p style={{ margin: 0, fontSize: 28, color: C.muted }}>
+            Many computers working as one, for work too big for a laptop. The numbers are this minute's.
+            {touch && ' Touch one to see it.'}
+          </p>
         </div>
-        <BackButton onClick={onBack}>Start here</BackButton>
+        <BackButton onClick={onBack}>{back}</BackButton>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiles.length > 4 ? 3 : 2}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)',
                     gap: 20, flex: 1, minHeight: 0 }}>
-        {tiles.map(([h, text]) => (
-          <article key={h} className="nd-card" style={{ padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: 8, overflow: 'hidden' }}>
-            <h3 className="nd-serif" style={{ margin: 0, fontSize: 36, color: C.accentSoft }}>{h}</h3>
-            <p style={{ margin: 0, fontSize: 26, lineHeight: 1.35 }}>{text}</p>
-          </article>
-        ))}
+        {tiles.map(([key, h, text]) => {
+          const body = (
+            <>
+              <h3 className="nd-serif" style={{ margin: 0, fontSize: 36, color: C.accentSoft, display: 'flex', alignItems: 'center',
+                                                 justifyContent: 'space-between', gap: 12 }}>
+                {h}
+                {touch && (
+                  <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={C.muted}
+                       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>
+                )}
+              </h3>
+              <p style={{ margin: 0, fontSize: 26, lineHeight: 1.35 }}>{text}</p>
+            </>
+          )
+          const style = { padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: 8, overflow: 'hidden' }
+          return touch ? (
+            <button key={key} type="button" className="nd-card" data-control onClick={() => setPart(key)} style={style}
+                    aria-label={`${h}: ${text} Touch to see it.`}>{body}</button>
+          ) : <article key={key} className="nd-card" style={style}>{body}</article>
+        })}
       </div>
     </section>
   )

@@ -15,7 +15,10 @@ restart):
     enabled = true               # the screen's key works (admins preview it either way)
     key_file = "~/.config/nomad/display_key"   # the screen's own sign-in, read only
                                  # (or key = "..."; 32 characters or more)
-    scenes = ["now", "week", "better", "start"]
+    scenes = ["intro", "now", "week", "start"]   # intro (1.84.0): What it is, for someone who
+                                 # has never used a cluster; "better" (Getting better) only when listed
+    examples = ["simulate molecules", "read genomes", "train AI models", "teach programming"]
+                                 # What it is: "People here use it to ..." (at most 6, 40 characters each)
     seconds = 20                 # each scene
     touch = true                 # touching a cluster opens it; touching anything pauses
     idle_reset_seconds = 60      # back to the tour when no one has touched it for this long
@@ -86,14 +89,18 @@ router = APIRouter()
 log = logging.getLogger("nomad.console.display")
 
 API = "nomad.display/1"
-SCENES = ("now", "week", "better", "start")
+SCENES = ("intro", "now", "week", "better", "start")
+# Getting better is for the Console's staff more than for a hallway (1.84.0): shown only when listed.
+DEFAULT_SCENES = ("intro", "now", "week", "start")
+EXAMPLES = ["simulate molecules", "read genomes", "train AI models", "teach programming"]
 # "Who computes here" (the departments' shares) waits for a decision on
 # whether every signed-in person may see them: the screen shows nothing they can't.
 LATER = {"who": "Who computes here waits for a decision on department shares: "
                 "they are staff-only in the Console today."}
-DEFAULTS = {"enabled": False, "scenes": list(SCENES), "seconds": 20, "touch": True,
+DEFAULTS = {"enabled": False, "scenes": list(DEFAULT_SCENES), "seconds": 20, "touch": True,
             "idle_reset_seconds": 60, "pulse_seconds": 60, "reduced_motion": False,
-            "sites": [], "partitions": {}, "link": "", "contact": "", "node_names": False}
+            "sites": [], "partitions": {}, "link": "", "contact": "", "node_names": False,
+            "examples": list(EXAMPLES)}
 LIMITS = {"seconds": (8, 120), "idle_reset_seconds": (15, 600), "pulse_seconds": (30, 600)}
 MIN_KEY = 32
 MIN_PEOPLE = v1.MIN_PEOPLE
@@ -160,8 +167,8 @@ def settings_of(config: dict) -> tuple[dict, list, str]:
     if "scenes" in section:
         raw = section["scenes"]
         if not isinstance(raw, list):
-            notes.append("scenes should be a list, such as [\"now\", \"week\", \"better\", \"start\"]; "
-                         "every scene is shown")
+            notes.append("scenes should be a list, such as [\"intro\", \"now\", \"week\", \"start\"]; "
+                         "the usual ones are shown")
         else:
             chosen = []
             for s in raw:
@@ -176,7 +183,18 @@ def settings_of(config: dict) -> tuple[dict, list, str]:
             if chosen:
                 out["scenes"] = chosen
             else:
-                notes.append("scenes names none of the scenes; every scene is shown")
+                notes.append("scenes names none of the scenes; the usual ones are shown")
+    if "examples" in section:
+        raw = section["examples"]
+        if isinstance(raw, list) and all(isinstance(x, str) for x in raw):
+            kept = [t for t in (_text(x, 40) for x in raw) if t][:6]
+            if kept:
+                out["examples"] = kept
+            if len(kept) < len([x for x in raw if x.strip()]):
+                notes.append("examples: at most 6, each 40 characters or fewer; the rest are left out")
+        else:
+            notes.append("examples should be a list of a few words each, such as [\"read genomes\", "
+                         "\"train AI models\"]; the usual ones are shown")
     if "sites" in section:
         raw = section["sites"]
         if isinstance(raw, list) and all(isinstance(s, str) for s in raw):
@@ -317,7 +335,8 @@ def _latest_nodes(conn, cols: set, site) -> list:
     where, args = (f" AND {sc} = ?", [site]) if sc and site is not None else ("", [])
     return fetch(conn,
                  f"SELECT node_name, state, timestamp, {col('cpus_total')}, {col('cpus_alloc')}, "
-                 f"{col('gres')}, {col('partitions')} FROM node_state WHERE timestamp = ?{where}",
+                 f"{col('gres')}, {col('partitions')}, {col('memory_total_mb')} FROM node_state "
+                 f"WHERE timestamp = ?{where}",
                  [t] + args)
 
 
@@ -411,9 +430,14 @@ def now_part(conn, s: dict, config: dict, now: datetime) -> dict:
         smi = _smi_models(conn, name, now)
         counts = {"busy": 0, "idle": 0, "out": 0}
         by_part: dict = {}
+        kinds: dict = {}                  # (cores, memory GB, GPUs, model) -> nodes (1.84.0)
         for r in rows:
             total, alloc = _num(r["cpus_total"]) or 0, _num(r["cpus_alloc"]) or 0
             g = sf._gpu_count(r["gres"])
+            mem = _num(r.get("memory_total_mb")) or 0
+            kind = (int(total), int(round(mem / 1024 / 8) * 8) if mem else 0, g,
+                    (smi.get(r["node_name"]) or _gpu_model(r["gres"]) or "") if g else "")
+            kinds[kind] = kinds.get(kind, 0) + 1
             gpus += g
             node_gpus.append([smi.get(r["node_name"]) or _gpu_model(r["gres"]), g] if g else None)
             out_ = _is_out(r["state"], alloc)
@@ -444,7 +468,10 @@ def now_part(conn, s: dict, config: dict, now: datetime) -> dict:
             "name": name if name is not None else "this cluster",
             "note": _text(note_of(name) or "", 80) if name is not None else "",
             "as_of": as_of, "age_minutes": age, "stale": stale,
-            "nodes": {"total": len(rows), **counts, "levels": levels, "gpus": node_gpus},
+            "nodes": {"total": len(rows), **counts, "levels": levels, "gpus": node_gpus,
+                      # What its nodes are (1.84.0, What a cluster is made of): each kind and how many.
+                      "kinds": [{"nodes": n, "cores": c, "memory_gb": m, "gpus": g, "gpu_model": gm}
+                                for (c, m, g, gm), n in sorted(kinds.items(), key=lambda x: (-x[1], x[0][:3]))]},
             "cores": {"in_service": cores, "in_use": in_use},
             "gpus": {"count": gpus, "in_use": min(gpus_on, gpus)},
             "queue": {"running": q.get("running", 0), "pending": q.get("pending", 0)},
@@ -481,10 +508,13 @@ def _window_stats(conn, sites: list, since: str, until: str, now: datetime,
     from nomad.facts import jobs as jobfacts
     rows = jobfacts.finished_rows(conn, since, until) or []
     want = set(sites)
+    # One site's own database (a demo's): its jobs name a cluster, and the site is None (1.84.0:
+    # This week was empty there, as Now was before fix 146).
+    own = want == {None}
     by_site: dict = {}
     for r in rows:
-        if r.get("site") in want and r.get("user_name") not in exclude:
-            by_site.setdefault(r["site"], []).append(r)
+        if (own or r.get("site") in want) and r.get("user_name") not in exclude:
+            by_site.setdefault(None if own else r["site"], []).append(r)
     kept, left_out = [], []
     for site in sites:
         people = {r.get("user_name") for r in by_site.get(site, ()) if r.get("user_name")}
@@ -518,7 +548,7 @@ def _hourly(conn, sites: list, now: datetime) -> list:
         GROUP BY 1, 2""", [iso(start)])
     per: dict = {}
     for r in rows:
-        if sc and r["site"] not in want:
+        if sc and want != {None} and r["site"] not in want:
             continue
         t = parse_time(r["t"])
         if t is None or t < start:
@@ -545,12 +575,14 @@ def _partitions_week(conn, sites: list, since: str, until: str) -> dict:
     wait = queue_wait_sql(jcols) if "wait_time_seconds" in jcols else "NULL"
     ran = "runtime_seconds" if "runtime_seconds" in jcols else "NULL"
     out: dict = {}
+    own = set(sites) == {None}            # one site's own database: every job, under site None
     marks = ",".join("?" * len(sites))
+    which = "" if own else f" AND {sc} IN ({marks})"
     for r in fetch(conn, f"SELECT {sc} AS site, partition, user_name, {wait} AS w, {ran} AS ran FROM jobs "
-                         f"WHERE end_time >= ? AND end_time <= ? AND {sc} IN ({marks})",
-                   [since, until] + list(sites)):
+                         f"WHERE end_time >= ? AND end_time <= ?{which}",
+                   [since, until] + ([] if own else list(sites))):
         for p in _parts_of(r["partition"])[:1]:
-            e = out.setdefault((r["site"], p), {"people": set(), "waits": [], "runs": [], "jobs": 0})
+            e = out.setdefault((None if own else r["site"], p), {"people": set(), "waits": [], "runs": [], "jobs": 0})
             e["jobs"] += 1
             if r["user_name"]:
                 e["people"].add(r["user_name"])
@@ -599,6 +631,13 @@ def week_part(conn, s: dict, now: datetime) -> dict:
     hours = _hourly(conn, sites, now)
     seen = [h for h in hours if h["cores"] is not None]
     parts = _partitions_week(conn, sites, since, until)
+    # A typical job of the week (1.84.0, What a cluster is made of: a job): its cores and how long it
+    # ran, the medians of the jobs the week's figures keep (more than MIN_PEOPLE people's at each site).
+    import statistics
+    cores = [_num(r.get("req_cpus")) for r in w["rows"] if _num(r.get("req_cpus"))]
+    ran = [_num(r.get("runtime")) / 60 for r in w["rows"] if _num(r.get("runtime"))]
+    typical = {"cores": statistics.median(cores) if cores else None,
+               "minutes": round(statistics.median(ran), 1) if ran else None}
     return {
         "window": {"since": since, "until": iso(now), "days": WEEK_DAYS},
         "days": _days(w["rows"], now),
@@ -610,6 +649,7 @@ def week_part(conn, s: dict, now: datetime) -> dict:
         "clusters": w["sites"],
         "left_out": len(w["left_out"]),
         "hours": hours,
+        "typical": typical,
         "busiest": max(seen, key=lambda h: h["cores"]) if seen else None,
         "quietest": min(seen, key=lambda h: h["cores"]) if seen else None,
         # kept here only, to count people and work out waits: never sent
@@ -1061,7 +1101,7 @@ async def display(who: dict = Depends(viewer)):
         "api": API,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "settings": {k: s[k] for k in ("scenes", "seconds", "touch", "idle_reset_seconds",
-                                       "pulse_seconds", "reduced_motion", "link", "contact")},
+                                       "pulse_seconds", "reduced_motion", "link", "contact", "examples")},
         "branding": _branding(),
         "now": {**now, "sites": sites},
         "week": {k: v for k, v in week.items() if not k.startswith("_")},

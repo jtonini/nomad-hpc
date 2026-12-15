@@ -264,7 +264,9 @@ def test_settings_as_read():
                   "shorter than 32", "no key", "should start with https://", "colour is not a setting"):
         assert words in said, words
     s, notes, key = display.settings_of({})
-    assert s["scenes"] == ["now", "week", "better", "start"] and not s["enabled"] and notes == []
+    # 1.84.0: What it is first, for someone who has never used a cluster
+    assert s["scenes"] == ["intro", "now", "week", "start"] and not s["enabled"] and notes == []    # better: when listed
+    assert s["examples"] == display.EXAMPLES
 
 
 def test_key_from_a_file(tmp_path):
@@ -273,3 +275,51 @@ def test_key_from_a_file(tmp_path):
     f.chmod(0o600)
     _, notes, key = display.settings_of({"console": {"display": {"enabled": True, "key_file": str(f)}}})
     assert key == KEY and notes == []
+
+
+def test_what_it_is_says_what_people_here_use_it_for():
+    s, notes, _ = display.settings_of({"console": {"display": {
+        "examples": ["model rivers", "  ", "x" * 60, "a", "b", "c", "d", "e"]}}})
+    assert s["examples"] == ["model rivers", "x" * 40, "a", "b", "c", "d"]
+    assert any("at most 6" in n for n in notes)
+    s, notes, _ = display.settings_of({"console": {"display": {"examples": "genomes"}}})
+    assert s["examples"] == display.EXAMPLES and any("should be a list" in n for n in notes)
+    s, notes, _ = display.settings_of({"console": {"display": {"scenes": ["intro", "start"]}}})
+    assert s["scenes"] == ["intro", "start"] and notes == []
+
+
+def test_one_sites_own_database_has_its_week_and_its_kinds_of_nodes(tmp_path):
+    """1.84.0: on one site's own database (a demo's: its readings name a
+    cluster, the site is None) This week was empty; and each cluster now says
+    its kinds of nodes, and the week a typical job, for What a cluster is made of."""
+    import sqlite3
+    from datetime import datetime, timedelta
+    db = tmp_path / "one.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE node_state (timestamp TEXT, node_name TEXT, state TEXT, cpus_total INTEGER, "
+              "cpus_alloc INTEGER, memory_total_mb INTEGER, gres TEXT, partitions TEXT, cluster TEXT)")
+    c.execute("CREATE TABLE jobs (job_id TEXT, cluster TEXT, user_name TEXT, partition TEXT, state TEXT, "
+              "submit_time TEXT, start_time TEXT, end_time TEXT, req_cpus INTEGER, req_mem_mb INTEGER, "
+              "req_gpus INTEGER, runtime_seconds INTEGER, wait_time_seconds INTEGER)")
+    now = datetime.now().replace(microsecond=0)
+    for k in range(6):
+        t = (now - timedelta(hours=k)).isoformat()
+        for i in range(4):
+            gpu = i == 3
+            c.execute("INSERT INTO node_state VALUES (?, ?, 'mixed', 32, 16, ?, ?, ?, 'c1')",
+                      (t, f"n{i}", 262144 if gpu else 131072, "gpu:a100:4" if gpu else "", "gpu" if gpu else "cpu"))
+    for j in range(12):
+        end = now - timedelta(hours=j + 1)
+        c.execute("INSERT INTO jobs VALUES (?, 'c1', ?, 'cpu', 'COMPLETED', ?, ?, ?, 8, 16384, 0, 7200, 60)",
+                  (str(j), f"u{j % 5}", (end - timedelta(hours=2, minutes=1)).isoformat(),
+                   (end - timedelta(hours=2)).isoformat(), end.isoformat()))
+    c.commit()
+    c.row_factory = sqlite3.Row
+    s, _notes, _key = display.settings_of({})
+    week = display.week_part(c, s, now)
+    assert week["finished"] == 12 and week["clusters"] == 1 and week["busiest"]
+    assert week["typical"] == {"cores": 8, "minutes": 120.0}
+    nowp = display.now_part(c, s, {}, now)
+    kinds = nowp["sites"][0]["nodes"]["kinds"]
+    assert kinds[0] == {"nodes": 3, "cores": 32, "memory_gb": 128, "gpus": 0, "gpu_model": ""}
+    assert kinds[1]["nodes"] == 1 and kinds[1]["gpus"] == 4 and kinds[1]["memory_gb"] == 256

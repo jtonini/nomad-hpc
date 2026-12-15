@@ -153,10 +153,13 @@ button.nd-card:active { border-color: #9fd4ae; }
 .nd-live { animation: nd-breathe 2s ease-in-out infinite; }
 .nd-scene { animation: nd-fade 0.5s ease-out; }
 .nd-fill { transition: width 1s linear; }
-.nd-still .nd-live, .nd-still .nd-scene { animation: none; }
+/* What it is (1.84.0): a lit core breathes slowly, each at its own moment (never in step, never flashing). */
+@keyframes nd-glow { 0%, 100% { opacity: 1; } 50% { opacity: 0.8; } }
+.nd-twinkle { animation: nd-glow 6s ease-in-out infinite; }
+.nd-still .nd-live, .nd-still .nd-scene, .nd-still .nd-twinkle { animation: none; }
 .nd-still .nd-fill { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .nd-live, .nd-scene { animation: none; }
+  .nd-live, .nd-scene, .nd-twinkle { animation: none; }
   .nd-fill { transition: none; }
 }
 

@@ -58,8 +58,8 @@ export function CorridorPage() {
       <div>
         <h1 className="text-xl font-semibold">Corridor display</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          A screen for the hallway: the clusters now, this week, how jobs have changed since nomad started showing people
-          their own, and how to start. It shows only what anyone signed in already sees on Overview and Nodes: never a
+          A screen for the hallway: what a research computing cluster is, for someone who has never used one; the clusters
+          now, this week, how jobs have changed since nomad started showing people their own, and how to start. It shows only what anyone signed in already sees on Overview and Nodes: never a
           person, a job, a lab or a course, and no figure that rests on three people or fewer.
         </p>
       </div>

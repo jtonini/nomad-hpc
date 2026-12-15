@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import {
   nodeLook, waitWords, ago, countsText, gridLabel, coresText, jobsText, tour, keyFrom, hostOf,
   hourWords, timeWords, spanWords, niceTop, weekChart, betterCards, betterTitle, partitionRows, squares,
-  gpuShapes, gpuWords, gpuSummary, nodeWords, gpuMarks, markColour, COLOURS,
+  gpuShapes, gpuWords, gpuSummary, nodeWords, gpuMarks, markColour, COLOURS, coreDots, listWords, laptopsWorth,
+  atWorkWords, nodeKinds, kindWords, gpuModels, runWords, scriptLines,
 } from './display.js'
 
 test('nodes: idle an outline, busier lighter, out of service dashed', () => {
@@ -132,4 +133,51 @@ test('GPU nodes: a mark for each GPU, its shape the model (fix 105)', () => {
   assert.equal(markColour(1), COLOURS.accentSoft)
   assert.equal(markColour('out'), COLOURS.accentSoft)
   assert.equal(markColour(4, true), COLOURS.accentSoft)
+})
+
+test('what it is: the cores as dots, a few more at work lighting a few more (1.84.0)', () => {
+  const a = coreDots(384, 200, 960, 470)
+  assert.equal(a.per, 1); assert.equal(a.n, 384); assert.equal(a.lit, 200); assert.equal(a.on.size, 200)
+  assert.ok(a.cols * Math.floor(470 / a.pitch) >= 384 && a.cols * a.pitch <= 960 && a.rows * a.pitch <= 470)
+  const b = coreDots(384, 210, 960, 470)
+  for (const i of a.on) assert.ok(b.on.has(i))
+  const big = coreDots(9000, 4500, 960, 470)
+  assert.equal(big.per, 3); assert.equal(big.n, 3000); assert.equal(big.lit, 1500)
+  assert.ok(big.cols * big.pitch <= 960 && big.rows * big.pitch <= 470)
+  assert.equal(coreDots(0, 0, 960, 470).n, 0)
+})
+
+test('what it is: in words', () => {
+  assert.equal(listWords(['simulate molecules', 'read genomes', 'train AI models']),
+    'simulate molecules, read genomes and train AI models')
+  assert.equal(listWords(['read genomes']), 'read genomes')
+  assert.equal(laptopsWorth(384), 'about 50')
+  assert.equal(laptopsWorth(96), '12')
+  assert.equal(laptopsWorth(8), null)
+  assert.equal(laptopsWorth(5000), 'about 650')
+  assert.equal(atWorkWords({ cores: 384, in_use: 213, running: 27, clusters: 1 }),
+    'Right now: 213 of 384 cores at work, on 27 jobs.')
+  assert.equal(atWorkWords({ cores: 4000, in_use: 0, running: 0, clusters: 3 }), 'Right now: 0 of 4,000 cores at work.')
+  assert.equal(atWorkWords({}), 'No cluster is reporting right now.')
+  assert.deepEqual(tour({ now: {}, week: {}, better: {} }), ['intro', 'now', 'start'])
+})
+
+test('the parts, touched: the kinds of nodes, the GPUs, a typical job (1.84.0)', () => {
+  const data = { now: { sites: [
+    { stale: false, nodes: { kinds: [{ nodes: 6, cores: 32, memory_gb: 128, gpus: 0, gpu_model: '' },
+                                     { nodes: 2, cores: 32, memory_gb: 256, gpus: 4, gpu_model: 'A100 40GB' }] } },
+    { stale: false, nodes: { kinds: [{ nodes: 3, cores: 32, memory_gb: 128, gpus: 0, gpu_model: '' }] } },
+    { stale: true, nodes: { kinds: [{ nodes: 50, cores: 8, memory_gb: 16, gpus: 0, gpu_model: '' }] } },
+  ] } }
+  const k = nodeKinds(data)
+  assert.deepEqual(k.map((x) => x.nodes), [9, 2])
+  assert.equal(kindWords(k[0]), '9 nodes: 32 cores, 128 GB of memory each')
+  assert.equal(kindWords(k[1]), '2 nodes: 32 cores, 256 GB of memory and 4 GPUs (A100 40GB) each')
+  assert.deepEqual(gpuModels(data), [['A100 40GB', 8]])
+  assert.equal(runWords(171), 'about 3 hours')
+  assert.equal(runWords(40), '40 minutes')
+  assert.equal(runWords(70), 'about an hour')
+  assert.deepEqual(scriptLines({ cores: 8, minutes: 171 }).slice(1, 4),
+    ['#SBATCH --cpus-per-task=8', '#SBATCH --mem=32G', '#SBATCH --time=05:00:00'])
+  assert.deepEqual(tour({ now: {}, week: { finished: 3 }, better: { ready: true } }), ['intro', 'now', 'week', 'start'])
 })

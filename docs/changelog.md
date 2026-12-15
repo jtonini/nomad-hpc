@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.84.0 (December 2026)
+
+- **The corridor display starts with "What is a research computing
+  cluster?"** A first scene for someone who has never used one: the
+  answer in a sentence, what people here use it for (`examples` in
+  `[console.display]`), and the clusters' cores drawn as dots, those at
+  work now lit, beside a laptop's eight ("about 40 laptops' worth"), with
+  this minute's figures in one line. Touched, **What is it made of?** shows
+  the parts, and each part opens its own view: a node (a sketch of a rack,
+  and the kinds of nodes here), a core (a chip, and a ring of the cores at
+  work), a GPU (a card, the models here and which are in use), a job (the
+  week's typical job as a script, and the jobs finished each day) and the
+  queue (jobs running and waiting their turn, and the usual wait).
+  Aggregates only, as everything on the screen.
+- **Getting better leaves the corridor's tour by default**: it is the
+  staff's more than a hallway's. A site that wants it lists it
+  (`scenes = ["intro", "now", "week", "better", "start"]`); a site whose
+  nomad.toml lists its scenes adds `"intro"` to see the new first scene.
+- **This week on the corridor** was empty on one cluster's own database
+  (no hub): its jobs name the cluster while the screen read the site as
+  none. Fixed, as Now was in fix 146.
+- A test of 1.83.0's read its settings with a module of Python 3.11 only;
+  GitHub tests on 3.10 too.
+
 ## v1.83.0 (December 2026)
 
 - **The demo, ready for a tutorial.** `nomad demo` makes a month of jobs
