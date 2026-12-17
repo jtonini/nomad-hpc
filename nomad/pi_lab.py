@@ -68,6 +68,7 @@ class Lab:
     condo_partition: str = ""
     gpu: bool = False
     usernames: list = field(default_factory=list)  # [(here, the cluster, there)] offered for [usernames]
+    db: str = ""                                # its database, when a setup before had one (1.85.0): kept
 
 
 class Look:
@@ -386,7 +387,7 @@ def base_text(lab: Lab, data_dir: Path, now: datetime | None = None) -> str:
         f"cluster_name = {_q(lab.group)}",
         "",
         "[database]",
-        f"path = {_q(lab.group + '.db')}",
+        f"path = {_q(lab.db or lab.group + '.db')}",
         "",
         "[collectors]",
         "interval = 60",
@@ -470,10 +471,12 @@ def base_text(lab: Lab, data_dir: Path, now: datetime | None = None) -> str:
     return "\n".join(out) + "\n"
 
 
-def config_text(lab: Lab, data_dir: Path, path: Path, here: str, now: datetime | None = None) -> tuple:
+def config_text(lab: Lab, data_dir: Path, path: Path, here: str, now: datetime | None = None,
+                roles=()) -> tuple:
     """(nomad.toml's text, what the lab's entries are, in words): the base,
     then the lab through `nomad lab`'s and `nomad console role`'s own
-    functions, so the file reads as theirs would write it."""
+    functions, so the file reads as theirs would write it. ROLES, [(username,
+    role)] the settings before gave others (1.85.0), are given again."""
     from nomad.config import labs as L
     from nomad.config.roles import set_role
     edit = TomlEdit(path)
@@ -487,6 +490,9 @@ def config_text(lab: Lab, data_dir: Path, path: Path, here: str, now: datetime |
         said += L.add_nas(edit, lab.group, host, kind, paths or None)
     said += L.set_lead(edit, lab.group, lab.pi)
     said += set_role(edit, lab.pi, "admin")
+    for who, role in roles:
+        if who != lab.pi:
+            said += set_role(edit, who, role)
     data = loads(edit.text)                     # it must read back
     from nomad.config.access import access_from
     if lab.group not in access_from(data, log=False).lab_groups(lab.pi, lambda g: True):

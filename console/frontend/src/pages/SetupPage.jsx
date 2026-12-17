@@ -13,8 +13,8 @@ import {
   HardDrive, Loader2, Mail, Monitor, RotateCw, Server, Terminal, Users,
 } from 'lucide-react'
 import {
-  STEPS, firstAnswers, fixLine, here as onThisAddress, keyFromHash, markOf, matchesFor, notReady,
-  peopleOf, problems, signedIn, siteFor, toSend, toggled, words,
+  STEPS, consoleAt, earlierLines, firstAnswers, fixLine, here as onThisAddress, keyFromHash, markOf,
+  matchesFor, notReady, peopleOf, problems, signedIn, siteFor, toSend, toggled, words,
 } from '@/lib/setup'
 
 const STORE = 'nomad_setup_key'
@@ -67,10 +67,11 @@ export default function SetupPage() {
       setHello(h)
       if (h.written) { setWritten(h.written); setStep(STEPS.length - 1) }
     }).catch((e) => {
-      // Set up already, and the Console in the setup's place: go to it.
-      let done = false
-      try { done = sessionStorage.getItem(DONE) === '1' } catch { /* no storage */ }
-      if (done) window.location.replace('/')
+      // Set up already, and the Console in the setup's place (or at its own
+      // address, 1.85.0): go to it.
+      let done = ''
+      try { done = sessionStorage.getItem(DONE) || '' } catch { /* no storage */ }
+      if (done) window.location.replace(done === '1' || !done.startsWith('http://') ? '/' : `${done}/`)
       else if (e.status === 404) setError('No setup runs here now: this address is the Console. Its own page is at /.')
       else setError(e.message)
     })
@@ -116,7 +117,7 @@ export default function SetupPage() {
             {id === 'alerts' && answers && <Alerts a={answers} set={set} />}
             {id === 'review' && answers && (
               <Review look={look} a={answers} hello={hello} onWritten={(w) => {
-                if (!w.demo) try { sessionStorage.setItem(DONE, '1') } catch { /* no storage */ }
+                if (!w.demo) try { sessionStorage.setItem(DONE, consoleAt(window.location.origin, w.port)) } catch { /* no storage */ }
                 setWritten(w)
                 go(step + 1)
               }} />
@@ -242,10 +243,19 @@ function Start({ hello, onLab }) {
         {other === 'demo' && (hello.demo
           ? <p className="text-sm">You are in it: <a href="/login" className="underline">the demo's people</a> show the Console as each of them sees it.</p>
           : <p className="text-sm">Stop this one (Ctrl-C), then <CopyLine text="nomad demo" /> makes it and opens the Console on it.</p>)}
-        {hello.exists && (
+        {hello.exists && !hello.earlier && (
           <p className="text-sm text-amber-600 dark:text-amber-400">There is a nomad.toml here already ({hello.config_file}): writing keeps it beside the new one.</p>
         )}
       </Box>
+      {earlierLines(hello.earlier, hello.config_file).length > 0 && (
+        <Box title="Already here" icon={RotateCw} note="Nothing changes before Write it, on the last screen.">
+          <ul className="space-y-1 text-sm">
+            {earlierLines(hello.earlier, hello.config_file).map((line) => (
+              <li key={line} className="flex gap-2"><span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />{line}</li>
+            ))}
+          </ul>
+        </Box>
+      )}
     </div>
   )
 }
@@ -583,8 +593,11 @@ function Review({ look, a, hello, onWritten }) {
           <ul className="space-y-1 text-sm">
             {preview.said.map((l) => <li key={l} className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />{l}</li>)}
             <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />Readings every 5 minutes, from your crontab</li>
-            <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />The Console, on this same address, from now on and whenever {hello.host} starts</li>
-            <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />Invitations: you{people.length ? `, ${people.join(', ')}` : ''}</li>
+            <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />{!hello.console_port || hello.console_port === hello.port
+              ? <>The Console, on this same address, from now on and whenever {hello.host} starts</>
+              : <>The Console, again on its own port ({hello.console_port}), with the new settings, from now on and whenever {hello.host} starts</>}</li>
+            {hello.earlier?.db && <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />The readings so far ({hello.earlier.db}): kept, and read on</li>}
+            <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />{hello.earlier ? 'Invitations, for those with no Console password yet: ' : 'Invitations: '}you{people.length ? `, ${people.join(', ')}` : ''}</li>
             {sent.email && <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" />Alerts by email to {sent.email}{sent.mail_host ? `, through ${sent.mail_host}` : ': no mail server named, the Console only'}</li>}
           </ul>
           <details className="text-sm">
@@ -635,18 +648,28 @@ function DemoDone({ written, again }) {
 function Done({ written }) {
   const [up, setUp] = useState(false)
   const [waited, setWaited] = useState(0)
+  // The Console's address: this one, or its own port when the setup ran beside it (1.85.0).
+  const at = consoleAt(window.location.origin, written.port)
+  const same = at === window.location.origin.replace(/\/+$/, '')
   useEffect(() => {
     if (up) return undefined
     let gone = false
     const t = setTimeout(() => {
-      fetch('/api/health', { cache: 'no-store', headers: { 'X-Nomad-Session': '1' } })
-        .then((r) => { if (!gone) { if (r.ok) setUp(true); else setWaited((w) => w + 1) } })
+      // Beside it: the Console there answers once the setup here is gone and it has started again.
+      const check = same
+        ? fetch('/api/health', { cache: 'no-store', headers: { 'X-Nomad-Session': '1' } }).then((r) => r.ok)
+        : fetch('/api/setup/hello', { cache: 'no-store', headers: { 'X-Nomad-Setup': theKey() } })
+          .then(() => false, () => new Promise((ok) => setTimeout(ok, 3000))
+            .then(() => fetch(`${at}/api/health`, { cache: 'no-store', mode: 'no-cors' })).then(() => true))
+      check.then((ok) => { if (!gone) { if (ok) setUp(true); else setWaited((w) => w + 1) } })
         .catch(() => { if (!gone) setWaited((w) => w + 1) })
     }, 1500)
     return () => { gone = true; clearTimeout(t) }
-  }, [up, waited])
+  }, [up, waited, same, at])
   const mine = written.links.find((l) => l.role === 'admin')
   const others = written.links.filter((l) => l.role !== 'admin')
+  const known = (written.known || []).filter((u) => u !== written.pi)
+  const piKnown = !mine && (written.known || []).includes(written.pi)
   return (
     <div className="space-y-4">
       <Box title="Set up" icon={CheckCircle2}>
@@ -660,12 +683,20 @@ function Done({ written }) {
               <span>{written.cron.said}: add this line yourself (crontab -e), for readings every 5 minutes <CopyLine text={written.cron.line} /></span></li>
           )}
           <li className="flex gap-2">{up ? <Check className="h-4 w-4 shrink-0 mt-0.5 text-emerald-500" /> : <Loader2 className="h-4 w-4 shrink-0 mt-0.5 animate-spin" />}
-            {up ? 'The Console is running, on this same address.' : waited > 40 ? 'The Console hasn\'t answered yet: see the terminal where nomad init --web ran.' : 'Starting the Console…'}</li>
+            {up ? (same ? 'The Console is running, on this same address.' : <>The Console is running, at its own address: <span className="font-mono text-xs">{at}</span></>)
+              : waited > 40 ? 'The Console hasn\'t answered yet: see the terminal where nomad init --web ran.'
+                : same ? 'Starting the Console…' : 'Starting the Console again, with the new settings…'}</li>
         </ul>
         {up && mine && (
-          <a href={onThisAddress(mine.link, window.location.origin)} className={`${primary} w-full`}>Set my password and sign in</a>
+          <a href={onThisAddress(mine.link, at)} className={`${primary} w-full`}>Set my password and sign in</a>
+        )}
+        {up && piKnown && (
+          <a href={`${at}/login`} className={`${primary} w-full`}>Sign in, with your password</a>
         )}
       </Box>
+      {known.length > 0 && (
+        <p className="text-sm text-muted-foreground">Sign in as before, each with their own password: {known.join(', ')}.</p>
+      )}
       {others.length > 0 && (
         <Box title="Invitations" icon={Users} note="Each link lets one person set their own Console password, once, within a week. Send each to its person however you like.">
           <p className="text-sm text-muted-foreground">Each opens it from their own computer, through ssh: their line first, in a terminal, then the link.</p>

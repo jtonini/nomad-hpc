@@ -149,8 +149,8 @@ def lingering(user: str | None = None) -> bool | None:
 
 
 def install_user_service(config_path: str | None, host: str, port: int, echo=print) -> bool:
-    """Write and start the user unit. True when systemd took it and will keep
-    it running without a sign-in; False when the crontab line is the way."""
+    """Write and (re)start the user unit. True when systemd took it and will
+    keep it running without a sign-in; False when the crontab line is the way."""
     if not shutil.which("systemctl"):
         echo("  no systemctl here: use the crontab line instead")
         return False
@@ -172,7 +172,8 @@ def install_user_service(config_path: str | None, host: str, port: int, echo=pri
         echo("  systemd now keeps this account's services running without a sign-in"
              if linger else "  systemd won't keep this account's services running when nobody is signed in "
                             "(loginctl enable-linger was refused)")
-    for args in (["daemon-reload"], ["enable", "--now", UNIT]):
+    # restart, not start: one running already reads the settings (and port) as they are now (1.85.0)
+    for args in (["daemon-reload"], ["enable", UNIT], ["restart", UNIT]):
         r = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
         if r.returncode != 0:
             echo(f"  systemctl --user {' '.join(args)}: {(r.stderr or r.stdout).strip()}")

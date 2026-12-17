@@ -76,8 +76,7 @@ def make(username: str, role: str = "viewer", by: str = "nomad", days: int = INV
     if role not in ROLES:
         raise InviteError(f"{role!r}: the role is one of {', '.join(ROLES)}")
     base = home or folder()
-    users = _load(base / "users.json")
-    if isinstance(users.get(name), dict) and users[name].get("password_hash"):
+    if has_password(name, home=base):
         raise InviteError(f"{name} has a Console password already: they sign in with it")
     now = now or datetime.now()
     cut = (now - timedelta(days=KEEP_USED_DAYS)).isoformat(timespec="seconds")
@@ -91,6 +90,14 @@ def make(username: str, role: str = "viewer", by: str = "nomad", days: int = INV
                      "created": now.isoformat(timespec="seconds"), "expires": expires}
     _write_private(path, json.dumps(invites, indent=2))
     return {"username": name, "role": role, "token": token, "expires": expires, "replaced": replaced}
+
+
+def has_password(username: str, home: Path | None = None) -> bool:
+    """Whether ``username`` has a Console password already (they sign in with
+    it: no invitation)."""
+    users = _load((home or folder()) / "users.json")
+    entry = users.get((username or "").strip())
+    return isinstance(entry, dict) and bool(entry.get("password_hash"))
 
 
 def link(base_url: str, token: str) -> str:

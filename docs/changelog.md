@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.85.0 (December 2026)
+
+- **`nomad init --web` opens the browser by itself**, at the machine's own
+  desktop, through a small file only your account can read (the key is on
+  no command line); Ubuntu's Firefox reads it from its own folder. Over
+  ssh, on a machine with no desktop, or with `--no-browser`, it prints the
+  link as before (and prints it in every case).
+- **Setting a lab up again in the browser** says first what is there
+  already, and what happens to it. The lab's settings are replaced only by
+  **Write it and start** (the file before kept beside them), and the
+  screens start from them: its name, your email, its machines and storage.
+  Others' Console roles are given again; anything else added by hand is
+  named, to copy back. The readings so far are kept and read on. People
+  with a Console password sign in as before: invitations go to the rest.
+- **The Console keeps its port** when the lab is set up again. While it
+  runs, the setup runs beside it, and once written the Console starts again
+  with the new settings, at its own address, where the last screen leads.
+  Before, it moved to the setup's port, and a Console started from the
+  crontab kept running on the old one. `nomad console service --apply`
+  restarts a running Console too, so it reads its settings and port as
+  they are now.
+- **Settings for more than a lab** (a cluster's or a hub's) stop
+  `nomad init --web` before it starts, saying what they set up; nothing is
+  changed. `--force` writes a lab's settings anyway, keeping that file.
+- **The demo** (`~/nomad-demo`) is named on the setup's first screen as
+  apart: it is left as it is, and nothing from it reaches the lab.
+
 ## v1.84.2 (December 2026)
 
 - **Busy times' legend names the colour you see.** The busiest hour's

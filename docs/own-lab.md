@@ -75,7 +75,9 @@ an invitation link for you and for each person in the lab.
 ~/nomad-env/bin/nomad init --web
 ```
 
-prints a link to open in a browser. The same questions come one screen
+opens the setup in your browser, when you run it at the machine's own
+desktop; over ssh, or with `--no-browser`, it prints the link to open
+instead (it prints it either way). The same questions come one screen
 each, starting from what was found, with a box to tick for each machine, a
 **Try again** button after `ssh-copy-id`, the condo's check and a test
 email at the press of a button, and the settings file shown before anything
@@ -89,6 +91,38 @@ an hour, and only for whoever holds it: its key follows the `#`, which a
 browser never sends to a server. From your own computer, open the ssh line it
 prints first (`ssh -N -L PORT:localhost:PORT you@this-machine`), then the
 link. `--web-port` picks the port, which the Console then keeps.
+
+The browser opens through a small file only your account can read, which
+leads to the link: the key is never on a command line, where others on the
+machine could read it. Ubuntu's Firefox (a snap) reads that file from its
+own folder; a browser in a Flatpak can't, and then the terminal's link is
+the way in.
+
+### Setting it up again
+
+Run `nomad init --web` again to change the lab's setup. Its first screen
+says what is there already and what happens to it:
+
+- **The lab's settings** are replaced only when you press **Write it and
+  start**, and the file before is kept beside the new one
+  (`nomad.toml.bak-init-…`). The screens start from them: the lab's name,
+  your email, and its machines and storage, as well as what nomad finds.
+  The Console roles they gave others are given again; anything else added
+  by hand (`[usernames]`, `[[hub.sites]]`) is named, to copy back from the
+  file kept.
+- **The readings so far** (the lab's database) are kept, and read on.
+- **The Console** keeps its port. While it runs, the setup runs beside it
+  (on the next free port) and the Console carries on; once written, it
+  starts again with the new settings, on its own address, where the last
+  screen leads. People who have a Console password sign in as before:
+  invitations go only to those who don't.
+- **The demo** (`~/nomad-demo`, from `nomad demo`) is apart: it is left as
+  it is, and nothing from it reaches your lab.
+
+Settings that set up more than a lab (a cluster's or a hub's, with
+`[clusters]`, `[hub]` or Slurm's readings) stop the setup before it starts,
+and nothing is changed: it says what they set up. `nomad init --web --force`
+writes a lab's settings anyway, keeping that file beside them.
 
 To see these screens before setting anything up, `nomad demo` (see
 [Quick Start](quickstart.md#try-it-without-a-cluster)) offers them on its

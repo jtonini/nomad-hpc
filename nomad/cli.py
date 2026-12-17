@@ -3567,12 +3567,14 @@ def learn(ctx, db, strategy, threshold, interval, epochs, force, daemon,
 @click.option('--no-machines', is_flag=True,
               help='With --look: this machine only, no other machine tried')
 @click.option('--web', is_flag=True,
-              help="My own lab's setup in the browser: prints a link to open (this machine only)")
+              help="My own lab's setup in the browser, which opens on it (this machine only)")
 @click.option('--web-port', type=int, default=None,
-              help='With --web: its port, which the Console then keeps (default: the first free from 8000)')
+              help="With --web: the Console's port (default: the one it has, else the first free from 8000)")
+@click.option('--no-browser', is_flag=True,
+              help="With --web: don't open the browser; only print the link")
 @click.pass_context
 def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_only, as_json,
-         counts, no_machines, web, web_port):
+         counts, no_machines, web, web_port, no_browser):
     """Initialize NØMAÐ with an interactive setup wizard.
 
     \b
@@ -3603,6 +3605,7 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_o
       nomad init --show             Display current config
       nomad init --look             What NØMAÐ finds by itself (read only)
       nomad init --web              My own lab's setup, in the browser
+      nomad init --web --no-browser Only print the setup's link
       nomad init --dry-run          Preview without writing
       sudo nomad init --system      System-wide installation
     """
@@ -3660,7 +3663,8 @@ def init(ctx, system, force, quick, no_systemd, no_prolog, dry_run, show, look_o
             raise click.ClickException(
                 "the setup in the browser is for a lab's own account: nomad init --web, without --system")
         from nomad.setup import web as W
-        ctx.exit(W.run(config_file, data_dir, web_port, echo=click.echo))
+        ctx.exit(W.run(config_file, data_dir, web_port, echo=click.echo, force=force,
+                       browser=not no_browser))
 
     # Check existing config
     if config_file.exists() and not force:

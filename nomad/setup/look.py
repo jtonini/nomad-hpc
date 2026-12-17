@@ -472,6 +472,9 @@ def listens_on_25(texts: list) -> bool:
 def free_port(first: int = 8000, last: int = 8099) -> int | None:
     for port in range(first, last + 1):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # As the server binds (uvicorn): a port whose last connections are
+            # still closing (TIME_WAIT) is free; one something listens on isn't (1.85.0).
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
             except OSError:

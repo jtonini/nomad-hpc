@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  STEPS, firstAnswers, fixLine, here, keyFromHash, markOf, matchesFor, notReady, peopleOf,
+  STEPS, consoleAt, earlierLines, firstAnswers, fixLine, here, keyFromHash, markOf, matchesFor,
+  notReady, peopleOf,
   problems, signedIn, siteFor, toSend, toggled, words,
 } from './setup.js'
 
@@ -89,4 +90,48 @@ test('what is sent, and what stops a step', () => {
 test('a link on this page\'s own address', () => {
   assert.equal(here('http://localhost:8000/welcome#abc', 'http://127.0.0.1:8000/'), 'http://127.0.0.1:8000/welcome#abc')
   assert.equal(here('not a link', 'x'), 'not a link')
+})
+
+test("the Console's own address, when the setup ran beside it (1.85.0)", () => {
+  assert.equal(consoleAt('http://localhost:8001', 8000), 'http://localhost:8000')
+  assert.equal(consoleAt('http://localhost:8000/', 8000), 'http://localhost:8000')
+  assert.equal(consoleAt('http://localhost:8000', undefined), 'http://localhost:8000')
+  assert.equal(consoleAt('http://127.0.0.1:8001', '8002'), 'http://127.0.0.1:8002')
+})
+
+test('what was there before, line by line (1.85.0)', () => {
+  assert.deepEqual(earlierLines(null, 'x'), [])
+  const lines = earlierLines({
+    config: 'lab', lab: 'Smith Lab', written: '2026-12-01 14:03', left_out: ['[usernames]'],
+    roles: [['kim', 'operator']], db: 'smithlab.db', db_size: '3.1 MB', console_port: 8000,
+    console_up: true, demo: '/home/pat/nomad-demo',
+  }, '/home/pat/.config/nomad/nomad.toml')
+  assert.equal(lines.length, 6)
+  assert.match(lines[0], /^Smith Lab's settings from 2026-12-01 14:03: replaced only when you write/)
+  assert.match(lines[1], /\[usernames\]/)
+  assert.match(lines[2], /kim \(operator\)/)
+  assert.match(lines[3], /smithlab\.db, 3\.1 MB\): kept, and read on/)
+  assert.match(lines[4], /port 8000: it keeps running while you set up/)
+  assert.match(lines[5], /nomad-demo: apart from this/)
+  assert.deepEqual(earlierLines({ config: '', demo: '/home/pat/nomad-demo', left_out: [], roles: [] }, 'x').length, 1)
+  assert.match(earlierLines({ config: 'lab', console_port: 8000, console_up: false }, 'x')[1], /starts again on port 8000/)
+})
+
+test('a second setup starts from the first one too (1.85.0)', () => {
+  const hello = {
+    user: 'pat', host: 'labws1.example.edu',
+    earlier: { lab: 'Smith Lab', email: 'pat@example.edu', machines: ['labws1', 'labws9'],
+               nas: [['nas7', 'synology', ['/volume2']]] },
+  }
+  const a = firstAnswers({ lab_name: '', defaults: { machines: ['labws2'], nas: [], nas_kinds: {} } }, hello)
+  assert.equal(a.name, 'Smith Lab')
+  assert.equal(a.email, 'pat@example.edu')
+  assert.deepEqual(a.machines, ['labws2', 'labws9'])            // not this machine
+  assert.deepEqual(a.nas, ['nas7'])
+  assert.deepEqual(a.nas_kinds, { nas7: ['synology', ['/volume2']] })
+  // what it finds now wins for a name it found
+  const found = firstAnswers({ lab_name: 'Smith Lab (found)', defaults: { nas: ['nas7'], nas_kinds: { nas7: ['zfs', []] } } }, hello)
+  assert.equal(found.name, 'Smith Lab (found)')
+  assert.deepEqual(found.nas_kinds, { nas7: ['zfs', []] })
+  assert.equal(firstAnswers({}, { user: 'pat' }).name, '')
 })

@@ -270,6 +270,7 @@ def test_the_console_takes_the_port(tmp_path, monkeypatch):
     from nomad.console import serve as S
     from nomad.setup import web as W
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(W, "stop_consoles", lambda ports, wait=10.0: 0)      # none running (1.85.0)
     monkeypatch.setattr(S, "install_user_service", lambda *a, **k: True)
     assert W.start_console(tmp_path / "n.toml", PORT, echo=lambda t: None) == "systemd"
     # no lingering: the crontab's @reboot line, and a Console started now on its own
@@ -319,7 +320,7 @@ def test_nomad_init_web(tmp_path, monkeypatch):
     r = CliRunner().invoke(cli, ["init", "--web", "--system"])
     assert r.exit_code != 0 and "without --system" in r.output
     asked = {}
-    monkeypatch.setattr(W, "run", lambda cfg, data, port, echo=None: asked.update(cfg=cfg, port=port) or 0)
+    monkeypatch.setattr(W, "run", lambda cfg, data, port, echo=None, **kw: asked.update(cfg=cfg, port=port) or 0)
     r = CliRunner().invoke(cli, ["init", "--web", "--web-port", "8123"])
     assert r.exit_code == 0, r.output
     assert asked == {"cfg": tmp_path / ".config" / "nomad" / "nomad.toml", "port": 8123}
