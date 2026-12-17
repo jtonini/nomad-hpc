@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.84.2 (December 2026)
+
+- **Busy times' legend names the colour you see.** The busiest hour's
+  square is the brightest on the dark theme and the darkest on the light
+  one; the caption said "Darkest" on both.
+- **A workstation's "use the cluster" card for long, CPU-heavy runs** no
+  longer says "0 GB host" or "x headroom". It shows the peak against the
+  workstation's memory only when that is known, how many of its cores
+  were busy, and the room for your peak only when there is a figure for
+  it.
+- **A node drained for its memory** ("bad memory module", "bad DIMM",
+  "ECC errors", "Low RealMemory") is no longer called an out-of-memory
+  job. Its likely cause is the node's memory, and the steps say to check
+  the memory's error counts and the BMC's log, and to compare the memory
+  the node sees with what Slurm expects. "Out of memory" and "OOM" are
+  still a job's.
+
 ## v1.84.1 (December 2026)
 
 - **The corridor's parts fit a big site, and their pictures are their

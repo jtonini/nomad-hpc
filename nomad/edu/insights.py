@@ -1358,6 +1358,10 @@ def _build_compute_verdict(
 
     headline, _h, busy = max(stretches, key=lambda r: r[2])
     host_cores = headline.host_cores
+    # The workstation's own memory, when its readings have it: the card says
+    # "of N GB host" only then (it said "0 GB host" before 1.84.2).
+    mp_head = headline.dimensions.get("memory_pressure")
+    host_b = ((mp_head.raw or {}).get("host_total_bytes") or 0) if mp_head is not None else 0
     longest = max(h for _fp, h, _c in stretches)
     # The programs' own memory (1.13.2); without it, memory.peak, which
     # counts the file cache too, as an upper bound: --mem is then generous,
@@ -1412,7 +1416,7 @@ def _build_compute_verdict(
         "host_cores": host_cores,
         "compute_hours": round(hours, 1),
         "peak_gb": peak_gb,
-        "host_gb": 0.0,
+        "host_gb": round(host_b / 1024 ** 3, 1) if host_b > 0 else None,
         "span_hours": longest,
         "session_count": n,
         "target_cluster": target["cluster"],

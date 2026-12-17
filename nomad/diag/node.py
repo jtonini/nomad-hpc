@@ -193,19 +193,30 @@ def analyze_potential_causes(state: dict, history: list, jobs: list, failures: d
     # Check for drain reason
     reason = state.get('reason', '')
     if reason:
-        if 'oom' in reason.lower() or 'memory' in reason.lower():
+        r = reason.lower()
+        # Out of memory only when the reason says so. A reason that names the
+        # memory otherwise ("bad memory module", Slurm's own "Low RealMemory",
+        # a DIMM, ECC errors) is about the node's memory, not a job's (1.84.2:
+        # it was called out of memory before).
+        if 'oom' in r or 'out of memory' in r or 'out-of-memory' in r:
             causes.append({
                 'cause': 'Out of Memory (OOM)',
                 'confidence': 'high',
                 'detail': f'SLURM drain reason indicates memory issue: {reason}'
             })
-        elif 'gpu' in reason.lower():
+        elif 'gpu' in r:
             causes.append({
                 'cause': 'GPU Issue',
                 'confidence': 'high',
                 'detail': f'SLURM drain reason indicates GPU problem: {reason}'
             })
-        elif 'health' in reason.lower():
+        elif any(w in r for w in ('memory', 'dimm', 'ecc')):
+            causes.append({
+                'cause': 'Memory hardware',
+                'confidence': 'high',
+                'detail': f"The drain reason points to the node's memory, not to a job's: {reason}"
+            })
+        elif 'health' in r:
             causes.append({
                 'cause': 'Health Check Failed',
                 'confidence': 'high',
@@ -273,6 +284,10 @@ def generate_recommendations(causes: list, state: dict, failures: dict) -> list:
             recommendations.append('Check dmesg for OOM killer messages: dmesg | grep -i oom')
             recommendations.append('Review memory limits for jobs on this node')
             recommendations.append('Consider adding memory constraints to partition')
+
+        elif cause['cause'] == 'Memory hardware':
+            recommendations.append('Check the memory for errors: edac-util -s (or ras-mc-ctl --errors), and the BMC log: ipmitool sel list')
+            recommendations.append("Compare the memory the node sees (free -g) with RealMemory in slurm.conf")
 
         elif cause['cause'] == 'GPU Issue':
             recommendations.append('Check GPU status: nvidia-smi')

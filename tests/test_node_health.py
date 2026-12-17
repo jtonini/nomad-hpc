@@ -49,6 +49,27 @@ def test_a_drained_node_is_not_called_healthy():
     assert recs[-1].startswith("Resume node")
 
 
+def _cause(reason):
+    from nomad.diag.node import analyze_potential_causes
+    causes = analyze_potential_causes({"state": "IDLE+DRAIN", "reason": reason}, [], [], {})
+    return causes[0]["cause"]
+
+
+def test_a_memory_drain_reason_is_the_nodes_memory_not_a_jobs():
+    # 1.84.2: "bad memory module" was called Out of Memory (OOM).
+    for reason in ("bad memory module: a new one is on its way", "Low RealMemory", "bad DIMM",
+                   "ECC errors on B2"):
+        assert _cause(reason) == "Memory hardware", reason
+    for reason in ("OOM", "node ran out of memory", "out-of-memory killer"):
+        assert _cause(reason) == "Out of Memory (OOM)", reason
+    assert _cause("GPU ECC errors") == "GPU Issue"
+    assert _cause("Kill task failed") == "Admin Drain"
+    recs = generate_recommendations([{"cause": "Memory hardware", "confidence": "high", "detail": ""}],
+                                    {"state": "IDLE+DRAIN"}, {})
+    assert any("edac-util" in r for r in recs) and not any("dmesg | grep -i oom" in r for r in recs)
+    assert recs[-1].startswith("Resume node")
+
+
 def test_no_cause_found_on_an_unavailable_node():
     recs = generate_recommendations(
         [{"cause": "No obvious issues detected", "confidence": "low", "detail": ""}],

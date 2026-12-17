@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Loader2, CalendarClock, ChevronRight } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
+import { useTheme } from '@/hooks/useTheme'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
 import { busyLink, busyLinkWords } from '@/lib/dashLinks'
@@ -124,6 +125,10 @@ function peaks(m) {
 
 function WeekGrid({ grid, label, unit }) {
   const [cell, setCell] = useState(null)
+  // The busier the hour, the stronger its square's colour: brighter on the
+  // dark theme, darker on the light one, so the legend names the one shown.
+  const { theme } = useTheme()
+  const strongest = theme === 'light' ? 'Darkest' : 'Brightest'
   const known = grid.flat().filter((v) => v != null)
   const top = Math.max(0, ...known)
   if (!known.length) return <p className="text-sm text-muted-foreground">Nothing recorded in this window.</p>
@@ -163,7 +168,7 @@ function WeekGrid({ grid, label, unit }) {
       </div>
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground min-h-[1rem]">
-        {cell ? say(cell[0], cell[1]) : `Darkest = ${num(top, 1)}${unit}; dashed = not recorded. Tap an hour for its figure.`}
+        {cell ? say(cell[0], cell[1]) : `${strongest} = ${num(top, 1)}${unit}; dashed = not recorded. Tap an hour for its figure.`}
       </p>
     </div>
   )

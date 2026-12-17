@@ -58,6 +58,14 @@ def test_one_long_heavy_run_is_advised_onto_the_cluster():
     assert "about 14 of labws1's 16 cores" in issue.rationale
 
 
+def test_the_card_names_the_workstations_memory_only_when_known():
+    # The card read "Peak 8 GB / 0 GB host" before 1.84.2.
+    assert _build_cluster_promotion_verdict([fp(14, 60)], TIERS).context["host_gb"] == 64
+    unknown = _build_cluster_promotion_verdict([fp(14, 60, host_gb=0)], TIERS)
+    assert unknown is not None and unknown.context["host_gb"] is None
+    assert unknown.context["headroom_ratio"] is None
+
+
 def test_two_half_day_runs_add_up():
     issue = _build_cluster_promotion_verdict([fp(10, 13, epoch=1), fp(9, 13, epoch=2)], TIERS)
     assert issue is not None and "26 hours (2 sessions" in issue.rationale

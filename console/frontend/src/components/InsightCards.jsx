@@ -67,6 +67,11 @@ function CopyButton({ text }) {
   )
 }
 
+// A size in GB as people read it: "0.4 GB" under 10, whole GB above.
+function gbText(gb) {
+  return gb < 10 ? `${Number(gb).toFixed(1)} GB` : `${Math.round(gb)} GB`
+}
+
 // Humanize a queue wait (mirrors the CLI's _format_wait): min / hours / days.
 function formatWait(hours) {
   if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`
@@ -93,10 +98,20 @@ export function VerdictCard({ issue }) {
 
           {/* Stat row */}
           <div className="flex flex-wrap gap-4 mt-2 mb-3 text-xs text-muted-foreground">
+            {/* The host's memory only when it is known (a compute verdict
+                may not have it: it showed "0 GB host" before 1.84.2). */}
             {ctx.peak_gb != null && (
               <span className="inline-flex items-center gap-1.5">
                 <HardDrive className="h-3.5 w-3.5" />
-                Peak {Math.round(ctx.peak_gb)} GB / {Math.round(ctx.host_gb)} GB host
+                {ctx.host_gb > 0
+                  ? `Peak ${gbText(ctx.peak_gb)} / ${gbText(ctx.host_gb)} host`
+                  : `Memory peak ${gbText(ctx.peak_gb)}`}
+              </span>
+            )}
+            {ctx.busy_cores != null && ctx.host_cores > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <Server className="h-3.5 w-3.5" />
+                About {Math.round(ctx.busy_cores)} of {ctx.host_cores} cores busy
               </span>
             )}
             {ctx.span_hours != null && (
@@ -136,7 +151,9 @@ export function VerdictCard({ issue }) {
                   {ctx.target_cluster} · {Math.round(ctx.target_memory_gb)} GB
                   {ctx.target_partition ? ` · ${ctx.target_partition}` : ''}
                 </span>
-                <span className="text-emerald-400 font-medium">{ctx.headroom_ratio}x headroom</span>
+                {ctx.headroom_ratio != null && (
+                  <span className="text-emerald-400 font-medium">room for {ctx.headroom_ratio}× your peak</span>
+                )}
               </div>
               {ctx.sbatch_snippet && (
                 <div className="rounded-md border border-border bg-background/60 overflow-hidden">
