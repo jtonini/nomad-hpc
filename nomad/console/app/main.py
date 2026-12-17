@@ -88,6 +88,18 @@ async def _view_as_read_only(request: Request, call_next):
     return await call_next(request)
 
 
+# A demo (1.87.0) never reaches past its made-up world, whatever its settings
+# say: anyone may sign in to it (core/demo_guard.py).
+@app.middleware("http")
+async def _demo_stays_a_demo(request: Request, call_next):
+    if settings.DEMO:
+        from nomad.console.app.core.demo_guard import NOT_IN_DEMO, refused
+        if refused(request.method, request.url.path):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"detail": NOT_IN_DEMO})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -247,6 +259,14 @@ class _BuiltAssets(StaticFiles):
 
 def _index():
     return FileResponse(str(_DIST / "index.html"), headers={"Cache-Control": _ALWAYS_CHECK})
+
+
+# A hub's /demo (1.87.0): each visitor from campus, a demo of their own, when
+# [console.demo] says so; and whether the sign-in page offers it. Before the
+# pages' catch-all. Not in a demo itself.
+if not settings.DEMO:
+    from nomad.console import demo_visits as _demo_visits
+    app.include_router(_demo_visits.router())
 
 
 if _DIST.exists():

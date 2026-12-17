@@ -7,6 +7,7 @@
 // written before "Write it"; then the Console takes this address's place.
 // In the demo (1.74.0) the same pages walk through it on the demo's made-up
 // machines (nomad.setup.tryout): hello says demo, and nothing is written.
+import { here } from '@/lib/base'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, CircleAlert, CircleDashed, Copy, FlaskConical,
@@ -28,7 +29,7 @@ function theKey() {
     if (taken) sessionStorage.setItem(STORE, taken)
     else taken = sessionStorage.getItem(STORE) || ''
   } catch { /* a page that can't keep it asks for the link again on reload */ }
-  if (window.location.hash) window.history.replaceState(null, '', '/setup')
+  if (window.location.hash) window.history.replaceState(null, '', here('/setup'))
   return taken
 }
 

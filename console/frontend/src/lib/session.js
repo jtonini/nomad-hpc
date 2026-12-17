@@ -1,3 +1,4 @@
+import { here } from './base.js'
 import { noteActivity, noteSession } from './sessionKeeper.js'
 import { dropAllDrafts } from './drafts.js'
 
@@ -103,7 +104,7 @@ export async function startPiView(to = '/lab?tab=members') {
   keepOwn()
   localStorage.setItem('nomad_token', data.token)
   localStorage.setItem('nomad_user', JSON.stringify({ ...data.user, view_as_until: data.until * 1000 }))
-  window.location.assign(inApp(to) ? to : '/home')
+  window.location.assign(here(inApp(to) ? to : '/home'))
 }
 
 // See the Console as a lower role sees it (fix 119); Back to my full view
@@ -113,7 +114,7 @@ export async function startRoleView(role, to = '/home') {
   keepOwn()
   localStorage.setItem('nomad_token', data.token)
   localStorage.setItem('nomad_user', JSON.stringify({ ...data.user, view_as_until: data.until * 1000 }))
-  window.location.assign(inApp(to) ? to : '/home')
+  window.location.assign(here(inApp(to) ? to : '/home'))
 }
 
 // What a control that would change something says while viewing as someone.
@@ -127,7 +128,7 @@ export async function startViewAs(username, to = '/home', { asPi = false } = {})
   localStorage.setItem('nomad_token', data.token)
   const until = data.until ? data.until * 1000 : Date.now() + data.expires_minutes * 60000
   localStorage.setItem('nomad_user', JSON.stringify({ ...data.user, view_as_until: until }))
-  window.location.assign(inApp(to) ? to : '/home')
+  window.location.assign(here(inApp(to) ? to : '/home'))
 }
 
 // A new sign-in (a password, campus sign-in, the demo's): nobody's session
@@ -169,7 +170,7 @@ export function backToOwnView() {
   const from = localStorage.getItem(OWN_PAGE)
   if (!restoreOwnSession()) return false
   localStorage.removeItem(OWN_PAGE)
-  window.location.assign(inApp(from) ? from : '/settings')
+  window.location.assign(here(inApp(from) ? from : '/settings'))
   return true
 }
 
@@ -197,7 +198,7 @@ export async function signOut(options) {
   dropAllDrafts()                       // unsaved script changes go with a sign-out (fix 78)
   const back = sitePath(after)
   if (back) {
-    window.location.assign(back)
+    window.location.assign(here(back))
   } else {
     window.location.reload()
   }

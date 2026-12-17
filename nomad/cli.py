@@ -149,6 +149,12 @@ def cli(ctx: click.Context, config_path: str, verbose: bool) -> None:
     if replaced is not None:
         logging.getLogger(__name__).debug("SHELL=%r can't run ssh's ProxyJump; using /bin/sh", replaced)
 
+    # A visitor's demo (1.87.0) reads its own copy's nomad.toml, never the
+    # hub's: it runs as an account that is to hold nothing else.
+    if ctx.invoked_subcommand == 'demo-visit' and config_path is None:
+        ctx.obj.update(config={}, config_path=None, config_target='', config_error=None)
+        return
+
     # Try to load config, but don't fail if not found
     if config_path is None:
         config_path = resolve_config_path()
@@ -7406,6 +7412,29 @@ def demo(jobs, days, seed, port, demo_dir, as_is, dashboard, no_launch, console_
 # EDU COMMANDS
 # =============================================================================
 
+@cli.command('demo-visit', hidden=True)
+@click.option('--port', type=click.IntRange(1024, 65535), help="Its port, on 127.0.0.1")
+@click.option('--minutes', type=click.IntRange(5, 480), default=60, show_default=True, help='At most this long')
+@click.option('--idle', type=click.IntRange(2, 120), default=20, show_default=True,
+              help='Ended when its visitor has been gone this long')
+@click.option('--instance', metavar='PORT-MINUTES-IDLE',
+              help="All three at once: the systemd unit's instance (nomad-demo-visit@%i)")
+def demo_visit_command(port, minutes, idle, instance):
+    """One visitor's demo, for a hub's /demo (1.87.0): a fresh copy of this
+    account's template demo, on 127.0.0.1:PORT until the visitor has gone.
+    The hub's Console starts it as a systemd unit that runs it as an
+    account of its own (nomad-demo)."""
+    from nomad import demo_visit as DV
+    if instance is not None:
+        try:
+            port, minutes, idle = DV.parse_instance(instance)
+        except ValueError as e:
+            raise click.BadParameter(str(e), param_hint="--instance")
+    elif port is None:
+        raise click.UsageError("give --port, or --instance PORT-MINUTES-IDLE")
+    raise SystemExit(DV.visit(port, minutes=minutes, idle=idle, echo=click.echo))
+
+
 @cli.command('app')
 @click.option('--no-browser', is_flag=True, help="Don't open the browser; only print the page's link")
 @click.pass_context
@@ -7534,6 +7563,52 @@ def console_service(ctx, host, port, apply):
     if not S.install_user_service(path, host, port, echo=click.echo):
         click.echo("\nAdd this line to the account's crontab (crontab -e) so the Console starts at boot:\n")
         click.echo("  " + S.cron_line(path, host, port))
+
+
+@console.command('demo-files')
+@click.option('--account', default='nomad-demo', show_default=True,
+              help="The account the visitors' demos run as: one that holds nothing else.")
+@click.option('--console-account', default=None,
+              help="The account the Console runs as (default: this one).")
+@click.option('--print', 'only', type=click.Choice(['unit', 'polkit']),
+              help='Print that file alone, to write it where it goes.')
+def console_demo_files(account, console_account, only):
+    """The files a Console's /demo needs, for root to put in place (1.87.0).
+
+    A Console at a web address can offer people on campus a demo of their
+    own ([console.demo]). Each visitor's demo is a systemd unit that runs it
+    as ACCOUNT, an account that holds nothing else, with no network but this
+    machine's own; one polkit rule lets the Console's account start those
+    units and nothing else. This shows both files and the commands that put
+    them in place; it changes nothing.
+    """
+    import getpass
+
+    from nomad.console import demo_visits as D
+    console_account = console_account or getpass.getuser()
+    for name, what in ((account, '--account'), (console_account, '--console-account')):
+        if not D._account_name(name):
+            raise click.BadParameter(f"{name!r} isn't an account's name", param_hint=what)
+    nomad_bin = D.nomad_script()
+    if len(nomad_bin) != 1:
+        raise click.ClickException("this Python has no nomad command beside it: run the one the Console runs")
+    unit, rule = D.unit_file(nomad_bin[0], account), D.polkit_rule(console_account)
+    if only:
+        click.echo(unit if only == 'unit' else rule, nl=False)
+        return
+    me = f"cd / && sudo -u {console_account} -H {nomad_bin[0]} console demo-files"
+    click.echo("As root:\n")
+    click.echo(f"  id {account} || useradd --system --create-home --home-dir /var/lib/{account} "
+               f"--shell /sbin/nologin {account}")
+    click.echo(f"  chmod 700 /var/lib/{account}")
+    click.echo(f"  {me} --account {account} --print unit > /etc/systemd/system/{D.UNIT}@.service")
+    click.echo(f"  {me} --account {account} --print polkit > /etc/polkit-1/rules.d/50-nomad-demo.rules")
+    click.echo("  systemctl daemon-reload")
+    click.echo(f"\n/etc/systemd/system/{D.UNIT}@.service:\n")
+    click.echo(unit)
+    click.echo("/etc/polkit-1/rules.d/50-nomad-demo.rules:\n")
+    click.echo(rule)
+    click.echo("Then [console.demo] in the Console's nomad.toml (enabled = true, campus = [...]), and restart it.")
 
 
 @console.command('launch')

@@ -9,6 +9,7 @@
 // an administrator's preview, signed in as usual. It reads /api/display
 // every pulse_seconds, and loads itself again every few hours, so a screen
 // left on for weeks picks up a new Console.
+import { here } from '@/lib/base'
 import { useEffect, useRef, useState } from 'react'
 import { DisplayScreen } from '@/components/display/DisplayScreen'
 import { keyFrom } from '@/lib/display'
@@ -111,7 +112,7 @@ export default function DisplayPage() {
       <Message title="The corridor display">
         {problem.status === 403
           ? 'Only administrators can preview the display in the Console.'
-          : <>Open this page with the display's key, or <a href="/" style={{ color: '#a5b4fc' }}>sign in to the Console</a> as
+          : <>Open this page with the display's key, or <a href={here('/')} style={{ color: '#a5b4fc' }}>sign in to the Console</a> as
             an administrator to preview it.</>}
       </Message>
     )

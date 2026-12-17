@@ -279,3 +279,76 @@ With nginx, the same is a `server` block listening on 443 with
 
 Keep the tunnel's sshd settings above for the machine's other users: the web
 address doesn't need them, and they don't get in its way.
+
+## A demo from the sign-in page (1.87.0)
+
+A Console at a web address can let people on campus try NØMAÐ before they
+have an account. The sign-in page then has one quiet line under its button,
+*Curious? Try a demo with made-up people.*, shown only to visitors from
+campus. It opens `/demo/` on the same address: each visitor gets a demo of
+their own (made-up people, labs and machines), signs in as any of its people
+with no password, and is told in a corner that it is a demo, with a link to
+leave it. Nothing a visitor does reaches anyone else's demo or the real
+Console: the demo keeps its own sign-in apart, in the same browser too.
+
+Each visitor's demo is a fresh copy, started for them and removed when they
+leave, after they have been away for a while, or after an hour at most. When
+as many visitors are in as the settings allow, the next one is asked to try
+again in a few minutes.
+
+### Two walls
+
+- **An account that holds nothing.** Each visitor's demo is a systemd unit
+  of its own that runs it as an account of its own (`nomad-demo` here),
+  with no keys, no sudo, no access to nomad's data, no network but the
+  machine's own `127.0.0.1`, and a home folder that holds only the demos.
+  One polkit rule lets the Console's account start those units, and
+  nothing else. (Not sudo: the Console's service is set so that nothing it
+  starts gains privileges, which sudo can't run under.)
+- **A demo stays a demo.** Whatever its settings say, a demo refuses what
+  would reach past its made-up world: running actions or commands on
+  machines, Admin > Shell, My files and copying files, sending jobs, adding
+  or changing clusters, applying condo changes, opening issues or writing to
+  support, and the training jobs. What the demo's stories use (asking for an
+  account, approving it, help requests) stays.
+
+### Turning it on
+
+`nomad console demo-files`, run as the Console's account, shows the two
+files and the commands that put them in place; it changes nothing. As root,
+on the machine the Console runs on (here the Console's account is `nomad`
+and nomad is in `/opt/nomad/venv`, as in [a system install](installation.md)):
+
+```bash
+id nomad-demo || useradd --system --create-home --home-dir /var/lib/nomad-demo --shell /sbin/nologin nomad-demo
+chmod 700 /var/lib/nomad-demo
+cd / && sudo -u nomad -H /opt/nomad/venv/bin/nomad console demo-files --print unit > /etc/systemd/system/nomad-demo-visit@.service
+cd / && sudo -u nomad -H /opt/nomad/venv/bin/nomad console demo-files --print polkit > /etc/polkit-1/rules.d/50-nomad-demo.rules
+systemctl daemon-reload
+```
+
+The first is the unit each visit runs as, `nomad-demo-visit@PORT-MINUTES-IDLE.service`;
+the second lets the Console's account start those, and only those. Then,
+in the Console's nomad.toml:
+
+```toml
+[console.demo]
+enabled = true
+campus = ["192.0.2.0/24"]         # campus's own address ranges; private addresses (a VPN's, often) count too
+visitors = 6                      # at once, at most
+minutes = 60                      # each, at most
+idle = 20                         # ended when its visitor has been away this long
+# unit = "nomad-demo-visit"       # the template unit above; "" runs the demos as the Console's own
+#                                 # account, for trying this on your own computer only
+```
+
+and restart the Console. The first visitor's demo takes about half a minute
+to make; later ones copy it in a moment. It is made afresh when it is more
+than 45 minutes old, so that its machines look busy now.
+
+The Console decides who is on campus by the address the web server in front
+of it passes on (`X-Forwarded-For`, which the Console trusts from
+`127.0.0.1` only). A visitor's demo, with whatever they did in it, is
+removed when the visit ends; what the demos say is in the journal
+(`journalctl -u 'nomad-demo-visit@*'`). To turn the demo off, set
+`enabled = false` and restart.

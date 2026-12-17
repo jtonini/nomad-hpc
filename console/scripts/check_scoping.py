@@ -83,6 +83,12 @@ POLICY = [
     # session as that role (part 3 checks a viewer is refused, and that an
     # administrator's viewer view is refused staff pages and ends for good).
     ({"POST"}, r"^/api/auth/role-view$", OPERATOR),
+    # A hub's /demo (nomad 1.87.0, [console.demo]): whether the sign-in page
+    # offers it (yes or no, from the caller's address); the visitor's own demo
+    # of made-up people, from campus addresses only, and leaving it. Nothing
+    # of the Console's own is reached (part 3 sees no names there).
+    ({"GET"}, r"^/api/auth/demo-offer$", OPEN),
+    (ANY, r"^/demo(/_end|/\{path\})?$", OPEN),
     # The institution's name and logo for the sign-in page ([console.branding]).
     ({"GET"}, r"^/api/branding(/logo)?$", OPEN),
     # The page off-campus visitors see instead, built for IT to serve.

@@ -338,7 +338,8 @@ async def _send_end(ws: WebSocket, session: S.ShellSession):
 
 @ws_router.websocket("/ws")
 async def terminal(ws: WebSocket):
-    if not _same_origin(ws):
+    from nomad.console.app.core.config import settings as _settings
+    if not _same_origin(ws) or _settings.DEMO:   # a demo has no Shell, whatever it is set to (1.87.0)
         await ws.close(code=1008)                # before accepting: the handshake is refused (403)
         return
     await ws.accept()

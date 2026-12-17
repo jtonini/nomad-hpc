@@ -5,6 +5,7 @@
 // set up in nomad.toml ([console.display], read as the Console reads it),
 // and how to put it on the screen. The settings are changed in nomad.toml;
 // display_settings.py turns it on and makes its key.
+import { here } from '@/lib/base'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, ExternalLink, AlertTriangle, CheckCircle2, CircleOff } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
@@ -76,7 +77,7 @@ export function CorridorPage() {
                   : 'Off: only administrators can open it, to preview it.'}
             </span>
           </div>
-          <a href="/display" target="_blank" rel="noopener"
+          <a href={here('/display')} target="_blank" rel="noopener"
              className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">
             Open full screen <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>

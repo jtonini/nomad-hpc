@@ -290,8 +290,16 @@ class _Node:
         if not all(n <= cap for n, cap in zip(need, self.cap)):
             return None
         used = list(self.base)
-        at = t0 if self._fits(used, need) else None
         i, ev = 0, self.events
+        # What holds the node at t0 (1.87.0: a moment before t0 was taken
+        # too, where room came and went before it, so a start delay could
+        # be lost).
+        while i < len(ev) and ev[i][0] <= t0:
+            used[0] += ev[i][1]
+            used[1] += ev[i][2]
+            used[2] += ev[i][3]
+            i += 1
+        at = t0 if self._fits(used, need) else None
         while i < len(ev):
             when = ev[i][0]
             if at is not None and when >= at + run:
@@ -345,6 +353,7 @@ def plan(n_jobs: int | None, days: int, now: datetime, seed: int | None = None) 
     drain_node, _reason = DRAINED
     if drain_node in nodes:
         nodes[drain_node].no_start_after = now - timedelta(hours=26)
+    starts: set = set()
     for j in jobs:
         for nd in nodes.values():
             nd.forget_before(j.submit)
@@ -368,9 +377,27 @@ def plan(n_jobs: int | None, days: int, now: datetime, seed: int | None = None) 
         # Slurm starts a job a few seconds after the scheduler finds it room:
         # room for its whole run from then, which may be a little later still
         # when the next job held the node right after (1.86.0: it ran over).
-        t = nd.earliest(t + timedelta(seconds=rnd.randint(2, 40)), need, run)
+        asked_at = t + timedelta(seconds=rnd.randint(2, 40))
+        t = nd.earliest(asked_at, need, run)
+        # Room it waited for (the node was full then): started a few seconds
+        # after that room came too, each job its own few (1.87.0: two jobs
+        # waiting for the same room started, and hit their limits, together).
+        # From the job's own submit time, so that the rest of the demo stays
+        # as its seed makes it.
+        for _ in range(4):
+            if t is None or t == asked_at:
+                break
+            sent = j.submit.hour * 3600 + j.submit.minute * 60 + j.submit.second
+            asked_at = t + timedelta(seconds=2 + (sent * 7 + j.run_s) % 39)
+            t = nd.earliest(asked_at, need, run)
+        # No two jobs start at the same second, as the database keeps it (two
+        # that did would also hit the same time limit together): one a
+        # second later, where it fits.
+        while t is not None and t.replace(microsecond=0) in starts:
+            t = nd.earliest(t + timedelta(seconds=1), need, run)
         if t is None:
             continue                       # the node took no more jobs from then (drained)
+        starts.add(t.replace(microsecond=0))
         end = t + run
         nd.hold(t, end, need)
         j.start, j.node = t, nd.name

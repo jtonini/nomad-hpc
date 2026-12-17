@@ -3,6 +3,7 @@
 // /welcome#TOKEN (fix 151): someone invited sets their own password, once.
 // Shown without signing in. The token is taken from the address and the
 // address cleaned at once, so it isn't left in the bar or the history.
+import { here } from '@/lib/base'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2 } from 'lucide-react'
 import { passwordProblem, tokenFromHash, untilWords } from '@/lib/invites'
@@ -76,7 +77,7 @@ export function WelcomePage() {
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Your password is set, {done}.
               </p>
               <p className="text-muted-foreground">Sign in with your username and the password you just chose.</p>
-              <a href="/" className="block w-full rounded-md bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600">
+              <a href={here('/')} className="block w-full rounded-md bg-brand-500 px-4 py-2.5 text-center text-sm font-medium text-white hover:bg-brand-600">
                 Sign in
               </a>
             </div>

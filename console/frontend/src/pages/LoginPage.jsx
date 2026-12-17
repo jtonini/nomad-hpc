@@ -1,3 +1,4 @@
+import { here } from '@/lib/base'
 import { useEffect, useRef, useState } from 'react'
 import { useWords } from '@/hooks/useWords'
 import { cap } from '@/lib/words'
@@ -76,7 +77,7 @@ function useSsoReturn(setError) {
           sessionStorage.removeItem('nomad_after_signin')
           after = sitePath(want) || '/'
         } catch { /* Home */ }
-        window.location.replace(after)
+        window.location.replace(here(after))
       })
       .catch((err) => { setError(err.message); setFinishing(false) })
   }, [setError])
@@ -97,6 +98,7 @@ export function LoginPage({ onLogin }) {
   const [logoFailed, setLogoFailed] = useState(false)
   const finishing = useSsoReturn(setError)
   const leaving = useRef(false)
+  const [offer, setOffer] = useState(null)
   const { theme } = useTheme()
 
   useEffect(() => {
@@ -109,6 +111,11 @@ export function LoginPage({ onLogin }) {
       .then((r) => (r.ok ? r.json() : null))
       .then(setBrand)
       .catch(() => setBrand(null))
+    // The hub's demo for visitors from campus (1.87.0), when it is on: one quiet line.
+    fetch(`${API}/auth/demo-offer`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setOffer(d?.offer ? d.url : null))
+      .catch(() => setOffer(null))
   }, [])
 
   // A logo drawn for white paper sits on a white plate in the dark theme,
@@ -275,7 +282,7 @@ export function LoginPage({ onLogin }) {
                   ))}
                 </ul>
                 {status.demo_setup && (
-                  <a href={status.demo_setup}
+                  <a href={here(status.demo_setup)}
                      className="flex items-start gap-3 rounded-md border border-brand-500/50 bg-brand-500/5 px-3 py-2.5 hover:bg-brand-500/10">
                     <Wrench className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" aria-hidden="true" />
                     <span>
@@ -362,6 +369,12 @@ export function LoginPage({ onLogin }) {
               <p className="text-sm text-muted-foreground">
                 Sign-in is not available from this address right now. If this keeps happening, tell
                 the Console's administrator.
+              </p>
+            )}
+
+            {offer && !demo && (
+              <p className="pt-1 text-center text-xs text-muted-foreground/70">
+                Curious? <a href={offer} className="underline-offset-2 hover:text-muted-foreground hover:underline">Try a demo</a> with made-up people.
               </p>
             )}
           </div>

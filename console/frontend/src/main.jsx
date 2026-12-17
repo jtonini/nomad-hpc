@@ -1,3 +1,5 @@
+// First: under /demo, the pages' API calls, router and keeping (1.87.0).
+import { BASE, here, route } from './lib/base'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -83,7 +85,7 @@ window.addEventListener('storage', (e) => {
   if (e.key !== 'nomad_token' && e.key !== null) return
   // The same session renewed in another tab (fix 77): nothing to show anew.
   if (e.key === 'nomad_token' && e.newValue && sessionOf(e.oldValue) === sessionOf(e.newValue)) return
-  if (viewingAtLoad && !viewingAs() && localStorage.getItem('nomad_token')) window.location.assign('/settings')
+  if (viewingAtLoad && !viewingAs() && localStorage.getItem('nomad_token')) window.location.assign(here('/settings'))
   else window.location.reload()
 })
 
@@ -96,18 +98,33 @@ const SetupPage = React.lazy(() => import('./pages/SetupPage'))
 // nomad app (1.86.0): NØMAÐ's app, from its icon, serves /app alone.
 const AppPage = React.lazy(() => import('./pages/AppPage'))
 
+// A visitor's demo (1.87.0): a quiet mark, in a corner, that this is one.
+// Leaving frees the visitor's copy for the next (it ends by itself too).
+const leaveDemo = async (e) => {
+  e.preventDefault()
+  try { await fetch('/demo/_end', { method: 'POST', credentials: 'same-origin' }) } catch { /* it ends by itself */ }
+  window.location.assign('/')
+}
+
+const DemoMark = () => (
+  <div className="fixed bottom-3 right-3 z-50 rounded-full border border-border bg-card/90 px-3 py-1 text-xs text-muted-foreground shadow-sm backdrop-blur">
+    A demo, with made-up people · <a href="/" onClick={leaveDemo} className="underline hover:text-foreground">leave it</a>
+  </div>
+)
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {window.location.pathname === '/display' ? (
+    {route() === '/display' ? (
       <React.Suspense fallback={null}><DisplayPage /></React.Suspense>
-    ) : window.location.pathname === '/setup' ? (
+    ) : route() === '/setup' ? (
       <ThemeProvider><React.Suspense fallback={null}><SetupPage /></React.Suspense></ThemeProvider>
-    ) : window.location.pathname === '/app' ? (
+    ) : !BASE && window.location.pathname === '/app' ? (
       <ThemeProvider><React.Suspense fallback={null}><AppPage /></React.Suspense></ThemeProvider>
     ) : (
-      <BrowserRouter>
+      <BrowserRouter basename={BASE || undefined}>
         <ThemeProvider>
           <App />
+          {BASE && <DemoMark />}
         </ThemeProvider>
       </BrowserRouter>
     )}

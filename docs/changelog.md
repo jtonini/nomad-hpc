@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.87.0 (December 2026)
+
+- **A demo from the sign-in page.** A Console at a web address can offer
+  people on campus a demo of their own: one quiet line under the sign-in
+  button (*Curious? Try a demo with made-up people.*), shown only to
+  visitors from the campus's addresses. It opens `/demo/` on the same
+  address, where each visitor gets a fresh copy of the demo, signs in as any
+  of its people, and sees in a corner that it is a demo, with a link to
+  leave it. A visit ends when its visitor leaves, has been away for a while,
+  or after an hour at most, and its copy is removed. The demo keeps its own
+  sign-in apart from the real Console's, in the same browser too. Off unless
+  `[console.demo]` turns it on; see
+  [Console access: a demo from the sign-in page](console.md#a-demo-from-the-sign-in-page-1870).
+- **The visitors' demos run as an account that holds nothing** (`nomad-demo`):
+  each is a systemd unit of its own, with no network but the machine's own
+  127.0.0.1, which one polkit rule lets the Console start and nothing else.
+  `nomad console demo-files` shows both files and how to put them in place.
+  The demos never read the hub's own nomad.toml.
+- **A demo stays a demo.** Whatever its settings say, a demo now refuses
+  what would reach past its made-up world: actions and commands on
+  machines, Admin > Shell, My files, sending jobs, adding or changing
+  clusters, applying condo changes, opening issues or writing to support,
+  and the training jobs. The demo's stories are unchanged.
+- **The demo's jobs never start at the same second.** Built at some times
+  of day, two of the demo's jobs started at the same second and hit their
+  time limits together (a test caught it now and then). A job that waited
+  for room now starts a few seconds after the room comes, as with Slurm,
+  and no two start together.
+
 ## v1.86.1 (December 2026)
 
 - **The demo on Windows, for real.** On GitHub's Windows machine (1.86.0's

@@ -399,6 +399,8 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
         from nomad.demo_schedule import layout
         caps = {n["name"]: (n["cores"], n["memory_gb"] * 1024, n["gpus"]) for n in layout()}
         again = random.Random(f"{seed}:room")     # the next tries: the rest of the cast draws as before
+        # Nor at a second another job starts (1.87.0: two would hit the same time limit together).
+        taken = {r[0][:19] for r in conn.execute("SELECT start_time FROM jobs WHERE start_time IS NOT NULL")}
         for jid, site, sub, start, end, node, c, m, g in conn.execute(
                 "SELECT job_id, cluster, submit_time, start_time, end_time, node_list, req_cpus, req_mem_mb, "
                 "req_gpus FROM jobs WHERE end_time > ?", (now.isoformat(),)).fetchall():
@@ -413,9 +415,10 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                 lands = now - timedelta(minutes=10) - (room * pick if room > timedelta(0) else timedelta(0))
                 back = t_end - lands
                 there = [(datetime.fromisoformat(t) - back).isoformat() if t else t for t in (sub, start, end)]
-                if not node or not there[1] or _room(conn, node, datetime.fromisoformat(there[1]),
-                                                     datetime.fromisoformat(there[2]), (c or 0, m or 0, g or 0),
-                                                     jid, caps):
+                if not node or not there[1] or (
+                        there[1][:19] not in taken
+                        and _room(conn, node, datetime.fromisoformat(there[1]), datetime.fromisoformat(there[2]),
+                                  (c or 0, m or 0, g or 0), jid, caps)):
                     moved = there
                     break
             if moved is None:
@@ -426,6 +429,9 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
                 continue
             conn.execute("UPDATE jobs SET submit_time = ?, start_time = ?, end_time = ? "
                          "WHERE job_id = ? AND cluster = ?", (*moved, jid, site))
+            if moved[1]:
+                taken.discard((start or "")[:19])
+                taken.add(moved[1][:19])
             if acct:
                 conn.execute("UPDATE job_accounting SET submit_time = ? WHERE job_id = ? AND cluster = ?",
                              (moved[0], jid, site))

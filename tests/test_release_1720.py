@@ -337,6 +337,8 @@ def test_without_the_consoles_packages_it_says_what_to_install(tmp_path, monkeyp
 
 def test_the_page_is_routed_before_the_console():
     main = (ROOT / "console" / "frontend" / "src" / "main.jsx").read_text()
-    assert "pathname === '/setup'" in main and "SetupPage" in main
+    # route(): the path under /demo too (1.87.0)
+    assert ("pathname === '/setup'" in main or "route() === '/setup'" in main) and "SetupPage" in main
     page = (ROOT / "console" / "frontend" / "src" / "pages" / "SetupPage.jsx").read_text()
-    assert "X-Nomad-Setup" in page and "replaceState(null, '', '/setup')" in page
+    assert "X-Nomad-Setup" in page
+    assert "replaceState(null, '', '/setup')" in page or "replaceState(null, '', here('/setup'))" in page
