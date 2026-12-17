@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.87.1 (December 2026)
+
+- **`nomad console demo-files` with a system Python.** Where pip puts the
+  `nomad` command away from its Python (a system Python: the command in
+  `/usr/local/bin`), 1.87.0 stopped and wrote no files. The unit now runs
+  that Python with `-m nomad.cli` instead, and the commands it shows do
+  the same. GitHub's Rocky Linux check is such a place, and failed on it.
+
 ## v1.87.0 (December 2026)
 
 - **A demo from the sign-in page.** A Console at a web address can offer

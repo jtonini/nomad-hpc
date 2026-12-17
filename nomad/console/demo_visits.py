@@ -155,8 +155,18 @@ def command(s: Settings, port: int) -> list:
 INSTANCE_RE = "[0-9]{4,5}-[0-9]{1,3}-[0-9]{1,3}"
 
 
-def unit_file(nomad: str, account: str = "nomad-demo", home: str | None = None) -> str:
-    """The template unit each visit runs as (/etc/systemd/system/UNIT@.service)."""
+def command_line(argv) -> str:
+    """A command for a unit's ExecStart, each word quoted where it needs it."""
+    if isinstance(argv, str):
+        return argv
+    return " ".join(f'"{a}"' if any(c.isspace() for c in a) else a for a in argv)
+
+
+def unit_file(nomad, account: str = "nomad-demo", home: str | None = None) -> str:
+    """The template unit each visit runs as (/etc/systemd/system/UNIT@.service).
+    NOMAD: this install's nomad, as nomad_script() gives it (its script, or
+    its Python with -m nomad.cli where pip put the script elsewhere)."""
+    nomad = command_line(nomad)
     home = home or f"/var/lib/{account}"
     hidden = not home.startswith(("/home/", "/root", "/run/user"))
     return "\n".join([

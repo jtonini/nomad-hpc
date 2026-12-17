@@ -7589,14 +7589,14 @@ def console_demo_files(account, console_account, only):
     for name, what in ((account, '--account'), (console_account, '--console-account')):
         if not D._account_name(name):
             raise click.BadParameter(f"{name!r} isn't an account's name", param_hint=what)
-    nomad_bin = D.nomad_script()
-    if len(nomad_bin) != 1:
-        raise click.ClickException("this Python has no nomad command beside it: run the one the Console runs")
-    unit, rule = D.unit_file(nomad_bin[0], account), D.polkit_rule(console_account)
+    # This install's nomad: its script, or its Python with -m nomad.cli where
+    # pip put the script elsewhere (1.87.1: /usr/local/bin with a system Python).
+    nomad_bin = D.command_line(D.nomad_script())
+    unit, rule = D.unit_file(D.nomad_script(), account), D.polkit_rule(console_account)
     if only:
         click.echo(unit if only == 'unit' else rule, nl=False)
         return
-    me = f"cd / && sudo -u {console_account} -H {nomad_bin[0]} console demo-files"
+    me = f"cd / && sudo -u {console_account} -H {nomad_bin} console demo-files"
     click.echo("As root:\n")
     click.echo(f"  id {account} || useradd --system --create-home --home-dir /var/lib/{account} "
                f"--shell /sbin/nologin {account}")
