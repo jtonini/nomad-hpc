@@ -35,7 +35,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import re
 import sqlite3
 import time

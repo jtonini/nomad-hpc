@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.86.0 (December 2026)
+
+- **The demo and its Console run on Windows.** The demo stopped while
+  making its database, and the Console didn't start, because parts of nomad
+  loaded Unix's account, group, file-lock and terminal modules as they
+  started. They load them now only where they are used, and the demo keeps
+  its own home folder on Windows too. Admin > Shell, which needs a Unix,
+  says it isn't available there. A check on Windows in GitHub makes the
+  demo, opens its pages, and runs the app and the icon on each release.
+- **NØMAÐ's app: `nomad app`.** A start page in the browser: **Try the
+  demo** (made and started for you), **Set up my lab** (`nomad init --web`,
+  opened in its own tab; on Windows, how to do it on one of the lab's Linux
+  machines), and **My Console** when the account has one. It stops by
+  itself ten minutes after its page is closed, and the demo with it. Its
+  page answers only to the computer's own address and to its key, which
+  reaches the browser through a file only the account can read.
+- **Its icon: `nomad shortcut`.** In the Start menu and on the desktop
+  (Windows), in `~/Applications` (macOS), in the menu (Linux); it opens the
+  app with no terminal window (`nomad-app`). `--remove` takes it away.
+- **`python -m nomad`** runs nomad where its command isn't on the PATH
+  (`py -m nomad shortcut` on Windows).
+- New page: [The App, and Windows](app.md), with two ways to install on
+  Windows from PowerShell.
+- **The demo's nodes never hold more than they have.** Built at some hours
+  of the day, a demo node held a few cores more than it has (36 of 32), for
+  two reasons: a job the generator let end after now was moved back in
+  time without looking at its node, and a job started a few seconds after
+  its room was found (as Slurm does) could run into the next one. A job is
+  moved back only to a moment its node had room for it, and a delayed start
+  looks for room again. The test that caught it failed now and then; it is
+  now run at the hours that showed each.
+
 ## v1.85.0 (December 2026)
 
 - **`nomad init --web` opens the browser by itself**, at the machine's own

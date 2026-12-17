@@ -39,6 +39,7 @@ nav:
   - Home: index.md
   - Getting Started:
     - Quick Start: quickstart.md
+    - The App, and Windows: app.md
     - Installation: installation.md
     - Setup Wizard: setup-wizard.md
     - System Install: system-install.md

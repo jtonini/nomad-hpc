@@ -207,11 +207,11 @@ def console_of(home: Path, run=None) -> tuple:
 def running_consoles() -> list:
     """The ports of this account's own `nomad console serve` running now."""
     import psutil
-    me, out = os.getuid(), []
-    for p in psutil.process_iter(["uids", "cmdline"]):
+    out = []
+    for p in psutil.process_iter(["cmdline", *_owned_attrs()]):
         try:
-            cmd, uids = p.info.get("cmdline") or [], p.info.get("uids")
-            if uids is None or uids.real != me or "console" not in cmd or "serve" not in cmd:
+            cmd = p.info.get("cmdline") or []
+            if not _is_mine(p.info) or "console" not in cmd or "serve" not in cmd:
                 continue
             at = cmd.index("--port") if "--port" in cmd else -1
             if 0 <= at < len(cmd) - 1 and cmd[at + 1].isdigit() and int(cmd[at + 1]) not in out:
@@ -722,18 +722,32 @@ def add_routes(app, s: Session, me: str, here: str, fqdn: str, run=None, find=No
 
 # ── Running it, then the Console ─────────────────────────────────────
 
+def _owned_attrs() -> list:
+    """What psutil reads to tell this account's processes: uids on a Unix,
+    the user's name on Windows (which has no uids: 1.86.0)."""
+    return ["uids"] if hasattr(os, "getuid") else ["username"]
+
+
+def _is_mine(info: dict) -> bool:
+    if hasattr(os, "getuid"):
+        uids = info.get("uids")
+        return uids is not None and uids.real == os.getuid()
+    import getpass
+    name = str(info.get("username") or "")
+    return bool(name) and name.split("\\")[-1].lower() == getpass.getuser().lower()
+
+
 def stop_consoles(ports, wait: float = 10.0) -> int:
     """This account's own `nomad console serve` on these PORTS, stopped (an
     earlier setup's, or the crontab's): they read their settings when they
     start, so new settings need a new start. How many."""
     import psutil
     wanted = {str(p) for p in ports if p}
-    me, gone = os.getuid(), []
-    for p in psutil.process_iter(["pid", "uids", "cmdline"]):
+    gone = []
+    for p in psutil.process_iter(["pid", "cmdline", *_owned_attrs()]):
         try:
             cmd = p.info.get("cmdline") or []
-            uids = p.info.get("uids")
-            if p.pid == os.getpid() or not cmd or uids is None or uids.real != me:
+            if p.pid == os.getpid() or not cmd or not _is_mine(p.info):
                 continue
             at = cmd.index("--port") if "--port" in cmd else -1
             if "console" in cmd and "serve" in cmd and 0 <= at < len(cmd) - 1 and cmd[at + 1] in wanted:

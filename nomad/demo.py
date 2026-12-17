@@ -2025,7 +2025,8 @@ def console_demo_env(where) -> dict:
     demo mode, and the demo's database as both of the Console's."""
     where = Path(where).expanduser().resolve()
     db = str(where / "nomad_demo.db")
-    return {"HOME": str(where), "NOMAD_CONSOLE_DEMO": "1",
+    # USERPROFILE: Windows' home, which Python reads there instead of HOME (1.86.0).
+    return {"HOME": str(where), "USERPROFILE": str(where), "NOMAD_CONSOLE_DEMO": "1",
             "NOMAD_CONSOLE_COMBINED_DB": db, "NOMAD_CONSOLE_ACTIVE_DB": db}
 
 

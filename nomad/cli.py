@@ -7406,6 +7406,49 @@ def demo(jobs, days, seed, port, demo_dir, as_is, dashboard, no_launch, console_
 # EDU COMMANDS
 # =============================================================================
 
+@cli.command('app')
+@click.option('--no-browser', is_flag=True, help="Don't open the browser; only print the page's link")
+@click.pass_context
+def app_command(ctx, no_browser):
+    """NØMAÐ's app: a start page in the browser (what its icon opens).
+
+    \b
+    The demo, made and shown on this computer; setting up your own lab
+    (Linux and macOS); and your Console, when this account has one. It
+    stops by itself when its page has been closed for ten minutes.
+    \b
+      nomad app                 the page, in your browser
+      nomad shortcut            the icon that opens it (Start menu, Applications, the menu)
+    """
+    from nomad import app as A
+    ctx.exit(A.run(echo=click.echo, browser=not no_browser))
+
+
+@cli.command('shortcut')
+@click.option('--remove', is_flag=True, help='Take the icon away again')
+def shortcut_command(remove):
+    """NØMAÐ's icon, which opens its app: in the Start menu and on the desktop
+    (Windows), in ~/Applications (macOS), in the menu (Linux).
+
+    \b
+      nomad shortcut            make it (again: it is replaced)
+      nomad shortcut --remove   take it away
+    """
+    import subprocess
+
+    from nomad.app import shortcut as SC
+    try:
+        made = SC.make(remove=remove)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise click.ClickException(str(e)) from None
+    if not made:
+        click.echo("  No NØMAÐ icon was there." if remove else "  No icon was made.")
+    for path in made:
+        click.echo(f"  {'removed' if remove else 'made'}: {path}")
+    if made and not remove:
+        click.echo("  Open NØMAÐ from it: the demo, your lab, your Console, in your browser.")
+
+
 @cli.group(invoke_without_command=True)
 @click.option('--key-setup', is_flag=True,
               help='Print the one-time setup for your own computer: a key just for '

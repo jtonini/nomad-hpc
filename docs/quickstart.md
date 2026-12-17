@@ -29,6 +29,10 @@ in yet, the storage server, the condo on another school's cluster and its
 check, the student with another username there, and the settings file it
 would write. Nothing is written, started or sent.
 
+**Without a terminal, or on Windows:** `nomad app` opens a start page that
+starts the demo for you, and `nomad shortcut` gives it an icon in the Start
+menu, Applications or the menu. See [The App, and Windows](app.md).
+
 What is in it: a made-up cluster of ten nodes (GPUs among them, and two
 nodes that are the Grace Lab's own condo, lent to everyone else when it
 doesn't use them) with a month of jobs of every kind (well sized, oversized,

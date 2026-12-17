@@ -14,7 +14,10 @@ Struct reference: man 5 acct, linux/include/uapi/linux/acct.h
 See scripts/pacct_inspect.py for a CLI wrapper suitable for ad-hoc debugging.
 """
 
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import struct
 import sys
 from dataclasses import dataclass

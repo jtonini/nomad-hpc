@@ -302,6 +302,35 @@ confirmed = true
 """
 
 
+def _room(conn, node: str, start: datetime, end: datetime, need: tuple, skip: str, caps: dict) -> bool:
+    """Whether NODE has room for NEED (cpus, memory MB, GPUs) from START to
+    END beside the jobs it holds then (1.86.0): a job moved back in time
+    lands only where the node could have run it."""
+    cap = caps.get(node)
+    if cap is None:
+        return True
+    events = []
+    for s_, e_, c, m, g in conn.execute(
+            "SELECT start_time, end_time, req_cpus, req_mem_mb, req_gpus FROM jobs "
+            "WHERE node_list = ? AND job_id != ? AND start_time IS NOT NULL", (node, skip)):
+        try:
+            s_t = datetime.fromisoformat(s_)
+            e_t = datetime.fromisoformat(e_) if e_ else end
+        except (TypeError, ValueError):
+            continue
+        if s_t < end and e_t > start:
+            n = (c or 0, m or 0, g or 0)
+            events += [(max(s_t, start), 1, n), (min(e_t, end), 0, n)]
+    used = list(need)
+    if any(u > k for u, k in zip(used, cap)):
+        return False
+    for _t, starts, n in sorted(events, key=lambda x: (x[0], x[1])):     # ends before starts at one moment
+        used = [u + (x if starts else -x) for u, x in zip(used, n)]
+        if any(u > k for u, k in zip(used, cap)):
+            return False
+    return True
+
+
 def _columns(conn, table) -> set:
     return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
 
@@ -360,21 +389,41 @@ def add_cast(db_path, now: datetime | None = None, seed: int | None = None, days
         # The demo's ended jobs end before now: the generator lets a long one
         # end in the future, which pages show as "ended 0 m ago". Each is
         # moved back whole to end at a moment anywhere in the window (one
-        # longer than the window, just before now), its accounting with it.
-        shifted = 0
+        # longer than the window, just before now), its accounting with it:
+        # a moment when its node had room for it beside the jobs it held
+        # then (1.86.0; before, it could land on a full node). One that fits
+        # nowhere is left out.
+        shifted = dropped = 0
         window = timedelta(days=days)
         acct = "job_accounting" in tables and {"job_id", "cluster", "submit_time"} <= _columns(conn, "job_accounting")
-        for jid, site, sub, start, end in conn.execute(
-                "SELECT job_id, cluster, submit_time, start_time, end_time FROM jobs WHERE end_time > ?",
-                (now.isoformat(),)).fetchall():
+        from nomad.demo_schedule import layout
+        caps = {n["name"]: (n["cores"], n["memory_gb"] * 1024, n["gpus"]) for n in layout()}
+        again = random.Random(f"{seed}:room")     # the next tries: the rest of the cast draws as before
+        for jid, site, sub, start, end, node, c, m, g in conn.execute(
+                "SELECT job_id, cluster, submit_time, start_time, end_time, node_list, req_cpus, req_mem_mb, "
+                "req_gpus FROM jobs WHERE end_time > ?", (now.isoformat(),)).fetchall():
             try:
                 t_sub, t_end = datetime.fromisoformat(sub), datetime.fromisoformat(end)
             except (TypeError, ValueError):
                 continue
             room = window - (t_end - t_sub) - timedelta(minutes=10)
-            lands = now - timedelta(minutes=10) - (room * rnd.random() if room > timedelta(0) else timedelta(0))
-            back = t_end - lands
-            moved = [(datetime.fromisoformat(t) - back).isoformat() if t else t for t in (sub, start, end)]
+            moved = None
+            for n_try in range(60):
+                pick = (rnd if n_try == 0 else again).random()
+                lands = now - timedelta(minutes=10) - (room * pick if room > timedelta(0) else timedelta(0))
+                back = t_end - lands
+                there = [(datetime.fromisoformat(t) - back).isoformat() if t else t for t in (sub, start, end)]
+                if not node or not there[1] or _room(conn, node, datetime.fromisoformat(there[1]),
+                                                     datetime.fromisoformat(there[2]), (c or 0, m or 0, g or 0),
+                                                     jid, caps):
+                    moved = there
+                    break
+            if moved is None:
+                conn.execute("DELETE FROM jobs WHERE job_id = ? AND cluster = ?", (jid, site))
+                if acct:
+                    conn.execute("DELETE FROM job_accounting WHERE job_id = ? AND cluster = ?", (jid, site))
+                dropped += 1
+                continue
             conn.execute("UPDATE jobs SET submit_time = ?, start_time = ?, end_time = ? "
                          "WHERE job_id = ? AND cluster = ?", (*moved, jid, site))
             if acct:

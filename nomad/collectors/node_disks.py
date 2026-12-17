@@ -73,7 +73,10 @@ bytes, files, unreadable folders).
 from __future__ import annotations
 
 import logging
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import re
 import shlex
 import subprocess

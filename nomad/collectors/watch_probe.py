@@ -91,7 +91,10 @@ import hashlib
 import ipaddress
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import re
 import socket
 import subprocess

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nomad-hpc"
-version = "1.85.0"
+version = "1.86.0"
 description = "A lightweight HPC monitoring and predictive analytics tool"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -113,6 +113,10 @@ dev = [
 [project.scripts]
 nomad = "nomad.cli:main"
 
+# The app, from its icon (nomad shortcut): no terminal window on Windows (1.86.0).
+[project.gui-scripts]
+nomad-app = "nomad.app:main"
+
 [project.urls]
 Homepage = "https://nomad-hpc.com"
 Documentation = "https://jtonini.github.io/nomad-hpc/"
@@ -136,6 +140,7 @@ nomad = [
     "demos/kits/*/recorded/*/*",
     "console/web/*",
     "console/web/**/*",
+    "app/icons/*",
 ]
 
 # ============================================

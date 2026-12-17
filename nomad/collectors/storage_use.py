@@ -46,10 +46,16 @@ above account_floor; otherwise left numbers, shown as "uid N".
 """
 from __future__ import annotations
 
-import grp
+try:
+    import grp
+except ImportError:                 # Windows: no Unix groups (1.86.0)
+    grp = None
 import json
 import logging
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import re
 import socket
 import shlex

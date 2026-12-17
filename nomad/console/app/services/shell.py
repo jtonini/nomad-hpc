@@ -38,7 +38,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import fcntl
+try:
+    import fcntl
+except ImportError:                 # Windows: no Unix file locks (1.86.0)
+    fcntl = None
 import hashlib
 import json
 import logging
@@ -50,7 +53,10 @@ import signal
 import socket
 import struct
 import tempfile
-import termios
+try:
+    import termios
+except ImportError:                 # Windows: no Unix terminals (1.86.0)
+    termios = None
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -245,7 +251,9 @@ def _crypto():
 
 
 def available() -> bool:
-    return _crypto() is not None
+    """cryptography is installed, and this is a Unix (Windows has no
+    terminals of this kind: 1.86.0)."""
+    return _crypto() is not None and fcntl is not None and termios is not None
 
 
 def _s(data: bytes) -> bytes:

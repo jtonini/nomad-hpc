@@ -93,6 +93,8 @@ window.addEventListener('storage', (e) => {
 const DisplayPage = React.lazy(() => import('./pages/DisplayPage'))
 // nomad init --web (1.72.0): the setup app on a lab's machine serves /setup alone.
 const SetupPage = React.lazy(() => import('./pages/SetupPage'))
+// nomad app (1.86.0): NØMAÐ's app, from its icon, serves /app alone.
+const AppPage = React.lazy(() => import('./pages/AppPage'))
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -100,6 +102,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <React.Suspense fallback={null}><DisplayPage /></React.Suspense>
     ) : window.location.pathname === '/setup' ? (
       <ThemeProvider><React.Suspense fallback={null}><SetupPage /></React.Suspense></ThemeProvider>
+    ) : window.location.pathname === '/app' ? (
+      <ThemeProvider><React.Suspense fallback={null}><AppPage /></React.Suspense></ThemeProvider>
     ) : (
       <BrowserRouter>
         <ThemeProvider>

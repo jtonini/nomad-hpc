@@ -34,7 +34,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.0)
+    pwd = None
 import sys
 import time
 from dataclasses import asdict, dataclass

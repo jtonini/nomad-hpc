@@ -365,8 +365,12 @@ def plan(n_jobs: int | None, days: int, now: datetime, seed: int | None = None) 
             continue                       # nowhere it could ever run: never sent
         t, k, nd = best
         j.partition = asked[k]
-        # Slurm starts a job a few seconds after the scheduler finds it room.
-        t = t + timedelta(seconds=rnd.randint(2, 40))
+        # Slurm starts a job a few seconds after the scheduler finds it room:
+        # room for its whole run from then, which may be a little later still
+        # when the next job held the node right after (1.86.0: it ran over).
+        t = nd.earliest(t + timedelta(seconds=rnd.randint(2, 40)), need, run)
+        if t is None:
+            continue                       # the node took no more jobs from then (drained)
         end = t + run
         nd.hold(t, end, need)
         j.start, j.node = t, nd.name
@@ -430,7 +434,9 @@ def readings(held: dict, days: int, now: datetime, seed: int | None = None) -> l
 
 def gpu_busy(held: dict):
     """busy(node, t): how many of a node's GPUs jobs held at t."""
-    spans = {node: sorted((s, e, g) for s, e, _c, _m, g in v if g) for node, v in held.items()}
+    # by start (a job still running, with no end, beside another starting then: 1.86.0)
+    spans = {node: sorted(((s, e, g) for s, e, _c, _m, g in v if g), key=lambda x: x[0])
+             for node, v in held.items()}
 
     def busy(node: str, t: datetime) -> int:
         return sum(g for s, e, g in spans.get(node, ()) if s <= t and (e is None or e > t))
