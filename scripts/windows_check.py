@@ -63,12 +63,18 @@ print("1. the demo, made and served", flush=True)
 where = Path(tempfile.mkdtemp()) / "demo"
 r = subprocess.run(NOMAD + ["demo", "--console", str(where), "--days", "3"], env=ENV, capture_output=True,
                    text=True, encoding="utf-8", timeout=600)
-check("nomad demo --console", r.returncode == 0 and (where / "nomad_demo.db").is_file(), r.stderr[-400:])
-serve = subprocess.Popen(NOMAD + ["demo", "--dir", str(where), "--as-is", "--port", "8850"], env=ENV,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+check("nomad demo --console", r.returncode == 0 and (where / "nomad_demo.db").is_file(),
+      (r.stdout + r.stderr)[-1500:])
+said = where.parent / "serve.log"
+with open(said, "w", encoding="utf-8") as out:
+    serve = subprocess.Popen(NOMAD + ["demo", "--dir", str(where), "--as-is", "--port", "8850"], env=ENV,
+                             stdout=out, stderr=subprocess.STDOUT)
 try:
     health = wait_for("http://127.0.0.1:8850/api/health")
-    check("the demo's Console answers", isinstance(health, dict) and health.get("service") == "nomad-console")
+    up = isinstance(health, dict) and health.get("service") == "nomad-console"
+    check("the demo's Console answers", up, "" if up else said.read_text(encoding="utf-8", errors="replace")[-2500:])
+    if not up:
+        raise SystemExit(1)
     page = call("http://127.0.0.1:8850/")
     check("its pages", isinstance(page, str) and 'id="root"' in page)
     tok = call("http://127.0.0.1:8850/api/auth/demo", {"username": "grace"})["token"]

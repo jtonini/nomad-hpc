@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .backends import EmailBackend, SlackBackend, WebhookBackend
+from nomad.oscompat import account_tag
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +294,7 @@ class AlertDispatcher:
         """When the database cannot be written: the same rules as an episode
         (new, worse, or a reminder due), remembered in a small file on local
         temporary storage, so each cron run doesn't send it again."""
-        path = Path(tempfile.gettempdir()) / f"nomad-alerts-{os.getuid()}.json"
+        path = Path(tempfile.gettempdir()) / f"nomad-alerts-{account_tag()}.json"
         now = datetime.now()
         sev = (alert.get('severity') or 'info').lower()
         try:

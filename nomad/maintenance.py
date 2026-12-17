@@ -190,16 +190,16 @@ class _Locked:
         self.lock = None
 
     def __enter__(self):
-        import fcntl
+        from nomad.filelock import hold          # Windows' own lock there (1.86.1)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = open(f"{self.path}.lock", "a")
-        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        hold(self.lock)
         return self
 
     def __exit__(self, *exc):
-        import fcntl
+        from nomad.filelock import let_go
         try:
-            fcntl.flock(self.lock, fcntl.LOCK_UN)
+            let_go(self.lock)
         finally:
             self.lock.close()
         return False

@@ -12,9 +12,15 @@ Handles system-wide installation for HPC environments:
 - Setup logrotate
 """
 
-import grp
+try:
+    import grp
+except ImportError:                 # Windows: no Unix groups (1.86.1)
+    grp = None
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.1)
+    pwd = None
 import shutil
 import subprocess
 import sys

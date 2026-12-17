@@ -62,6 +62,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from nomad.oscompat import is_root
+
 MEMBER_ANSWERS = ("here", "left", "not_mine")
 CLAIM_ANSWERS = ("mine", "guest")
 DATA_ANSWERS = ("keep", "remove", "ask")
@@ -494,13 +496,13 @@ def open_records(path: Path, write: bool = False) -> sqlite3.Connection | None:
     if not path.exists():
         if not write:
             return None
-        if os.geteuid() == 0:
+        if is_root():                          # never on Windows (1.86.1)
             raise CheckError(f"{path} would be root's: write it as the account the Console runs as "
                              "(sudo -u nomad nomad lab check ...)")
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(str(path), os.O_CREAT | os.O_WRONLY, 0o600)
         os.close(fd)
-    if write and os.geteuid() == 0 and path.stat().st_uid != 0:
+    if write and is_root() and path.stat().st_uid != 0:
         raise CheckError(f"{path} is another account's: write it as that account (sudo -u nomad ...)")
     conn = sqlite3.connect(str(path), timeout=30)
     conn.row_factory = sqlite3.Row

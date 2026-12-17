@@ -34,7 +34,10 @@ was checked (or that never ran). A folder left behind keeps a note
 recovered never overwrites anything: it goes in a folder of its own.
 """
 import errno
-import fcntl
+try:
+    import fcntl
+except ImportError:                 # Windows: no Unix file locks (1.86.1)
+    fcntl = None
 import hashlib
 import json
 import os

@@ -205,19 +205,23 @@ def console_of(home: Path, run=None) -> tuple:
 
 
 def running_consoles() -> list:
-    """The ports of this account's own `nomad console serve` running now."""
+    """The ports of this account's own `nomad console serve` running now
+    (none when the processes can't be read here: 1.86.1)."""
     import psutil
     out = []
-    for p in psutil.process_iter(["cmdline", *_owned_attrs()]):
-        try:
-            cmd = p.info.get("cmdline") or []
-            if not _is_mine(p.info) or "console" not in cmd or "serve" not in cmd:
+    try:
+        for p in psutil.process_iter(["cmdline", *_owned_attrs()]):
+            try:
+                cmd = p.info.get("cmdline") or []
+                if not _is_mine(p.info) or "console" not in cmd or "serve" not in cmd:
+                    continue
+                at = cmd.index("--port") if "--port" in cmd else -1
+                if 0 <= at < len(cmd) - 1 and cmd[at + 1].isdigit() and int(cmd[at + 1]) not in out:
+                    out.append(int(cmd[at + 1]))
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-            at = cmd.index("--port") if "--port" in cmd else -1
-            if 0 <= at < len(cmd) - 1 and cmd[at + 1].isdigit() and int(cmd[at + 1]) not in out:
-                out.append(int(cmd[at + 1]))
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
+    except Exception:                    # an account psutil can't name (no Unix accounts module)
+        return []
     return sorted(out)
 
 

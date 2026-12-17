@@ -42,7 +42,10 @@ from __future__ import annotations
 
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.1)
+    pwd = None
 import re
 import shutil
 import socket

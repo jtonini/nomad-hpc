@@ -26,19 +26,25 @@ from nomad.app import shortcut as SC
 
 ROOT = Path(__file__).resolve().parents[1]
 
-WINDOWS_LIKE = textwrap.dedent('''
-    import json, os, sys, tempfile
-    from pathlib import Path
-    # What Windows lacks, taken away: Unix's account, group, file-lock and terminal modules,
-    # and the calls for a process's user and session.
+# What Windows lacks, taken away from every Python started with this on its path
+# (the demo's own children too: 1.86.1): Unix's account, group, file-lock and
+# terminal modules, and the calls for a process's user and session. Windows
+# sets USERNAME, which Python names the account by.
+WINDOWS_SITE = textwrap.dedent('''
+    import os, sys
     for m in ("pwd", "grp", "fcntl", "termios", "pty", "tty"):
         sys.modules[m] = None
-    for f in ("getuid", "geteuid", "getgid", "getegid", "getgroups", "getpgid", "setsid", "killpg"):
+    for f in ("getuid", "geteuid", "getgid", "getegid", "getgroups", "getpgid", "setsid", "killpg", "getloadavg"):
         if hasattr(os, f):
             delattr(os, f)
-    where = Path(tempfile.mkdtemp()) / "demo"
-    from nomad.demo import console_demo_env, make_console_demo
-    make_console_demo(where, days=2, seed=7)
+    os.environ.setdefault("USERNAME", "winuser")
+''')
+
+PAGES = textwrap.dedent('''
+    import json, os, sys
+    from pathlib import Path
+    where = Path(sys.argv[1])
+    from nomad.demo import console_demo_env
     os.environ.update(console_demo_env(where))
     from fastapi.testclient import TestClient
     from nomad.console.app.main import app
@@ -47,20 +53,48 @@ WINDOWS_LIKE = textwrap.dedent('''
     out = {"health": c.get("/api/health").json().get("service"), "shell": shell.available()}
     tok = c.post("/api/auth/demo", json={"username": "grace"}).json()["token"]
     for path in ("/api/home", "/api/v1/lab/check", "/api/storage/me", "/api/diagnostics/workstation"):
-        out[path] = c.get(path, headers={"Authorization": f"Bearer " + tok}).status_code
+        out[path] = c.get(path, headers={"Authorization": "Bearer " + tok}).status_code
     print(json.dumps(out))
 ''')
 
 
-def test_the_demo_and_the_console_without_what_windows_lacks():
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")])}
-    r = subprocess.run([sys.executable, "-c", WINDOWS_LIKE], capture_output=True, text=True, timeout=600,
+def _windows_like(tmp_path) -> dict:
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(WINDOWS_SITE)
+    return {**os.environ, "HOME": str(tmp_path / "home"), "PYTHONIOENCODING": "utf-8",
+            "PYTHONPATH": os.pathsep.join([str(site), str(ROOT), os.environ.get("PYTHONPATH", "")])}
+
+
+def test_the_demo_and_the_console_without_what_windows_lacks(tmp_path):
+    env, where = _windows_like(tmp_path), tmp_path / "demo"
+    r = subprocess.run([sys.executable, "-m", "nomad.cli", "demo", "--console", str(where), "--days", "2"],
+                       capture_output=True, text=True, timeout=600, env=env, cwd="/")
+    assert r.returncode == 0 and (where / "nomad_demo.db").is_file(), (r.stdout + r.stderr)[-3000:]
+    r = subprocess.run([sys.executable, "-c", PAGES, str(where)], capture_output=True, text=True, timeout=300,
                        env=env, cwd="/")
     assert r.returncode == 0, r.stderr[-2000:]
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["health"] == "nomad-console" and out["shell"] is False
     assert all(out[p] == 200 for p in ("/api/home", "/api/v1/lab/check", "/api/storage/me",
                                        "/api/diagnostics/workstation")), out
+    # and served by `nomad demo`, as a person runs it (its Console stopped there, on Windows, in 1.86.0)
+    from nomad.setup.look import free_port
+    port = free_port(8860, 8879)
+    serve = subprocess.Popen([sys.executable, "-m", "nomad.cli", "demo", "--dir", str(where), "--as-is", "--port",
+                              str(port)], env=env, cwd="/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        up = None
+        for _ in range(120):
+            up = A._answers(port)
+            if up or serve.poll() is not None:
+                break
+            time.sleep(0.5)
+        said = "" if up else (serve.communicate(timeout=10)[0] if serve.poll() is not None else "")
+        assert up and up.get("service") == "nomad-console", said[-3000:]
+    finally:
+        serve.terminate()
+        serve.wait(timeout=20)
 
 
 def test_the_demo_has_a_home_of_its_own_on_windows_too(tmp_path):
@@ -224,11 +258,20 @@ def test_where_the_app_keeps_its_files():
 
 # ── The icon ─────────────────────────────────────────────────────────
 
+def _ico_sizes(path: Path) -> set:
+    """The sizes an .ico holds, from its directory (no image library: 1.86.1)."""
+    import struct
+    data = path.read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+    assert (reserved, kind) == (0, 1)
+    return {(data[6 + 16 * i] or 256, data[7 + 16 * i] or 256) for i in range(count)}
+
+
 def test_the_icons_are_shipped():
-    from PIL import Image
     assert {p.name for p in SC.ICONS.iterdir()} >= {"nomad.ico", "nomad.icns", "nomad.png"}
-    ico = Image.open(SC.ICONS / "nomad.ico")
-    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= set(ico.info["sizes"])
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= _ico_sizes(SC.ICONS / "nomad.ico")
+    assert (SC.ICONS / "nomad.icns").read_bytes()[:4] == b"icns"
+    assert (SC.ICONS / "nomad.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     py = (ROOT / "pyproject.toml").read_text()
     assert 'nomad-app = "nomad.app:main"' in py and '"app/icons/*"' in py
 

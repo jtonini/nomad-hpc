@@ -99,10 +99,16 @@ scripts/install_nomad_for_users.sh). It refuses to serve when it, or the
 nomad and Python it runs, could be changed by anyone but its owner or root.
 """
 import errno
-import fcntl
+try:
+    import fcntl
+except ImportError:                 # Windows: no Unix file locks (1.86.1)
+    fcntl = None
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.1)
+    pwd = None
 import re
 import shlex
 import stat

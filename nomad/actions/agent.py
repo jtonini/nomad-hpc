@@ -16,7 +16,10 @@ authorized_keys, restricted to `nomad agent` (dry run unless --apply).
 from __future__ import annotations
 
 import base64
-import fcntl
+try:
+    import fcntl
+except ImportError:                 # Windows: no Unix file locks (1.86.1)
+    fcntl = None
 import io
 import json
 import os

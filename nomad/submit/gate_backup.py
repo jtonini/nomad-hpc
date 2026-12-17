@@ -42,11 +42,17 @@ NAS reads, as each person, what that person can read, and nothing on the
 cluster changes. The gate never deletes anything there or on the NAS: the
 NAS's copy script never passes --delete.
 """
-import grp
+try:
+    import grp
+except ImportError:                 # Windows: no Unix groups (1.86.1)
+    grp = None
 import hashlib
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.1)
+    pwd = None
 import re
 import shlex
 import stat

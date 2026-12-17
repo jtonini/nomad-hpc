@@ -6,7 +6,10 @@ timer`` writes its own."""
 from __future__ import annotations
 
 import os
-import pwd
+try:
+    import pwd
+except ImportError:                 # Windows: no Unix accounts (1.86.1)
+    pwd = None
 import shutil
 import subprocess
 import sys

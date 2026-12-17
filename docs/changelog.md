@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.86.1 (December 2026)
+
+- **The demo on Windows, for real.** On GitHub's Windows machine (1.86.0's
+  new check), the demo's Console didn't start: the part of the demo that
+  writes what has happened in it runs as a program of its own, and it
+  still reached Unix-only pieces (a file lock, and asking whether it runs
+  as root). Maintenance's file lock uses Windows' own lock there; the
+  question of root is asked only where it has an answer; and the last
+  modules that loaded Unix's account, group and file-lock modules as they
+  started (the gate, the staging helper, the NAS copy, the timers and a
+  few more) load them only where they are used. A demo started from the
+  app now finds its own processes on any system.
+- **The checks.** The Windows-like test now takes Unix's pieces away from
+  every program the demo starts, and serves the demo with `nomad demo` as a
+  person does. The Windows check prints what the demo said when its
+  Console doesn't answer. The icons' test no longer needs an image library
+  (GitHub's test machines have none).
+
 ## v1.86.0 (December 2026)
 
 - **The demo and its Console run on Windows.** The demo stopped while

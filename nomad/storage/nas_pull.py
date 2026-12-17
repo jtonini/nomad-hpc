@@ -34,7 +34,10 @@ Python 3.7 or later, its standard library alone; ssh, ssh-keygen and rsync.
 """
 import argparse
 import datetime
-import fcntl
+try:
+    import fcntl
+except ImportError:                 # Windows: no Unix file locks (1.86.1)
+    fcntl = None
 import json
 import os
 import re

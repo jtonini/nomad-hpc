@@ -27,6 +27,7 @@ from pathlib import Path
 from nomad.learn import dataset as D
 from nomad.learn.settings import TARGETS, Settings
 from nomad.learn.settings import settings as ml_settings
+from nomad.oscompat import is_root
 
 STATES = ("queued", "running", "done", "failed", "cancelled")
 OPEN = ("queued", "running")
@@ -65,11 +66,11 @@ def open_records(path, write: bool = False) -> sqlite3.Connection | None:
     if not path.exists():
         if not write:
             return None
-        if os.geteuid() == 0:
+        if is_root():                          # never on Windows (1.86.1)
             raise RequestError(f"{path} would be root's: write it as the account the Console runs as (sudo -u nomad)")
         path.parent.mkdir(parents=True, exist_ok=True)
         os.close(os.open(str(path), os.O_CREAT | os.O_WRONLY, 0o600))
-    if write and os.geteuid() == 0 and path.stat().st_uid != 0:
+    if write and is_root() and path.stat().st_uid != 0:
         raise RequestError(f"{path} is another account's: write it as that account (sudo -u nomad)")
     conn = sqlite3.connect(str(path), timeout=30)
     conn.row_factory = sqlite3.Row
