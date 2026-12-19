@@ -29,14 +29,24 @@ PREVIEW = {"answers": {"name": "Grace Lab", "pi": "grace", "group": "grace$", "m
 
 @pytest.fixture
 def home_hidden(monkeypatch):
-    """/home/grace as a visitor's demo sees it: looking there raises."""
-    real_stat = os.stat
+    """/home/grace as a visitor's demo sees it: looking there raises. Both
+    os.stat and Path.stat: Python 3.10's pathlib holds its own os.stat, from
+    before any test, and looks through that (1.87.3)."""
+    real_stat, real_path_stat = os.stat, Path.stat
 
-    def stat(path, *a, **k):
+    def hidden(path):
         if str(path).startswith("/home/grace"):
             raise PermissionError(13, "Permission denied", str(path))
+
+    def stat(path, *a, **k):
+        hidden(path)
         return real_stat(path, *a, **k)
+
+    def path_stat(self, *a, **k):
+        hidden(self)
+        return real_path_stat(self, *a, **k)
     monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(Path, "stat", path_stat)
 
 
 def _walk_through():
@@ -97,4 +107,3 @@ def test_the_sign_in_page_s_demo_line_shows_its_link():
     line = page[page.index("Curious?"):page.index("with made-up people.")]
     assert "text-brand-400" in line and " underline " in line          # the Console's link colour, underlined
     assert "text-muted-foreground/70" not in page[page.index("Curious?") - 200:page.index("Curious?")]
-
