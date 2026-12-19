@@ -18,6 +18,7 @@ import {
 import { ArrowLeft, Loader2, AlertTriangle, Link2, Check } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
 import { cn } from '@/lib/utils'
+import { here } from '@/lib/base'
 import {
   RANGES, KINDS, LINE, JOB_LINES_MOST, windowOf, query, rows, ticksFor, shownGroups, marks, counts, tick, when,
   value, said, localIso, ms, startsLate,
@@ -133,7 +134,7 @@ function Range({ win, site, node, setParams }) {
   }
   // A link to this very window (not "the last 24 hours" of whoever opens it).
   const copy = async () => {
-    const url = `${window.location.origin}/nodes/timeline?${new URLSearchParams({ site, node, from: localIso(win.from), to: localIso(win.to) })}`
+    const url = `${window.location.origin}${here('/nodes/timeline')}?${new URLSearchParams({ site, node, from: localIso(win.from), to: localIso(win.to) })}`
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)

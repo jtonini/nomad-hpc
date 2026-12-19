@@ -479,7 +479,7 @@ def config_text(lab: Lab, data_dir: Path, path: Path, here: str, now: datetime |
     role)] the settings before gave others (1.85.0), are given again."""
     from nomad.config import labs as L
     from nomad.config.roles import set_role
-    edit = TomlEdit(path)
+    edit = TomlEdit.blank(path)                 # the whole text is made here: nothing to read
     edit.text = base_text(lab, data_dir, now)
     said = []
     said += L.set_name(edit, lab.group, lab.name)

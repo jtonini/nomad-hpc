@@ -646,7 +646,9 @@ def add_routes(app, s: Session, me: str, here: str, fqdn: str, run=None, find=No
     def hello():
         before = s.before if s.before and not s.demo else None
         return {"user": me, "host": here, "fqdn": fqdn, "port": s.port, "console_port": s.console_port,
-                "config_file": str(s.config_file), "exists": s.config_file.exists() and not s.demo,
+                # The demo's file is made up: never looked for (1.87.2: a visitor's
+                # demo can't see /home, where looking raises rather than answers).
+                "config_file": str(s.config_file), "exists": (not s.demo) and s.config_file.exists(),
                 "left_s": max(0, int(LIFETIME - (s.now() - s.started))), "written": s.written,
                 "demo": s.demo, "earlier": earlier_view(before) if before else None}
 

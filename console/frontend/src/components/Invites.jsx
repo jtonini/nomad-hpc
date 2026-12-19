@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Link2 } from 'lucide-react'
 import { InfoTip } from '@/components/common/InfoTip'
 import { inviteLink, inviteMessage, untilWords } from '@/lib/invites'
+import { BASE } from '@/lib/base'
 
 const ROLES = ['viewer', 'operator', 'admin']
 
@@ -38,7 +39,7 @@ export function Invites({ onChanged }) {
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`)
-      const link = inviteLink(window.location.origin, d.token)
+      const link = inviteLink(window.location.origin + BASE, d.token)
       setMade({ ...d, link, until: untilWords(d.expires) })
       setName('')
       load()

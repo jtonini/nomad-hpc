@@ -96,7 +96,7 @@ export default function SetupPage() {
         {hello?.demo && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-500/40 bg-brand-500/5 px-4 py-3 text-sm">
             <span><b className="font-medium">A walk-through, in the demo:</b> the Grace Lab's PI sets nomad up on the lab's made-up machines. Nothing is written, started or sent.</span>
-            <a href="/login" className="shrink-0 text-brand-600 dark:text-brand-400 underline">Back to the demo's people</a>
+            <a href={here('/login')} className="shrink-0 text-brand-600 dark:text-brand-400 underline">Back to the demo's people</a>
           </div>
         )}
         <StepBar step={step} />
@@ -242,7 +242,7 @@ function Start({ hello, onLab }) {
           <p className="text-sm">For now, a cluster is set up in the terminal: stop this one (Ctrl-C), then <CopyLine text="nomad init" /> and choose 1.</p>
         )}
         {other === 'demo' && (hello.demo
-          ? <p className="text-sm">You are in it: <a href="/login" className="underline">the demo's people</a> show the Console as each of them sees it.</p>
+          ? <p className="text-sm">You are in it: <a href={here('/login')} className="underline">the demo's people</a> show the Console as each of them sees it.</p>
           : <p className="text-sm">Stop this one (Ctrl-C), then <CopyLine text="nomad demo" /> makes it and opens the Console on it.</p>)}
         {hello.exists && !hello.earlier && (
           <p className="text-sm text-amber-600 dark:text-amber-400">There is a nomad.toml here already ({hello.config_file}): writing keeps it beside the new one.</p>
@@ -637,7 +637,7 @@ function DemoDone({ written, again }) {
           </div>
         )}
         <div className="flex flex-wrap gap-3">
-          <a href="/login" className={primary}>Back to the demo's people</a>
+          <a href={here('/login')} className={primary}>Back to the demo's people</a>
           <button type="button" className={quiet} onClick={again}>Start again</button>
         </div>
       </Box>

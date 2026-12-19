@@ -373,8 +373,8 @@ export function LoginPage({ onLogin }) {
             )}
 
             {offer && !demo && (
-              <p className="pt-1 text-center text-xs text-muted-foreground/70">
-                Curious? <a href={offer} className="underline-offset-2 hover:text-muted-foreground hover:underline">Try a demo</a> with made-up people.
+              <p className="pt-1 text-center text-xs text-muted-foreground">
+                Curious? <a href={offer} className="font-medium text-brand-400 underline underline-offset-2 hover:decoration-2">Try a demo</a> with made-up people.
               </p>
             )}
           </div>

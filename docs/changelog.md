@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.87.2 (December 2026)
+
+- **The demo from the sign-in page: the setup's walk-through works in it.**
+  A visitor's demo can't see `/home` (its unit hides it), and there,
+  looking for a file stops with an error rather than answering "not
+  there". The walk-through's made-up nomad.toml is in `/home/grace`: its
+  first screen and its review answered HTTP 500. They no longer look for
+  that file at all (the text is made whole anyway), and its links back to
+  the demo's people stay in the demo (`/demo/login`), as do a node
+  timeline's copied link and an invite's.
+- **"Try a demo" looks like a link**: the Console's link colour, underlined,
+  in the same quiet line under the Sign In button.
+
 ## v1.87.1 (December 2026)
 
 - **`nomad console demo-files` with a system Python.** Where pip puts the

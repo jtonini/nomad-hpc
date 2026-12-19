@@ -102,6 +102,17 @@ class TomlEdit:
             self.text += "\n"
         self.changes: list[str] = []
 
+    @classmethod
+    def blank(cls, path) -> TomlEdit:
+        """An edit of PATH that starts from nothing, without reading the
+        disk: for text made whole here (1.87.2: the demo's made-up
+        nomad.toml, under a home a visitor's demo can't even look into)."""
+        edit = cls.__new__(cls)
+        edit.path = Path(path).expanduser()
+        edit.raw, edit.original, edit.crlf, edit.text = None, "", False, ""
+        edit.changes = []
+        return edit
+
     @property
     def data(self) -> dict:
         return loads(self.text)
