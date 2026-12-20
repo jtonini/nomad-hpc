@@ -391,8 +391,8 @@ export function NodesPage() {
       </div>
       <p className="text-xs text-muted-foreground -mt-3">
         {staff
-          ? 'Click a node to see the jobs running on it, whose they are, the last jobs that ended there, and who has data on its local disk.'
-          : 'Click a node to see the jobs running on it, as Slurm’s queue shows them, and the last jobs that ended there (yours, and your lab’s if you lead one, by name), and its timeline.'}
+          ? 'Click a node to see the jobs running on it, whose they are, the last jobs that ended there, and who has data on its local disk; click a job there for its details.'
+          : 'Click a node to see the jobs running on it, as Slurm’s queue shows them, and the last jobs that ended there (yours, and your lab’s if you lead one, by name), and its timeline; click a job there for its details.'}
       </p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <label htmlFor="node-sort" className="text-muted-foreground">Sort by</label>

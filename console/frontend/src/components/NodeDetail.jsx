@@ -3,7 +3,7 @@
 //
 // One compute node: its size and allocation now, the jobs running on it and
 // their owners, the last jobs that ended there, and the last day in figures.
-// Each job opens in Job Explanation, each person in Trajectory. Used by the
+// Each job opens below its row, each person in Trajectory. Used by the
 // Nodes page (click a node) and by Diagnostics → Nodes. The same for everyone
 // (fix 120): someone who isn't staff gets their own (and their lab's) jobs by
 // name; other people's running ones as Slurm's squeue shows anyone (fix 123:
@@ -11,9 +11,11 @@
 // hides them) and their ended ones as "another person's". Administrators
 // can drain it or resume it in Slurm (fix 85). Beside what Slurm allocated,
 // what is in use: on the node, and for each running job, what it uses of what
-// it asked (fix 111).
+// it asked (fix 111). A job opens below its row (1.87.3), as on My jobs: one's
+// own whole; someone else's running one as the queue shows it (lib/nodeJobs).
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowRight } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { InfoTip } from '@/components/common/InfoTip'
 import { NodeActions } from '@/components/NodeActions'
@@ -21,6 +23,9 @@ import { isAdmin, viewingAs } from '@/lib/session'
 import { liveFit, TONE } from '@/lib/fit'
 import { USE_HELP, coresLine, memoryLine } from '@/lib/nodeUse'
 import { stateWord } from '@/lib/jobs'
+import { QUEUE_NOTE, opensAs, queueFacts, rowKey } from '@/lib/nodeJobs'
+import { InlineDetail } from '@/hooks/useWide'
+import { JobDetail } from '@/pages/EduExplainPage'
 
 const when = (t) => {
   if (!t) return '—'
@@ -91,10 +96,68 @@ function Use({ part, word }) {
   )
 }
 
-const jobLink = (j) => `/edu/explain?job=${encodeURIComponent(j.job_id)}${j.site ? `&site=${encodeURIComponent(j.site)}` : ''}`
+const jobLink = (j) => `/edu/explain?job=${encodeURIComponent(j.job_id)}${j.site ? `&site=${encodeURIComponent(j.site)}` : ''}` +
+  (j.submit_time ? `&submit=${encodeURIComponent(j.submit_time)}` : '')
 const personLink = (u) => `/edu/trajectory?user=${encodeURIComponent(u)}`
 
+// Someone else's running job: what Slurm's queue shows of it, and nothing more.
+function QueueJob({ j }) {
+  const facts = queueFacts(j)
+  return (
+    <div className="space-y-2 text-xs">
+      {facts.length > 0 && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {facts.map(([label, words]) => (
+            <Fragment key={label}>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd>{words}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      <p className="text-muted-foreground">{QUEUE_NOTE}</p>
+    </div>
+  )
+}
+
+// What opens below a job's row: its details, or what the queue shows.
+function Opened({ j, as, site, cols }) {
+  return (
+    <tr className="border-b border-border last:border-0">
+      <td colSpan={cols} className="p-0 [overflow-wrap:anywhere]">
+        <InlineDetail>
+          {as === 'queue' ? <QueueJob j={j} /> : (
+            <>
+              <JobDetail jobId={j.job_id} site={j.site || site} submit={j.submit_time} />
+              <Link to={jobLink({ ...j, site: j.site || site })} className="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline">
+                Open on its own page <ArrowRight className="h-3 w-3" />
+              </Link>
+            </>
+          )}
+        </InlineDetail>
+      </td>
+    </tr>
+  )
+}
+
+// A row that opens: clicked anywhere but a link, or its button (the keyboard's way).
+function useOpen() {
+  const [open, setOpen] = useState(null)
+  const toggle = (key) => setOpen((o) => (o === key ? null : key))
+  const onRow = (key) => (e) => {
+    if (e.target.closest('a, button')) return
+    if (String(window.getSelection?.() || '').trim()) return
+    toggle(key)
+  }
+  return { open, toggle, onRow }
+}
+
+function Chevron({ open }) {
+  return <ChevronRight className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden="true" />
+}
+
 export function NodeDetail({ diag, showDiagnosticsLink = false }) {
+  const { open, toggle, onRow } = useOpen()
   if (!diag) return null
   const n = diag.node || {}
   const running = diag.running_jobs || []
@@ -188,22 +251,33 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
                   <th className="text-right font-medium px-2.5 py-1.5">Cores</th>
                   <th className="text-right font-medium px-2.5 py-1.5">Memory</th>
                   <th className="text-right font-medium px-2.5 py-1.5">Running for</th>
+                  <th className="px-1.5 py-1.5"><span className="sr-only">Details</span></th>
                 </tr>
               </thead>
               <tbody>
-                {running.map((j, i) => { const f = j.other ? null : liveFit(j.live, j); return (
-                  <tr key={j.other ? `other:${i}` : `${j.site}:${j.job_id}`} className="border-b border-border last:border-0 align-top">
+                {running.map((j, i) => {
+                  const f = j.other ? null : liveFit(j.live, j)
+                  const key = rowKey(j, i)
+                  const as = opensAs(j)
+                  const isOpen = open === key
+                  const opener = (label, cls) => (
+                    <button type="button" onClick={() => toggle(key)} aria-expanded={isOpen}
+                            className={cn('text-left hover:text-brand-400', cls)}>{label}</button>
+                  )
+                  return (
+                  <Fragment key={key}>
+                  <tr onClick={as ? onRow(key) : undefined} aria-expanded={as ? isOpen : undefined}
+                      className={cn('border-b border-border last:border-0 align-top', as && 'cursor-pointer',
+                                    isOpen ? 'bg-brand-500/10' : as && 'hover:bg-muted/30')}>
                     {j.other && j.user_name ? (<>
                       {/* As squeue shows anyone (fix 123): not links, their pages are theirs */}
-                      <td className="px-2.5 py-1.5 font-mono text-muted-foreground">{j.job_id}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-muted-foreground">{opener(j.job_id, 'font-mono')}</td>
                       <td className="px-2.5 py-1.5 text-muted-foreground">{j.user_name}</td>
                       <td className="px-2.5 py-1.5 truncate max-w-[160px] text-muted-foreground" title={j.job_name}>{j.job_name}</td>
                     </>) : j.other ? (
-                      <td colSpan={3} className="px-2.5 py-1.5 text-muted-foreground">Another person&apos;s job</td>
+                      <td colSpan={3} className="px-2.5 py-1.5 text-muted-foreground">{opener('Another person\u2019s job')}</td>
                     ) : (<>
-                    <td className="px-2.5 py-1.5 font-mono">
-                      <Link to={jobLink(j)} className="hover:text-brand-400">{j.job_id}</Link>
-                    </td>
+                    <td className="px-2.5 py-1.5 font-mono">{opener(j.job_id, 'font-mono')}</td>
                     <td className="px-2.5 py-1.5">
                       <Link to={personLink(j.user_name)} className="hover:text-brand-400">{j.user_name}</Link>
                     </td>
@@ -222,8 +296,12 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
                       {duration(since(j.start_time))}
                       {j.req_time_seconds ? <span className="text-muted-foreground"> of {duration(j.req_time_seconds)}</span> : null}
                     </td>
+                    <td className="px-1.5 py-1.5">{as && <Chevron open={isOpen} />}</td>
                   </tr>
-                ) })}
+                  {isOpen && <Opened j={j} as={as} site={site} cols={7} />}
+                  </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -243,13 +321,21 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
           <div className="rounded-md border border-border overflow-x-auto">
             <table className="w-full text-xs">
               <tbody>
-                {recent.slice(0, 10).map((j, i) => (
-                  <tr key={j.other ? `other:${i}` : j.job_id} className="border-b border-border last:border-0">
+                {recent.slice(0, 10).map((j, i) => {
+                  const key = rowKey(j, i, true)
+                  const as = opensAs(j, { ended: true })
+                  const isOpen = open === key
+                  return (
+                  <Fragment key={key}>
+                  <tr onClick={as ? onRow(key) : undefined} aria-expanded={as ? isOpen : undefined}
+                      className={cn('border-b border-border last:border-0', as && 'cursor-pointer',
+                                    isOpen ? 'bg-brand-500/10' : as && 'hover:bg-muted/30')}>
                     {j.other ? (
                       <td colSpan={2} className="px-2.5 py-1.5 text-muted-foreground">Another person&apos;s job</td>
                     ) : (<>
                     <td className="px-2.5 py-1.5 font-mono">
-                      <Link to={jobLink({ ...j, site })} className="hover:text-brand-400">{j.job_id}</Link>
+                      <button type="button" onClick={() => toggle(key)} aria-expanded={isOpen}
+                              className="font-mono text-left hover:text-brand-400">{j.job_id}</button>
                     </td>
                     <td className="px-2.5 py-1.5">
                       <Link to={personLink(j.user_name)} className="hover:text-brand-400">{j.user_name}</Link>
@@ -261,8 +347,12 @@ export function NodeDetail({ diag, showDiagnosticsLink = false }) {
                     </td>
                     <td className="px-2.5 py-1.5 text-right text-muted-foreground">{when(j.end_time)}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">{duration(j.runtime_seconds)}</td>
+                    <td className="px-1.5 py-1.5">{as && <Chevron open={isOpen} />}</td>
                   </tr>
-                ))}
+                  {isOpen && <Opened j={{ ...j, site: j.site || site }} as={as} site={site} cols={6} />}
+                  </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>

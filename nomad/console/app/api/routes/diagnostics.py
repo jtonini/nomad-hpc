@@ -414,7 +414,9 @@ def _jobs_here(cluster: str, site: str | None, node_name: str, cols: set) -> tup
 
 async def _node_jobs(cluster: str, site: str | None, node_name: str) -> tuple[list, list]:
     """(running, ended) on this node: the jobs Slurm reported running there,
-    oldest first, and the last 20 that ended there, newest first."""
+    oldest first, and the last 20 that ended there, newest first. Each with
+    when it was sent (1.87.3): squeue shows it to anyone, and it tells a job
+    from an older one with the same number."""
     try:
         from nomad.hostlist import expand_hostlist, node_in
     except ImportError:                 # nomad before 1.7.43
@@ -427,7 +429,7 @@ async def _node_jobs(cluster: str, site: str | None, node_name: str) -> tuple[li
     have = lambda names: [c for c in names if c in cols]
 
     running_rows = await query(
-        f"SELECT {', '.join(have(('job_id', 'user_name', 'job_name', 'partition', 'req_cpus', 'req_mem_mb', 'req_gpus', 'start_time', 'req_time_seconds')))}, "
+        f"SELECT {', '.join(have(('job_id', 'user_name', 'job_name', 'partition', 'req_cpus', 'req_mem_mb', 'req_gpus', 'submit_time', 'start_time', 'req_time_seconds')))}, "
         f"node_list, {label} AS site FROM jobs "
         f"WHERE {where} AND state = 'RUNNING' "
         "AND (start_time IS NULL OR start_time >= strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime', ?)) "
@@ -443,7 +445,7 @@ async def _node_jobs(cluster: str, site: str | None, node_name: str) -> tuple[li
     ended = []
     if "end_time" in cols:
         ended_rows = await query(
-            f"SELECT {', '.join(have(('job_id', 'user_name', 'job_name', 'state', 'exit_code', 'start_time', 'end_time', 'runtime_seconds', 'failure_reason')))}, "
+            f"SELECT {', '.join(have(('job_id', 'user_name', 'job_name', 'state', 'exit_code', 'submit_time', 'start_time', 'end_time', 'runtime_seconds', 'failure_reason')))}, "
             f"node_list FROM jobs WHERE {where} AND end_time IS NOT NULL "
             "ORDER BY end_time DESC LIMIT ?", (*params, ENDED_ROWS))
         for r in ended_rows:

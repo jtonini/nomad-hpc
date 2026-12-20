@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.87.3 (December 2026)
+
+- **A job in a node's panel opens below its row**, as on My jobs (the
+  Nodes page; Diagnostics, Nodes). One's own job, a PI's lab's, and any
+  job for staff opens whole: what it used of what it asked, its scores,
+  and a link to its own page. Someone else's running job opens to what
+  Slurm's queue shows anyone on the cluster (its partition, when it was
+  sent and started, its time limit, what it asked for), and nothing of
+  what it uses. Someone else's ended job doesn't open. Click the row again
+  to close it.
+- A node's ended jobs carry the time each was sent, which tells a job
+  from an older one with the same number.
+- A test of 1.87.2's hidden `/home` now hides it on Python 3.10 too
+  (there `Path.exists()` doesn't go through `os.stat`). Tests only.
+
 ## v1.87.2 (December 2026)
 
 - **The demo from the sign-in page: the setup's walk-through works in it.**

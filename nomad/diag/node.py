@@ -125,9 +125,11 @@ def get_recent_jobs(db_path: str, cluster: str, node_name: str, limit: int = 20,
             where, args = f"source_site = ? AND {where}", [site, *args]
         elif "cluster" in cols:
             where, args = f"cluster = ? AND {where}", [cluster, *args]
+        # submit_time (1.87.3): tells a job from another with the same number, for its details
+        sent = ", submit_time" if "submit_time" in cols else ""
         cur = conn.execute(f"""
             SELECT job_id, user_name, job_name, state, exit_code,
-                   start_time, end_time, runtime_seconds, failure_reason, node_list
+                   start_time, end_time, runtime_seconds, failure_reason, node_list{sent}
             FROM jobs
             WHERE {where}
             ORDER BY end_time DESC

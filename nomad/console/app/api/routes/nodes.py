@@ -246,7 +246,7 @@ RUNNING_SEEN = ("site", "partition", "req_cpus", "req_mem_mb", "req_gpus", "star
                 "nodes")
 SQUEUE_SEEN = RUNNING_SEEN + ("job_id", "user_name", "job_name", "state", "submit_time")
 OWN_ENDED = ("job_id", "user_name", "job_name", "state", "exit_code", "start_time", "end_time",
-             "runtime_seconds", "failure_reason")
+             "runtime_seconds", "failure_reason", "submit_time")
 
 
 def private_queues() -> set:
