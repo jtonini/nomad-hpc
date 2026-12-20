@@ -33,6 +33,13 @@ and the gate then answers these requests, and only these:
                                 out, when it starts; the NAS takes them only when
                                 its root says so (nomad-backup.py fetch --apply)
 
+With ``chosen_by = "lead"`` in the table (1.88.0), backup-list lists only
+what the lead chose (their own file, read as them), and backup-send refuses
+anything else. The hub's key asks, for the lead alone (``serve --edit``):
+nas-copies (the copies they lead here), nas-folders (a copied folder's
+folders, each marked chosen or not) and nas-choose (their choice, written
+as them).
+
 A folder is named by an id (@ and 24 of 0-9 a-f: the sha256 of its name),
 never by its name, so no name ever passes through a shell. rsync's own
 options are checked against a short list that only reads (no -s, which
@@ -354,30 +361,121 @@ def send(root: str, token: str, lead: str, flags: list, exec_=None) -> None:
         raise g.Refused("--entry: @files, or a folder's id")
     rsync = _rsync()
     os.chdir("/")
+    gentle()
     argv = [b"rsync", b"--server", b"--sender"] + [f.encode() for f in flags] + [b".", os.fsencode(path)]
     (exec_ or os.execve)(rsync, argv, {"PATH": g.TOOL_PATH, "LANG": "C", "LC_ALL": "C"})
 
 
+# Linux's ioprio_set, by machine: the copy's reads at idle disk priority.
+IOPRIO_SET = {"x86_64": 251, "aarch64": 30, "ppc64le": 273}
+
+
+def gentle() -> list:
+    """The copy gives way to anything else on the machine (1.87.4): the
+    lowest processor priority, and on Linux the disk's idle time only, so a
+    person at a lab's workstation, or on a cluster's head node, comes first.
+    What could be set, as words (a failure only leaves it as it was)."""
+    done = []
+    try:
+        os.nice(19 - os.nice(0))
+        done.append("nice 19")
+    except OSError:
+        pass
+    nr = IOPRIO_SET.get(os.uname().machine) if sys.platform.startswith("linux") else None
+    if nr:
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.syscall(nr, 1, 0, 3 << 13) == 0:          # this process, class idle
+                done.append("idle disk")
+        except (OSError, AttributeError):
+            pass
+    return done
+
+
+def _list_words(rest: list) -> dict:
+    """backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything [--all]]."""
+    g = _g()
+    if len(rest) < 4 or rest[0] != "--root" or rest[2] != "--lead":
+        raise g.Refused("backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything [--all]]")
+    out = {"root": rest[1], "lead": rest[3], "choice": None, "until": None, "all": False}
+    more = rest[4:]
+    if more:
+        from nomad.storage import nas_backups
+        if more[-1:] == ["--all"]:
+            out["all"], more = True, more[:-1]
+        if (len(more) != 4 or more[0] != "--choice" or more[2] != "--until"
+                or not nas_backups.NAME_RE.fullmatch(more[1]) or more[3] not in nas_backups.UNTIL):
+            raise g.Refused("backup-list ... --choice NAS --until nothing|everything [--all]")
+        out["choice"], out["until"] = more[1], more[3]
+    return out
+
+
+def listed(rest: list) -> dict:
+    """backup-list's answer, as the lead: ROOT's top, and with --choice only
+    what they chose (with --all, everything, each marked chosen or not)."""
+    from nomad.storage import nas_backups
+    g = _g()
+    w = _list_words(rest)
+    doc = list_root(w["root"], w["lead"])
+    if w["choice"]:
+        try:
+            choice = nas_backups.read_choice(w["choice"])
+        except (OSError, ValueError) as e:
+            raise g.Refused(f"the lead's choice can't be taken: {e}") from None
+        doc["entries"], files = nas_backups.chosen(doc["entries"], choice, w["until"], w["root"], mark=w["all"])
+        doc.update(chose=choice is not None, saved=(choice or {}).get("saved") or None, files=files,
+                   until=w["until"])
+    return doc
+
+
+def choose(rest: list, body: str) -> dict:
+    """nas-choose --nas NAS --roots ROOT,ROOT...: the lead's choice
+    (JSON on standard input), written as them, for those folders only."""
+    from nomad.storage import nas_backups
+    g = _g()
+    if len(rest) != 4 or rest[0] != "--nas" or rest[2] != "--roots" or not nas_backups.NAME_RE.fullmatch(rest[1]):
+        raise g.Refused("nas-choose --nas NAS --roots FOLDER,FOLDER (the choice on standard input)")
+    roots = [r for r in rest[3].split(",") if r]
+    try:
+        doc = json.loads(body or "")
+        clean = nas_backups.clean_choice(doc, roots)
+        saved = nas_backups.write_choice(rest[1], clean)
+    except ValueError as e:
+        raise g.Refused(f"not a choice nomad takes: {str(e)[:300]}") from None
+    except OSError as e:
+        raise g.Refused(f"the choice couldn't be written: {e.strerror or e}") from None
+    return {"ok": True, "nas": rest[1], "saved": saved,
+            "chosen": {r: len(p["folders"]) + (1 if p["files"] else 0) for r, p in clean.items()}}
+
+
 def run(words: list, me: str, exec_=None) -> int:
-    """The run side: `nomad-gate run backup-list ...` / `backup-send ...`, as a person."""
+    """The run side: `nomad-gate run backup-list ...` / `backup-send ...` /
+    `nas-choose ...` (1.88.0), as a person."""
     g = _g()
     op, rest = words[0], words[1:]
     try:
         if g._uid() < g.MIN_UID:
             raise g.Refused("run is for a person's own account")
         if op == "backup-list":
-            if len(rest) != 4 or rest[0] != "--root" or rest[2] != "--lead":
-                raise g.Refused("backup-list --root ROOT --lead PERSON")
-            return g.answer({"ok": True, **list_root(rest[1], rest[3])})
+            return g.answer({"ok": True, **listed(rest)})
+        if op == "nas-choose":
+            body = sys.stdin.read(nas_backups_max() + 1)
+            return g.answer(choose(rest, body))
         if len(rest) < 7 or rest[0] != "--root" or rest[2] != "--entry" or rest[4] != "--lead" or rest[6] != "--":
             raise g.Refused("backup-send --root ROOT --entry ID --lead PERSON -- RSYNC-OPTIONS")
         send(rest[1], rest[3], rest[5], rest[7:], exec_=exec_)
     except g.Refused as e:
-        if op == "backup-list":
+        if op in ("backup-list", "nas-choose"):
             return g.refuse(str(e))
         sys.stderr.write(f"nomad-gate: {g.clean(str(e))}\n")
         return 2
     return 2
+
+
+def nas_backups_max() -> int:
+    from nomad.storage import nas_backups
+    return nas_backups.MAX_CHOICE
 
 
 # ── serve: as the cluster's account, for the NAS's key ──────────────────────
@@ -398,6 +496,83 @@ def _lead(root: str, lead: str | None):
         return g.person(name)
     except g.Refused:
         raise g.Refused(f"{root} belongs to {name}, not a person: the key's line needs --lead PERSON") from None
+
+
+def _choice_words(settings: dict | None, name: str) -> list:
+    """backup-list's words for the lead's choice, when the table says so."""
+    if settings and settings.get("chosen_by") == "lead":
+        return ["--choice", name, "--until", settings.get("until_chosen") or "nothing"]
+    return []
+
+
+def _chosen_ids(run_, sudo, me, root, lead, settings, name, plain) -> set | None:
+    """The ids the lead's list gives (@files among them when the files at
+    the top are chosen); None when it couldn't be had."""
+    g = _g()
+    try:
+        r = run_([sudo, "-n", "-u", lead, me, "run", "backup-list", "--root", root, "--lead", lead]
+                 + _choice_words(settings, name), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                 stderr=subprocess.PIPE, text=True, errors="replace", timeout=LIST_TIMEOUT, env=plain)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in reversed((r.stdout or "").strip().splitlines()):
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and doc.get("ok"):
+            return {e.get("id") for e in doc.get("entries") or [] if isinstance(e, dict)}
+        break
+    g._log(f"backup {name}: the lead's list of {root} failed")
+    return None
+
+
+# ── what the hub's key may ask for the lead (1.88.0, serve --edit) ──────────
+
+def account_config() -> str:
+    """This account's nomad.toml, where its [nas_backups] are."""
+    return os.path.expanduser(os.environ.get("NOMAD_GATE_CONFIG") or "~/.config/nomad/nomad.toml")
+
+
+def led_copies(user: str, config: str | None = None) -> list:
+    """The NAS copies here whose folders USER picks (chosen_by = "lead",
+    lead = USER): name, the folders it takes, when, and before a choice. A
+    table that doesn't read leaves it out; no file, none."""
+    from nomad.storage import nas_backups
+    g = _g()
+    config = config or account_config()
+    if not os.path.exists(config):
+        return []
+    why = g.unsafe(config, {0, os.getuid()}, g.private_groups(g._account()))
+    if why:
+        raise g.Refused(f"this account's settings aren't safe to take ({why})")
+    try:
+        data = nas_backups.load_toml(config)
+    except (ImportError, OSError, ValueError) as e:
+        raise g.Refused(f"this account's settings can't be read: {str(e)[:200]}") from None
+    got, _problems = nas_backups.from_config(data)
+    return [{"name": n["name"], "roots": sorted(n["copies"]), "at": n["at"], "until_chosen": n["until_chosen"],
+             "on": n["on"]}
+            for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
+
+
+def for_lead(op: str, got: dict, user: str, config: str | None = None):
+    """nas-copies: the copies USER leads here. nas-folders and nas-choose:
+    the words the run side gets, as USER, once the copy is theirs to pick
+    and the folder one it takes; else Refused."""
+    g = _g()
+    copies = led_copies(user, config)
+    if op == "nas-copies":
+        return copies
+    mine = next((c for c in copies if c["name"] == got.get("--nas")), None)
+    if mine is None:
+        raise g.Refused(f"{got.get('--nas')}: not a NAS copy here whose folders {user} picks")
+    if op == "nas-folders":
+        if got.get("--root") not in mine["roots"]:
+            raise g.Refused(f"{got.get('--root')}: not one of the folders {mine['name']} takes")
+        return ["backup-list", "--root", got["--root"], "--lead", user, "--choice", mine["name"],
+                "--until", mine["until_chosen"], "--all"]
+    return ["nas-choose", "--nas", mine["name"], "--roots", ",".join(mine["roots"])]
 
 
 def _report_dir(name: str) -> str:
@@ -514,7 +689,8 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
                        timeout=g.PREFLIGHT_TIMEOUT, env=plain)
             if pre.returncode != 0:
                 return g.refuse(f"this account may not act as {pw.pw_name} here (sudo)", 5)
-            r = run_([sudo, "-n", "-u", pw.pw_name, me, "run", "backup-list", "--root", root, "--lead", pw.pw_name],
+            r = run_([sudo, "-n", "-u", pw.pw_name, me, "run", "backup-list", "--root", root, "--lead", pw.pw_name]
+                     + _choice_words(settings, name),
                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                      errors="replace", timeout=LIST_TIMEOUT, env=plain)
         except subprocess.TimeoutExpired:
@@ -559,6 +735,14 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
             return _fail(f"sudo could not be asked: {e}", 4)
         if pre.returncode != 0:
             return _fail(f"this account may not act as {who.pw_name} here (sudo)", 5)
+        if _choice_words(settings, name):
+            # Only what the lead chose (1.88.0): their list, as them, names this folder (or the files).
+            ids = _chosen_ids(run_, sudo, me, root, pw.pw_name, settings, name, plain)
+            if ids is None:
+                return _fail("the lead's choice couldn't be read: nothing is sent", 4)
+            if token not in ids:
+                g._log(f"backup {name}: refused: {root}/{token} isn't chosen")
+                return _fail("not one of the folders the lead chose to copy")
         g._log(f"backup {name}: user={who.pw_name} {root}/{token}")
         argv = [sudo, "-n", "-u", who.pw_name, me, "run", "backup-send", "--root", root, "--entry", token,
                 "--lead", pw.pw_name, "--"] + flags

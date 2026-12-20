@@ -24,6 +24,7 @@ import { leftWords, summary } from '@/lib/labCleanup'
 import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
+import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -843,6 +844,137 @@ export function LabCleanup() {
         <p className="text-[12px] text-muted-foreground">
           From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.
         </p>
+      )}
+    </Section>
+  )
+}
+
+// My lab > Storage (nomad 1.88.0): the folders a lab's NAS copies each night,
+// picked by the PI. Each machine's gate says which copies are theirs to pick
+// and lists the folders as them; a choice is written as them, there.
+async function choose(body) {
+  const res = await fetch('/api/storage/lab/nas-copies/choose', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`)
+  return data
+}
+
+function NasCopy({ copy, onSaved }) {
+  const start = picksOf(copy)
+  const [picks, setPicks] = useState(start)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState(null)
+  const [failed, setFailed] = useState(null)
+  const changed = !samePicks(picks, start)
+  const save = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      const got = await choose({ site: copy.site, nas: copy.nas, roots: picks })
+      setSaid(savedWords(picks, copy.at, got.demo))
+      onSaved?.()
+    } catch (e) {
+      setFailed(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-3 rounded-md border border-border p-3">
+      <div>
+        <h3 className="text-sm font-semibold">
+          <MachineName name={copy.nas} /> copies from <MachineName name={copy.site} />{copy.at ? ` every night at ${copy.at}` : ''}
+        </h3>
+        <p className={cn('text-sm', changed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')} aria-live="polite">
+          {statusWords(copy, picks, changed)}
+        </p>
+      </div>
+      {(copy.roots || []).map((r) => {
+        const p = picks[r.root] || { files: false, folders: [] }
+        const on = new Set(p.folders)
+        return (
+          <div key={r.root} className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-mono text-xs">{r.root}</h4>
+              {!r.error && (r.folders || []).length > 1 && (
+                <div className="flex gap-2 text-xs">
+                  <button type="button" className="text-brand-400 hover:underline" onClick={() => setPicks(allOf(picks, r, true))}>Tick all</button>
+                  <button type="button" className="text-brand-400 hover:underline" onClick={() => setPicks(allOf(picks, r, false))}>Untick all</button>
+                </div>
+              )}
+            </div>
+            {r.error && <p className="text-xs text-destructive">Its folders couldn't be listed: {r.error}</p>}
+            {!r.error && r.has_files && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={p.files} onChange={(e) => setPicks(toggled(picks, r.root, '@files', e.target.checked))} />
+                The loose files at the top of {r.root} (not in a folder)
+              </label>
+            )}
+            {!r.error && !(r.folders || []).length && <p className="text-xs text-muted-foreground">No folders in it.</p>}
+            {!r.error && (r.folders || []).length > 0 && (
+              <table className="w-full text-sm">
+                <caption className="sr-only">The folders of {r.root}: tick those to copy</caption>
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="w-8 py-1"><span className="sr-only">Copy</span></th>
+                    <th className="py-1 pr-3">Folder</th>
+                    <th className="py-1 pr-3">Whose</th>
+                    <th className="py-1">Last copied</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.folders.map((f) => (
+                    <tr key={f.id} className="border-t border-border/40">
+                      <td className="py-1">
+                        <input type="checkbox" aria-label={`Copy ${f.name}`} checked={on.has(f.id)}
+                               onChange={(e) => setPicks(toggled(picks, r.root, f.id, e.target.checked))} />
+                      </td>
+                      <td className="py-1 pr-3 font-mono text-xs">{f.name}</td>
+                      <td className="py-1 pr-3">{f.owner}</td>
+                      <td className={cn('py-1 text-xs', f.last && !f.last.ok ? 'text-destructive' : 'text-muted-foreground')}>
+                        {lastWords(f.last, fmtWhen)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {r.more && <p className="text-xs text-muted-foreground">Only the first folders are listed here.</p>}
+          </div>
+        )
+      })}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={!changed || busy} onClick={save}
+                className="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        {changed && !busy && (
+          <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={() => setPicks(start)}>
+            Undo changes
+          </button>
+        )}
+        <span className="text-xs text-muted-foreground">Chosen: {pickedWords(picks)}</span>
+      </div>
+      {said && !changed && <p className="text-sm text-emerald-600 dark:text-emerald-400" role="status">{said}</p>}
+      {failed && <p className="text-sm text-destructive" role="alert">Not saved: {failed}</p>}
+    </div>
+  )
+}
+
+export function LabNasCopies() {
+  const { data, loading, error, refetch } = useApi('/storage/lab/nas-copies')
+  if (data?.staff || data?.read_only || (data && !error && !(data.copies || []).length && !(data.problems || []).length)) return null
+  return (
+    <Section title="Copied to your NAS"
+             help="Your lab's NAS can copy folders every night from where your lab keeps its data. You pick which ones. A copy keeps each person's files as theirs, and never deletes anything on the NAS: what is removed here stays there. Your choice is kept on that machine, as you.">
+      {loading && !data && <Loading />}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {(data?.copies || []).map((c) => (
+        <NasCopy key={`${c.site}|${c.nas}`} copy={c} onSaved={refetch} />
+      ))}
+      {(data?.problems || []).length > 0 && (
+        <p className="text-[12px] text-muted-foreground">Not reached just now: {data.problems.join('; ')}.</p>
       )}
     </Section>
   )

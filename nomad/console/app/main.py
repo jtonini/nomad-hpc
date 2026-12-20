@@ -32,7 +32,7 @@ from nomad.console.app.api.routes import lab_accounts
 from nomad.console.app.api.routes import lab_reports
 from nomad.console.app.api.routes import policies
 from nomad.console.app.api.routes import condos
-from nomad.console.app.api.routes import storage_use
+from nomad.console.app.api.routes import nas_copies, storage_use
 from nomad.console.app.api.routes import storage_cold
 from nomad.console.app.api.routes import home, search, job
 from nomad.console.app.api.routes import watch
@@ -157,6 +157,9 @@ app.include_router(condos.router, prefix="/api/condos", tags=["condos"], depende
 app.include_router(storage_use.diag_router, prefix="/api/diagnostics/storage-use", tags=["storage"],
                    dependencies=[Depends(require_user)])
 app.include_router(storage_use.mine_router, prefix="/api/storage", tags=["storage"],
+                   dependencies=[Depends(require_user)])
+# A lab's NAS copy, picked by its PI (1.88.0): My lab > Storage.
+app.include_router(nas_copies.router, prefix="/api/storage/lab/nas-copies", tags=["storage"],
                    dependencies=[Depends(require_user)])
 # Data unchanged for a year, and the cases about it (fix 109): staff only.
 app.include_router(storage_cold.router, prefix="/api/diagnostics/cold-data", tags=["storage"],

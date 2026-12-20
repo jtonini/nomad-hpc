@@ -291,6 +291,16 @@ nomad collect -C storage_use
 nomad storage status
 ```
 
+`nomad storage source` writes a server's entry (1.88.0), so nobody edits
+the file by hand: a dry run first, `--apply` writes it (a copy of the file
+kept), the same again changes nothing, other options change it, `--off`
+takes it out. Its other settings (`copy_of`, `copies`, ...) are kept as
+they are.
+
+```bash
+nomad storage source nas2 --host nas2 --ssh-user truenas_admin --dir /mnt/POOL/nomad-storage/out --apply
+```
+
 ### A server that holds copies
 
 A server that holds replicas or backups of another's files (a second copy of
@@ -614,6 +624,77 @@ install-key KEY --from NAS --backup FOLDERS --name NAS`, and the collector's
 entry by `nomad storage backup-system NAS --format nomad ...`); `nomad
 storage nas-backup` replaces the key's line, and the collector's entry of
 the same name is then left aside: take it out (`backup-system NAS --off`).
+
+### The PI picks what is copied (1.88.0)
+
+With `chosen_by = "lead"` in the table (`nomad storage nas-backup NAS
+--chosen-by lead`), the copy takes only the folders the lead (the PI) picks.
+Nothing is copied until they do (`until_chosen = "nothing"`, the default),
+or everything is, until they pick (`--until-chosen everything`: a copy that
+was copying before its PI had the choice keeps going).
+
+In the Console, **My lab > Storage**, **Copied to your NAS** shows the PI
+each copy they lead: where it copies from and when, each copied folder's
+folders with whose each is and when it was last copied, and the loose files
+at its top. They tick, and Save. Tonight's copy takes exactly that.
+
+- **The choice is the PI's own file** on the machine the copy reads from,
+  `~/.config/nomad/nas-copies/NAS.json`, written as them through the gate
+  (from the Console, through the hub's key: `serve --edit`) and read as them
+  each night. A file that isn't theirs alone (a link, another's, writable by
+  others) is refused, and that night copies nothing from that folder.
+- **The gate lists the NAS only what was chosen**, and refuses to send
+  anything else (`backup-send` asks the lead's list again first). Where each
+  folder goes on the NAS stays the NAS's own say (`fetch --apply` by its
+  root): nothing the Console does can make the NAS write elsewhere.
+- **Who sees what**: the gate tells the hub of a copy only when the person
+  asking is its lead, and lists a copied folder as them (what they could
+  list themselves). Staff, and the lab's other members, are shown none; the
+  members see, on My storage, whether their folders were copied last night.
+  Viewing as someone asks nothing.
+
+The machines the Console asks are the hub's clusters with editing on, and
+the machines with the gate alone (`nomad files machine NAME --host HOST
+--apply`, 1.88.0, writes `[[console.files.machines]]`).
+
+### Copying from a lab's workstation, too (1.88.0)
+
+A lab's data isn't always on a cluster: a lab's own workstation, with its
+own `/home`, may hold most of it. The NAS copies from there the same way:
+
+- **The workstation gets nomad-gate**, as a cluster does (an account of its
+  own, allowed by sudo to run the gate as people, never as root;
+  `scripts/install_nomad_for_users.sh` and the gate's line for the hub, as
+  for a cluster with no shared account). The table and the key's line go
+  in that account's `nomad.toml` with `nomad storage nas-backup`, as above,
+  `--copy /home=/mnt/POOL/lab1/workstation-home` and `--on ws1:/home`.
+- **A second copy on one NAS** goes in a folder of its own: nomad-backup.py
+  and its `nomad-backup.d/` there, set up with `--cluster nomad@ws1`, and a
+  Cron Job of its own. Each script finds its own job by the script it runs,
+  and the job's description says where it copies from, so neither takes the
+  other's job. (A NAS set up before 1.88.0 keeps its job; its description
+  gains its source the next time `cron --apply` runs.)
+- **The reports** stay on the workstation, where its gate keeps them, and
+  nomad doesn't collect there. The `backup_results` collector reads them
+  over ssh from where it runs (the hub, say), as `host` names:
+
+```bash
+nomad storage backup-system nas1-ws1 --format nomad --host ws1 --ssh-user root \
+    --results /var/lib/nomad/.local/state/nomad-gate/backups/nas1/*.json \
+    --covers /home --on ws1:/home --apply
+```
+
+  The reports' folder and file pattern there are letters, digits and
+  `. _ - *` only; the collector reads the reports written in the last 21
+  days, each under 4 MB, and a machine that doesn't answer is a note in
+  `nomad collect`'s output, nothing more.
+
+Whatever it copies from, the gate's rsync runs at the lowest priority
+(nice 19, and on Linux the disk's idle time only, 1.88.0): a person at the
+workstation, or on a cluster's head node, comes first, and the copy takes
+longer when they are busy. Its first night may run long; a second night
+doesn't start while the first one is still copying (it says so, and the
+night has no report).
 
 ## Data unchanged for a year
 

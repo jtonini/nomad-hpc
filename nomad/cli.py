@@ -1279,6 +1279,7 @@ def storage_group():
     nomad storage script --nas-backup > nomad-backup.py
                                                a lab's NAS copying the lab's folders from a cluster
     nomad storage nas-backup NAME ...          its settings, in nomad.toml, and its key's line here
+    nomad storage source NAME --host H ...     a server whose scans are read here (nomad.toml)
     nomad storage cron /home /scratch          how to run it there, and nomad.toml's part
     nomad storage use                          who holds what, growth, what is old
     nomad storage status                       what was read from each server, when
@@ -1754,10 +1755,16 @@ def storage_backups_cmd(ctx, days, person, db):
 @click.option('--exclude', 'excludes', multiple=True, metavar='PATTERN',
               help="What rsync leaves out (repeat; given, they replace the list; default .nfs*).")
 @click.option('--gate', metavar='PATH', help="nomad-gate's full path here (default /usr/local/sw/nomad/bin/nomad-gate).")
+@click.option('--chosen-by', 'chosen_by', type=click.Choice(['lead', 'nobody']),
+              help="lead (1.88.0): only the folders the lead picks in the Console are copied; nobody: everything, "
+                   "as before.")
+@click.option('--until-chosen', 'until_chosen', type=click.Choice(['nothing', 'everything']),
+              help="--chosen-by lead: what is copied before the lead picks (default nothing).")
 @click.option('--off', is_flag=True, help="Take NAME out, and its key's line.")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
-def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, off, apply):
+def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, chosen_by,
+                           until_chosen, off, apply):
     """A lab's NAS copying folders of this cluster each night (1.80.1): all
     its settings in [nas_backups.NAME] of nomad.toml, and the NAS key's line
     in this account's ~/.ssh/authorized_keys (nomad-gate serve --nas NAME
@@ -1811,6 +1818,13 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
             body["copies"] = pairs
         if excludes:
             body["excludes"] = list(excludes)
+        if chosen_by == "lead":
+            body["chosen_by"] = "lead"
+        elif chosen_by == "nobody":
+            body.pop("chosen_by", None)
+            body.pop("until_chosen", None)
+        if until_chosen is not None:
+            body["until_chosen"] = until_chosen
         body.setdefault("at", nas_backups.DEFAULT_AT)
         body.setdefault("excludes", list(nas_backups.DEFAULT_EXCLUDES))
         order = nas_backups.KEYS
@@ -1871,6 +1885,9 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
         click.echo(line)
     if body is not None:
         click.echo("On the NAS, as root: nomad-backup.py fetch --apply takes these settings.")
+        if body.get("chosen_by") == "lead":
+            click.echo(f"{body['lead']} picks its folders in the Console (My lab > Storage); before that, "
+                       f"{'everything' if body.get('until_chosen') == 'everything' else 'nothing'} is copied.")
 
 
 @storage_group.command('backup-system')
@@ -1885,16 +1902,22 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
 @click.option('--format', 'fmt', type=click.Choice(['clusterbackup', 'nomad']),
               help="How a result reads (default clusterbackup); nomad: a lab's NAS copying the lab's folders "
                    "(nomad storage script --nas-backup, 1.80.0).")
+@click.option('--host', metavar='HOST', help="--format nomad: the reports are kept on HOST, by its gate (a lab's "
+              "workstation the NAS copies from, 1.87.4): read over ssh from here.")
+@click.option('--ssh-user', 'ssh_user', metavar='ACCOUNT', help="--host: the account ssh logs in as there "
+              "(default: as ssh's own settings here say).")
 @click.option('--off', is_flag=True, help="Take NAME out (the collector stays on for any other).")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
-def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, fmt, off, apply):
+def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, fmt, host, ssh_user, off, apply):
     """A backup another tool makes, for the backup_results collector to read
     on this machine (1.79.0): [[collectors.backup_results.systems]] NAME in
     nomad.toml, and [collectors.backup_results] enabled. The same command
     again with other options changes NAME; --off takes it out. A lab's NAS
     copying the lab's folders (1.80.0): --format nomad, --results the
-    reports nomad-gate keeps for it, --covers each folder's full path."""
+    reports nomad-gate keeps for it, --covers each folder's full path; when
+    the gate is on a machine where nomad doesn't collect (a lab's
+    workstation, 1.87.4), --host reads them over ssh from here."""
     from nomad.cli import _lab_edit
     from nomad.collectors.backup_results import systems_from
     from nomad.config.edit import loads, table_text
@@ -1912,12 +1935,14 @@ def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, 
         body = None
     else:
         body = dict(old or {"name": name})
-        for key, val in (("results", results), ("format", fmt), ("on", place), ("runs", runs), ("started", started)):
+        for key, val in (("results", results), ("format", fmt), ("on", place), ("runs", runs), ("started", started),
+                         ("host", host), ("ssh_user", ssh_user)):
             if val is not None:
                 body[key] = val
         if covers:
             body["covers"] = list(covers)
-        order = ("name", "results", "format", "covers", "on", "runs", "started", "late_hours", "settle_hours")
+        order = ("name", "results", "format", "covers", "on", "host", "ssh_user", "runs", "started", "late_hours",
+                 "settle_hours")
         body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
         got, problems = systems_from({"systems": [body]})
         if problems:
@@ -1958,6 +1983,92 @@ def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, 
     click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
     if body is not None:
         click.echo("The next `nomad collect` here reads its results (nomad collect -C backup_results --once to try now).")
+
+
+@storage_group.command('source')
+@click.argument('name')
+@click.option('--host', metavar='HOST', help="Reach it over ssh (leave out when the files are on this machine).")
+@click.option('--ssh-user', 'ssh_user', metavar='ACCOUNT', help="The account ssh logs in as there "
+              "(default: as ssh's own settings here say).")
+@click.option('--dir', 'out_dir', metavar='FOLDER', help="Where nomad-storage.sh writes there "
+              "(default /var/lib/nomad-storage).")
+@click.option('--usage-dir', 'usage_dir', metavar='FOLDER', help="usage.txt's own folder, when usage runs apart "
+              "from the scan.")
+@click.option('--off', is_flag=True, help="Take NAME out (the collector stays on for any other).")
+@click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
+@click.pass_context
+def storage_source_cmd(ctx, name, host, ssh_user, out_dir, usage_dir, off, apply):
+    """A storage server whose scans the storage_use collector reads here
+    (1.87.4): [[collectors.storage_use.sources]] NAME in nomad.toml, and the
+    collector on. nomad-storage.sh runs there (nomad storage cron says how);
+    this is the reading side. The same command again with other options
+    changes NAME; --off takes it out. Its other settings (copy_of, copies,
+    same_accounts, account_floor) are kept as they are."""
+    from nomad.cli import _lab_edit
+    from nomad.collectors.storage_use import sources_from
+    from nomad.config.edit import loads, table_text
+    edit = _lab_edit(ctx)
+    path = ("collectors", "storage_use", "sources")
+    if edit.assigned(path) or edit.assigned(("collectors", "storage_use")) or edit.defined_inline(path):
+        raise click.ClickException("[collectors.storage_use] is written another way here (inline): change it by hand")
+    section = ((edit.data.get("collectors") or {}).get("storage_use") or {})
+    entries = [e for e in (section.get("sources") or []) if isinstance(e, dict)]
+    old = next((e for e in entries if (e.get("server") or e.get("host")) == name), None)
+    if off:
+        if old is None:
+            click.echo(f"No storage source {name} here. Nothing to change.")
+            return
+        body = None
+    else:
+        body = dict(old or {"server": name})
+        body["server"] = name
+        for key, val in (("host", host), ("ssh_user", ssh_user), ("dir", out_dir), ("usage_dir", usage_dir)):
+            if val is not None:
+                body[key] = val
+        order = ("server", "host", "ssh_user", "dir", "usage_dir")
+        body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
+        got, problems = sources_from({"sources": [body]})
+        if problems:
+            raise click.UsageError("; ".join(problems))
+        if body == old and section.get("enabled") is True:
+            click.echo(f"{name} is so already. Nothing to change.")
+            return
+    head = {k: v for k, v in section.items() if k != "sources"}
+    if body is not None:
+        head["enabled"] = True
+    edit.set_table(("collectors", "storage_use"), head)
+    if old is not None:
+        # by its server name; one written with only a host, by that host and no server
+        edit.remove_entries(path, server=old.get("server"), **({} if old.get("server") else {"host": name}))
+    if body is not None:
+        edit.add_entry(path, body)
+
+    def check_back(d):
+        sec = ((d.get("collectors") or {}).get("storage_use") or {})
+        rows = [e for e in (sec.get("sources") or []) if isinstance(e, dict)]
+        mine = [e for e in rows if (e.get("server") or e.get("host")) == name]
+        others = [e for e in rows if (e.get("server") or e.get("host")) != name]
+        was = [e for e in entries if (e.get("server") or e.get("host")) != name]
+        return others == was and (mine == ([body] if body is not None else []))
+
+    if not check_back(loads(edit.text)):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    if not apply:
+        if body is None:
+            click.echo(f"Would take storage source {name} out of {edit.path}.")
+        else:
+            click.echo(f"Would write, in {edit.path}:")
+            click.echo(table_text(("collectors", "storage_use"), head))
+            click.echo(table_text(path, body, array=True))
+        click.echo("Run again with --apply to write it.")
+        return
+    try:
+        keep = edit.save(check_back, tag="storage-source")
+    except ValueError as e:
+        raise click.ClickException(f"nothing written: {e}") from None
+    click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
+    if body is not None:
+        click.echo("The next `nomad collect` here reads it (nomad collect -C storage_use --once to try now).")
 
 
 @storage_group.command('status')

@@ -41,5 +41,7 @@ def test_the_rules_the_kits_had():
     assert cs.policy_for("GET", "/api/v1/lab/accounts/mine") == cs.LOGIN
     assert cs.policy_for("POST", "/api/v1/lab/accounts/ask/decide") == cs.LOGIN
     assert cs.policy_for("GET", "/api/storage/lab/cleanup") == cs.LOGIN
+    assert cs.policy_for("GET", "/api/storage/lab/nas-copies") == cs.LOGIN          # 1.88.0
+    assert cs.policy_for("POST", "/api/storage/lab/nas-copies/choose") == cs.LOGIN
     assert cs.policy_for("POST", "/api/admin/runs/request") == cs.ADMIN
     assert cs.policy_for("GET", "/api/diagnostics/storage-use/backups") == cs.OPERATOR

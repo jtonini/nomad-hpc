@@ -61,6 +61,7 @@ def files_group():
     \b
     nomad files status [--names]                     who it is open to, and how many
     nomad files open labs 'kim$' [--active-days 365] [--apply]
+    nomad files machine NAME --host HOST [--group G] [--apply]   a lab machine's gate (1.88.0)
                                                      staff and these labs' people seen at work lately
     nomad files open staff|everyone|submit|off [--apply]
     """
@@ -156,4 +157,87 @@ def files_open(ctx, mode, labs, active_days, apply):
     click.echo(f"My files is open to: {_who(after, s)}")
     if mode == "labs":
         _say_labs(s, F.lab_people_here(s, config, target), False)
+    click.echo("The Console reads it at each request: no restart needed.")
+
+
+MACHINES = ("console", "files", "machines")
+
+
+@files_group.command("machine")
+@click.argument("name")
+@click.option("--host", help="Its host name, for ssh (default NAME).")
+@click.option("--gate-user", "gate_user", help=f"The account its gate runs as (default {F.GATE_USER}).")
+@click.option("--gate-jump", "gate_jump", help="Reached only through this host: account@host.")
+@click.option("--group", "groups", multiple=True, help="Who may use it from the Console (repeat): a group, "
+              "or * for everyone My files is open to (default: its lab's members, as nomad knows them).")
+@click.option("--folder", "folders", multiple=True, help="A folder My files offers there (repeat): ~, ~/..., "
+              "or a full path ({user} for the person).")
+@click.option("--workstation", help="Its name as nomad's workstation collector knows it (default: the host's "
+              "first name).")
+@click.option("--off", is_flag=True, help="Take NAME out.")
+@click.option("--apply", is_flag=True, help="Write it (otherwise only show it).")
+@click.pass_context
+def files_machine(ctx, name, host, gate_user, gate_jump, groups, folders, workstation, off, apply):
+    """A lab's workstation (or any machine with nomad's gate alone) the
+    Console reaches through its gate (1.88.0): [[console.files.machines]]
+    NAME in the hub's nomad.toml. My files, a lab's NAS copy from it, and
+    jobs there go through it. The same command again with other options
+    changes NAME; --off takes it out. The Console reads it at each request."""
+    from nomad.cli import _lab_edit
+    from nomad.config.edit import loads, table_text
+    edit = _lab_edit(ctx)
+    if edit.assigned(MACHINES) or edit.assigned(FILES) or edit.defined_inline(MACHINES):
+        raise click.ClickException("[console.files] machines is written another way here (inline): change it by "
+                                   "hand")
+    raw = ((edit.data.get("console") or {}).get("files") or {})
+    entries = [e for e in (raw.get("machines") or []) if isinstance(e, dict)] if isinstance(raw, dict) else []
+    old = next((e for e in entries if e.get("name") == name), None)
+    if off:
+        if old is None:
+            click.echo(f"No machine {name} in [[console.files.machines]]. Nothing to change.")
+            return
+        body = None
+    else:
+        body = dict(old or {"name": name, "host": host or name})
+        for key, val in (("host", host), ("gate_user", gate_user), ("gate_jump", gate_jump),
+                         ("workstation", workstation)):
+            if val is not None:
+                body[key] = val
+        if groups:
+            body["groups"] = list(dict.fromkeys(groups))
+        if folders:
+            body["folders"] = list(dict.fromkeys(folders))
+        order = ("name", "host", "gate_user", "gate_jump", "workstation", "groups", "folders")
+        body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
+        probe = F.settings({"console": {"files": {"machines": [body]}}})
+        if probe.problems:
+            raise click.UsageError("; ".join(probe.problems))
+        if body == old:
+            click.echo(f"{name} is so already. Nothing to change.")
+            return
+    edit.remove_entries(MACHINES, name=name)
+    if body is not None:
+        edit.add_entry(MACHINES, body)
+
+    def check(d):
+        got = (((d.get("console") or {}).get("files") or {}).get("machines") or [])
+        mine = [e for e in got if isinstance(e, dict) and e.get("name") == name]
+        others = [e for e in got if isinstance(e, dict) and e.get("name") != name]
+        return others == [e for e in entries if e.get("name") != name] and mine == ([body] if body else [])
+
+    if not check(loads(edit.text)):
+        raise click.ClickException("the edit didn't read back as meant: nothing written")
+    if not apply:
+        if body is None:
+            click.echo(f"Would take machine {name} out of {edit.path}.")
+        else:
+            click.echo(f"Would write, in {edit.path}:")
+            click.echo(table_text(MACHINES, body, array=True))
+        click.echo("Run again with --apply to write it.")
+        return
+    try:
+        keep = edit.save(check, tag="files-machine")
+    except ValueError as e:
+        raise click.ClickException(f"nothing written: {e}") from None
+    click.echo(f"Written in {edit.path}" + (f" (the file before: {keep.name})" if keep else "") + ".")
     click.echo("The Console reads it at each request: no restart needed.")

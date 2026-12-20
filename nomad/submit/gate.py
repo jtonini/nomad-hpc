@@ -166,12 +166,14 @@ _KIT = re.compile(r"[a-z0-9][a-z0-9-]{1,47}")                                   
 _BYTES = re.compile(r"0|[1-9][0-9]{0,14}")                                                        # 1.55.0
 _UPID = re.compile(r"[0-9a-f]{16,32}")
 _RID = re.compile(r"r[0-9a-f]{10}")                                                               # 1.67.0
+_NAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")                                             # 1.88.0
 _KIND_WORDS = {"parts": "a list of up to 12 partitions, comma between,", "vid": "a version id",
                "kit": "a practice kit's name", "bytes": "a number of bytes",
-               "upid": "an upload's id (16 to 32 of 0-9 a-f)", "rid": "a job's id on a machine"}
+               "upid": "an upload's id (16 to 32 of 0-9 a-f)", "rid": "a job's id on a machine",
+               "nas": "a NAS copy's name"}
 _CHECK = {"job": _JOB, "int": _INT, "mem": _MEM, "time": _TIME, "partition": _PARTITION,
           "path": _PATH, "sha": _SHA, "vid": _VID, "parts": _PARTS, "kit": _KIT, "bytes": _BYTES,
-          "upid": _UPID, "rid": _RID}
+          "upid": _UPID, "rid": _RID, "nas": _NAS}
 
 _CHOICES = {"--cpus": "int", "--mem": "mem", "--time": "time", "--gpus": "int",
             "--partition": "partition", "--keep": "flag", "--localscratch": "flag",
@@ -223,6 +225,12 @@ OPS = {
     "runs": {},
     "run": {"--run": "rid"},
     "stop": {"--run": "rid"},
+    # A lab's NAS copy whose folders its lead picks (1.88.0; serve --edit): the copies they lead
+    # here, a copied folder's folders each marked chosen or not, and their choice written as them
+    # (JSON on standard input).
+    "nas-copies": {},
+    "nas-folders": {"--nas": "nas", "--root": "path"},
+    "nas-choose": {"--nas": "nas", "--body-sha256": "sha"},
 }
 REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], "job": ["--job"],
             "cancel": ["--job"], "ls": ["--dir"], "show": ["--script"],
@@ -230,9 +238,12 @@ REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], 
             "starts": ["--sha256", "--partitions"], "read": ["--path"], "practice": ["--kit", "--dir"],
             "mkdir": ["--dir"], "put": ["--path", "--upload", "--offset", "--total", "--piece-sha256"],
             "put-status": ["--path", "--upload"], "put-cancel": ["--path", "--upload"], "get": ["--path"],
-            "tree": ["--dir"], "start": ["--cpus", "--mem", "--time"], "run": ["--run"], "stop": ["--run"]}
+            "tree": ["--dir"], "start": ["--cpus", "--mem", "--time"], "run": ["--run"], "stop": ["--run"],
+            "nas-folders": ["--nas", "--root"], "nas-choose": ["--nas", "--body-sha256"]}
 # The requests that carry a body on standard input (at most MAX_SCRIPT bytes).
-WITH_BODY = {"save"}
+WITH_BODY = {"save", "nas-choose"}
+# A lab's NAS copy, for its lead (1.88.0): answered from this account's [nas_backups].
+NAS_OPS = {"nas-copies", "nas-folders", "nas-choose"}
 # ... and the one whose body is bytes, not text (at most MAX_PIECE; 1.55.0).
 WITH_BYTES = {"put"}
 # The ones that move a file's bytes: FILES_HERE at once (1.55.0).
@@ -731,7 +742,8 @@ def _read_body(stream) -> str:
 # edit = true is the hub's).
 EDITS = {"save", "read", "versions", "recall", "practice", "mkdir",    # practice, mkdir: they write (1.35.0)
          "put", "put-status", "put-cancel", "get",                      # files from and to the browser (1.55.0)
-         "tree"}                                                        # copying a folder elsewhere (1.58.0)
+         "tree",                                                        # copying a folder elsewhere (1.58.0)
+         "nas-copies", "nas-folders", "nas-choose"}                     # a lab's NAS copy, its lead's (1.88.0)
 # Jobs on a lab machine (1.67.0): served only with `serve --runs`, the machine's own say.
 RUNS = {"machine", "start", "runs", "run", "stop"}
 
@@ -834,6 +846,19 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
             return refuse(f"the gate won't serve as it is installed: {why}", 3)
         if pw is None:
             return answer({**_version(), "edit": bool(edit), "runs": bool(runs)})
+        nas_words = None
+        if op in NAS_OPS:
+            # A lab's NAS copy (1.88.0): only one this person leads, and only a folder it takes.
+            from nomad.submit import gate_backup
+            try:
+                nas_words = gate_backup.for_lead(op, got, pw.pw_name)
+            except Refused as e:
+                _log(f"user={pw.pw_name} {asked}: refused: {e}")
+                return refuse(str(e))
+            if op == "nas-copies":
+                return answer({"ok": True, "copies": nas_words})
+            if op == "nas-choose" and sha256_of(body.encode("utf-8")) != got["--body-sha256"]:
+                return refuse("the choice changed on its way (its sha256 doesn't match)")
         # May this account act as them? sudo says so by its exit status alone.
         try:
             pre = run_([sudo, "-n", "-l", "-u", pw.pw_name, me, "run"], stdin=subprocess.DEVNULL,
@@ -845,7 +870,7 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
             _log(f"user={pw.pw_name} {asked}: sudo refused")
             return refuse(f"this account may not act as {pw.pw_name} here (sudo), so the Console can't "
                           "do it for them: they can paste the command on the cluster instead", 5)
-        argv = [sudo, "-n", "-u", pw.pw_name, me, "run"] + words_of(op, got)
+        argv = [sudo, "-n", "-u", pw.pw_name, me, "run"] + (nas_words or words_of(op, got))
         given = {"input": body} if body is not None else {"stdin": subprocess.DEVNULL}
         # a piece of a file goes on as the bytes it is (1.55.0); the answer is read as text either way
         mode = {} if isinstance(body, bytes) else {"text": True, "errors": "replace"}
@@ -2345,7 +2370,7 @@ def main(argv: list | None = None, me: str | None = None) -> int:
         except ValueError as e:
             return refuse(str(e))
         return gate_backup.serve(me, b["roots"], b["name"], b["lead"])
-    if argv[:1] == ["run"] and argv[1:2] in (["backup-list"], ["backup-send"]):
+    if argv[:1] == ["run"] and argv[1:2] in (["backup-list"], ["backup-send"], ["nas-choose"]):
         from nomad.submit import gate_backup
         return gate_backup.run(argv[1:], me)
     if argv[:1] == ["run"]:

@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.88.0 (December 2026)
+
+- **The PI picks what the lab's NAS copies.** In My lab > Storage, Copied to
+  your NAS lists each copy the PI leads, the folders of each copied folder
+  (whose each is, when it was last copied) and the loose files at its top.
+  They tick, and Save; tonight's copy takes exactly that. Nothing is copied
+  until they pick (or, for a copy that was copying already, everything until
+  they do: `nomad storage nas-backup NAS --chosen-by lead --until-chosen
+  everything`). The choice is a file of the PI's own on the machine the copy
+  reads from, written and read as them through the gate; the gate lists the
+  NAS nothing else and sends nothing else. Staff and the lab's members are
+  shown none of it; the demo has it, with made-up folders.
+- **`nomad files machine NAME`** writes a lab machine's gate in the hub's
+  `[[console.files.machines]]`, with a dry run first.
+- **A lab's NAS copies from the lab's workstation, too.** Some labs keep
+  their data on their own workstation, not on a cluster. With nomad-gate
+  on the workstation, the NAS copies its `/home` every night as each
+  folder's owner, as it copies a cluster's folders, and the Console says
+  so to each person and to the PI. Two copies can share one NAS: each
+  nomad-backup.py, in a folder of its own, finds its own Cron Job by the
+  script it runs, and the job's description names where it copies from.
+- **The reports of such a copy are read over ssh**: a backup system with
+  `host` (and `ssh_user`) reads the reports the workstation's gate keeps,
+  from where the collector runs. `nomad storage backup-system --host`
+  writes it.
+- **`nomad storage source NAME`** writes the server whose scans the
+  storage_use collector reads (`--host`, `--ssh-user`, `--dir`), with a
+  dry run first, as the other settings commands do.
+- **The copy gives way**: the gate's rsync runs at nice 19, and on Linux
+  at the disk's idle priority, so whoever uses the machine comes first.
+
 ## v1.87.3 (December 2026)
 
 - **A job in a node's panel opens below its row**, as on My jobs (the

@@ -614,11 +614,15 @@ def cmd_cron(a):
         say("Not TrueNAS: in root's crontab (crontab -e as root), one line:")
         say(f"{minute} {hour} * * * {command} >/dev/null 2>&1")
         return 0
-    want = {"user": "root", "command": command, "description": DESCRIPTION, "enabled": True,
+    # Its source in the description (1.87.4): one NAS may copy from several
+    # places, each with this script in a folder of its own and a Cron Job of
+    # its own, found by the script it runs (never by its description).
+    source = s["cluster"].split("@", 1)[1]
+    want = {"user": "root", "command": command, "description": f"{DESCRIPTION}, from {source}", "enabled": True,
             "stdout": True, "stderr": True,
             "schedule": {"minute": minute, "hour": hour, "dom": "*", "month": "*", "dow": "*"}}
     jobs = _midclt("cronjob.query") or []
-    mine = [j for j in jobs if j.get("description") == DESCRIPTION or me in str(j.get("command") or "")]
+    mine = [j for j in jobs if me in str(j.get("command") or "").split()]
     if len(mine) > 1:
         stop(f"{len(mine)} Cron Jobs are this script's: keep one (Tasks > Cron Jobs)")
     if mine:

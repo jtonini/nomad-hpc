@@ -14,6 +14,15 @@ settings, all of them, in this cluster's nomad.toml.
     excludes = ["Rtmp*/", ".nfs*"]      # what rsync leaves out
     # late_hours = 30                   # no report this long: said, and a warning
     # gate = "/usr/local/sw/nomad/bin/nomad-gate"   # nomad-gate here
+    # chosen_by = "lead"                # (1.88.0) only the folders the lead picks in the Console
+    # until_chosen = "nothing"          #   ... and before they pick: "nothing", or "everything"
+
+With ``chosen_by = "lead"`` the lead (the PI) picks, in the Console, which
+folders of each copied folder go to the NAS, and the files at its top or
+not. The choice is a file of the lead's own (``~/.config/nomad/nas-copies/
+NAME.json`` on this machine), written as them through the gate and read as
+them each night: the gate lists the NAS nothing else, and refuses to send
+anything else. Where each folder goes on the NAS stays the NAS's own say.
 
 `nomad storage nas-backup NAME ...` writes the table and the NAS key's line
 in this account's authorized_keys (``nomad-gate serve --nas NAME --config
@@ -27,8 +36,12 @@ where nomad's other libraries aren't installed).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import stat
+import tempfile
+import time
 
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 ROOT_RE = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
@@ -40,7 +53,13 @@ MAX_COPIES = 12
 DEFAULT_AT = "23:40"
 DEFAULT_EXCLUDES = [".nfs*"]                 # NFS's own placeholders: never anyone's data
 DEFAULT_GATE = "/usr/local/sw/nomad/bin/nomad-gate"
-KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate")
+KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate", "chosen_by",
+        "until_chosen")
+CHOSEN_BY = ("lead",)
+UNTIL = ("nothing", "everything")
+TOKEN_RE = re.compile(r"@[0-9a-f]{24}")      # a folder's id (gate_backup.token_of)
+MAX_CHOICE = 512 * 1024                      # a choice file, at most
+MAX_CHOSEN = 5000                            # folders chosen in one copied folder, at most
 
 
 def _plain_path(p: str) -> bool:
@@ -93,10 +112,19 @@ def one(name: str, raw) -> tuple[dict | None, list]:
     except (TypeError, ValueError):
         problems.append(f"{where}: late_hours, hours")
         late = 30.0
+    chosen_by = raw.get("chosen_by")
+    if chosen_by is not None and chosen_by not in CHOSEN_BY:
+        problems.append(f"{where}: chosen_by, \"lead\" (the lead picks the folders in the Console)")
+    if chosen_by == "lead" and lead is None:
+        problems.append(f"{where}: chosen_by = \"lead\" needs lead (whose choice it is)")
+    until = raw.get("until_chosen", "nothing")
+    if until not in UNTIL:
+        problems.append(f"{where}: until_chosen, \"nothing\" or \"everything\" (before the lead picks)")
     if problems:
         return None, problems
     return {"name": name, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
-            "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate}, []
+            "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate, "chosen_by": chosen_by,
+            "until_chosen": until}, []
 
 
 def from_config(config: dict) -> tuple[list, list]:
@@ -126,3 +154,101 @@ def load_toml(path: str) -> dict:
         import toml as parser                         # nomad's own dependency there
     with open(path, encoding="utf-8") as f:
         return parser.loads(f.read())
+
+
+# ── the lead's choice (1.88.0) ──────────────────────────────────────────────
+
+def choice_path(name: str, home: str | None = None) -> str:
+    """The lead's choice for NAS copy NAME, in their own home."""
+    return os.path.join(home or os.path.expanduser("~"), ".config", "nomad", "nas-copies", f"{name}.json")
+
+
+def clean_choice(doc, roots=None) -> dict:
+    """A choice, checked: {root: {"files": bool, "folders": [ids]}} for
+    roots among ``roots`` (when given); else ValueError, saying why."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("roots"), dict):
+        raise ValueError("a choice is {\"roots\": {FOLDER: {\"files\": true or false, \"folders\": [ids]}}}")
+    out = {}
+    if len(doc["roots"]) > MAX_COPIES:
+        raise ValueError(f"at most {MAX_COPIES} folders")
+    for root, pick in doc["roots"].items():
+        if not _plain_path(str(root)) or (roots is not None and root not in roots):
+            raise ValueError(f"{str(root)[:80]!r} isn't one of the folders this copy takes")
+        if not isinstance(pick, dict) or not isinstance(pick.get("files", False), bool) \
+                or not isinstance(pick.get("folders", []), list):
+            raise ValueError(f"{root}: {{\"files\": true or false, \"folders\": [ids]}}")
+        ids = pick.get("folders") or []
+        if len(ids) > MAX_CHOSEN or not all(isinstance(i, str) and TOKEN_RE.fullmatch(i) for i in ids):
+            raise ValueError(f"{root}: folders, at most {MAX_CHOSEN} ids (@ and 24 of 0-9 a-f)")
+        out[root] = {"files": bool(pick.get("files", False)), "folders": sorted(set(ids))}
+    return out
+
+
+def read_choice(name: str, home: str | None = None) -> dict | None:
+    """The lead's choice, as clean_choice gives it, with "saved"; None when
+    they haven't chosen. Run as the lead: a file that isn't theirs alone (a
+    link, someone else's, writable by others) is refused (ValueError)."""
+    path = choice_path(name, home)
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+        raise ValueError(f"{path} isn't a file of yours alone (a link, another's, or writable by others)")
+    with open(path, encoding="utf-8") as f:
+        text = f.read(MAX_CHOICE + 1)
+    if len(text) > MAX_CHOICE:
+        raise ValueError(f"{path} is too long for a choice")
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise ValueError(f"{path} isn't a choice nomad wrote") from None
+    return {"roots": clean_choice(doc), "saved": str(doc.get("saved") or "")[:32]}
+
+
+def write_choice(name: str, roots: dict, home: str | None = None) -> str:
+    """The lead's choice written (0600, in a folder of theirs, 0700), in
+    place at once; when it was saved."""
+    path = choice_path(name, home)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise ValueError(f"{folder} isn't a folder of yours")
+    saved = time.strftime("%Y-%m-%dT%H:%M:%S")
+    data = json.dumps({"nomad_nas_choice": 1, "nas": name, "saved": saved, "roots": clean_choice({"roots": roots})},
+                      indent=1, sort_keys=True)
+    fd, tmp = tempfile.mkstemp(prefix=".choice-", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return saved
+
+
+def chosen(entries: list, choice: dict | None, until: str, root: str, mark: bool = False) -> tuple[list, bool]:
+    """(entries, files) of ROOT's listing as the lead chose: before they
+    choose, all or none (``until``); then their folders, and the files at
+    the top only when they said so. ``mark``: every entry kept, each with
+    "chosen" (for the Console's picker)."""
+    if choice is None:
+        everything = until == "everything"
+        pick = {"files": everything, "folders": None if everything else []}
+    else:
+        pick = choice["roots"].get(root) or {"files": False, "folders": []}
+    ids = None if pick["folders"] is None else set(pick["folders"])
+    out = []
+    for e in entries:
+        yes = pick["files"] if e.get("id") == "@files" else (ids is None or e.get("id") in ids)
+        if mark:
+            out.append({**e, "chosen": bool(yes)})
+        elif yes:
+            out.append(e)
+    return out, bool(pick["files"])

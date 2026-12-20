@@ -51,6 +51,11 @@ stopped before its summary, a folder a NAS couldn't copy or list, or no
 result for ``late_hours`` raises a warning once a night. (Files a NAS
 couldn't read in someone's folder are shown, not alerted: they are
 someone else's, kept from that person.)
+
+A NAS copying from a machine where nomad doesn't collect (a lab's
+workstation, 1.87.4): its system names ``host`` (and ``ssh_user``), and the
+reports the gate keeps there are read over ssh, from the machine this
+collector runs on.
 """
 from __future__ import annotations
 
@@ -60,11 +65,13 @@ import json
 import logging
 import os
 import re
+import shlex
 import socket
+import subprocess
 from datetime import datetime, timedelta
 from typing import Any
 
-from nomad.collectors.base import BaseCollector
+from nomad.collectors.base import BaseCollector, find_tool
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +104,13 @@ USER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SETTLE_HOURS = 20.0
 LATE_HOURS = 30.0
 KEEP_RUN_LOGS = 21                         # days of run logs read (each night's: the same people)
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
+SSH_USER_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
+# A remote system's reports: a folder of plain characters, and a file pattern of them (no quotes, no spaces).
+REMOTE_DIR_RE = re.compile(r"^/[A-Za-z0-9._/+@,:=-]+$")
+REMOTE_NAME_RE = re.compile(r"^[A-Za-z0-9._*?-]+$")
+MARK = "@@NOMAD-BACKUP-REPORT"
+SSH_TIMEOUT = 30
 
 
 def _iso(t: float) -> str:
@@ -119,7 +133,8 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
             names.add(n["name"])
             out.append({"name": n["name"], "results": nas_backups.reports(n["name"]), "format": "nomad",
                         "covers": list(n["copies"]), "runs": "", "started": "u='{user}'",
-                        "late_hours": n["late_hours"], "settle_hours": SETTLE_HOURS, "on": n["on"] or ""})
+                        "late_hours": n["late_hours"], "settle_hours": SETTLE_HOURS, "on": n["on"] or "",
+                        "host": None, "ssh_user": None})
     for i, s in enumerate(raw, 1):
         where = f"systems #{i}"
         if not isinstance(s, dict):
@@ -165,9 +180,27 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
         if on and (":" not in on or not on.split(":", 1)[1].startswith("/")):
             problems.append(f"{name}: on, the place as the storage scans name it (server:/path)")
             continue
+        host = s.get("host")
+        user = s.get("ssh_user")
+        if host is not None or user is not None:
+            folder, pattern = os.path.split(results)
+            if fmt != "nomad":
+                problems.append(f"{name}: host, only for format nomad (a NAS's reports kept on another machine)")
+                continue
+            if not isinstance(host, str) or not HOST_RE.match(host):
+                problems.append(f"{name}: host, the machine whose gate keeps the reports (a name like ws1)")
+                continue
+            if user is not None and (not isinstance(user, str) or not SSH_USER_RE.match(user)):
+                problems.append(f"{name}: ssh_user, an account name")
+                continue
+            if not REMOTE_DIR_RE.match(folder) or "/../" in folder + "/" or not REMOTE_NAME_RE.match(pattern):
+                problems.append(f"{name}: results, a folder and a file pattern of letters, digits and . _ - * "
+                                "only, when read from another machine")
+                continue
         names.add(name)
         out.append({"name": name, "results": results, "format": fmt, "covers": [c.strip() for c in covers if c.strip()],
-                    "runs": runs, "started": started, "late_hours": late, "settle_hours": settle, "on": on})
+                    "runs": runs, "started": started, "late_hours": late, "settle_hours": settle, "on": on,
+                    "host": host, "ssh_user": user})
     return out, problems
 
 
@@ -281,6 +314,41 @@ def parse_nomad(doc: dict) -> tuple[list[dict], dict]:
     return out, run
 
 
+def remote_command(results: str) -> str:
+    """The command, run over ssh with sh, that prints each report matching
+    ``results`` (checked by systems_from: a plain folder and pattern) written
+    in the last KEEP_REPORTS_DAYS days and under 4 MB: a MARK line with its
+    time and size, then the report. sh -c, whatever the account's shell
+    (zsh refuses a pattern that matches nothing)."""
+    folder, pattern = os.path.split(results)
+    script = (f"cd {shlex.quote(folder)} 2>/dev/null || exit 0; "
+              f"find . -maxdepth 1 -type f -name {shlex.quote(pattern)} -size -4096k -mtime -{KEEP_REPORTS_DAYS + 1} "
+              "| while IFS= read -r f; do "
+              "t=$(stat -c %Y \"$f\" 2>/dev/null || stat -f %m \"$f\") || continue; "
+              f"printf '\\n{MARK} %s\\n' \"$t\"; cat \"$f\"; done")
+    return "sh -c " + shlex.quote(script)
+
+
+def split_reports(out: str) -> list[tuple[float, str]]:
+    """(when written, text) of each report in remote_command's output; what
+    comes before the first MARK (a login banner) is left out."""
+    got, when, lines = [], None, []
+    for line in out.split("\n"):
+        if line.startswith(MARK + " "):
+            if when is not None:
+                got.append((when, "\n".join(lines)))
+            try:
+                when = float(line.split()[1])
+            except (IndexError, ValueError):
+                when = None
+            lines = []
+        elif when is not None:
+            lines.append(line)
+    if when is not None:
+        got.append((when, "\n".join(lines)))
+    return got
+
+
 def judge(r: dict) -> tuple[bool, str | None]:
     """(ok, the problem in words)."""
     if not r["summary"]:
@@ -300,6 +368,7 @@ class BackupResultsCollector(BaseCollector):
     def __init__(self, config: dict[str, Any], db_path):
         super().__init__(config, db_path)
         self.systems, self.problems = systems_from(self.config)
+        self._notes = []
         self._max_retries = 1
         self.host = socket.gethostname().split(".")[0]
 
@@ -341,9 +410,9 @@ class BackupResultsCollector(BaseCollector):
                             ok=ok, problem=problem, unread=0))
         return out
 
-    def _reports(self, s: dict, now: float) -> tuple[list[dict], list[dict]]:
-        """A NAS's nightly reports (format nomad): (results, runs)."""
-        results, runs = [], []
+    def _local_reports(self, s: dict, now: float) -> list[tuple[float, str]]:
+        """(when written, text) of each report kept on this machine."""
+        out = []
         for path in sorted(glob.glob(s["results"])):
             try:
                 st = os.stat(path)
@@ -351,12 +420,49 @@ class BackupResultsCollector(BaseCollector):
                         or now - st.st_mtime > KEEP_REPORTS_DAYS * 86400):
                     continue
                 with open(path, encoding="utf-8") as f:
-                    doc = json.load(f)
+                    out.append((st.st_mtime, f.read()))
             except (OSError, ValueError):
+                continue
+        return out
+
+    def _remote_reports(self, s: dict) -> list[tuple[float, str]]:
+        """(when written, text) of each report the gate keeps on ``host``
+        (1.87.4), read over ssh as ``ssh_user`` (else as ssh's settings say).
+        A machine that doesn't answer leaves a note, and nothing is read."""
+        ssh = find_tool("ssh")
+        if not ssh:
+            self._notes.append(f"{s['name']}: ssh not found")
+            return []
+        argv = [ssh, "-n", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={SSH_TIMEOUT}"]
+        if s.get("ssh_user"):
+            argv += ["-l", s["ssh_user"]]
+        argv += ["--", s["host"], remote_command(s["results"])]
+        try:
+            r = subprocess.run(argv, capture_output=True, timeout=SSH_TIMEOUT + 120)
+        except (OSError, subprocess.TimeoutExpired):
+            self._notes.append(f"{s['name']}: {s['host']} didn't answer in time")
+            return []
+        out = r.stdout.decode("utf-8", errors="replace")
+        if r.returncode != 0 and MARK not in out:
+            why = (r.stderr.decode("utf-8", errors="replace").strip().splitlines() or ["no answer"])[-1][:160]
+            self._notes.append(f"{s['name']}: {s['host']}: {why}")
+            return []
+        return split_reports(out)
+
+    def _reports(self, s: dict, now: float) -> tuple[list[dict], list[dict]]:
+        """A NAS's nightly reports (format nomad): (results, runs)."""
+        results, runs = [], []
+        files = self._remote_reports(s) if s.get("host") else self._local_reports(s, now)
+        for mtime, text in files:
+            if now - mtime > KEEP_REPORTS_DAYS * 86400:
+                continue
+            try:
+                doc = json.loads(text)
+            except ValueError:
                 continue
             if not isinstance(doc, dict) or doc.get("nomad_backup") != 1 or doc.get("dry_run"):
                 continue
-            finished = _iso_text(doc.get("finished")) or _iso(st.st_mtime)
+            finished = _iso_text(doc.get("finished")) or _iso(mtime)
             people, run = parse_nomad(doc)
             for r in people:
                 results.append(dict(r, system=s["name"], finished_at=finished, unread=0))
@@ -393,6 +499,7 @@ class BackupResultsCollector(BaseCollector):
             return []
         now = datetime.now().timestamp()
         out = []
+        self._notes = []
         for s in self.systems:
             if s["format"] == "nomad":
                 results, runs = self._reports(s, now)
@@ -400,8 +507,8 @@ class BackupResultsCollector(BaseCollector):
                 results, runs = self._results(s, now), self._runs(s, now)
             out.extend({"kind": "result", **r} for r in results)
             out.extend({"kind": "run", **r} for r in runs)
-        if self.problems:
-            self.note = "; ".join(self.problems)
+        if self.problems or self._notes:
+            self.note = "; ".join(self.problems + self._notes)
         return out
 
     # -- keeping ------------------------------------------------------------------
