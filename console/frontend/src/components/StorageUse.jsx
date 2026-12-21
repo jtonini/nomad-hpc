@@ -889,6 +889,9 @@ function NasCopy({ copy, onSaved }) {
         <p className={cn('text-sm', changed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')} aria-live="polite">
           {statusWords(copy, picks, changed)}
         </p>
+        {copy.people && (
+          <p className="text-xs text-muted-foreground">Only your lab's people's folders are listed here: the others on {copy.site} are not yours to copy.</p>
+        )}
       </div>
       {(copy.roots || []).map((r) => {
         const p = picks[r.root] || { files: false, folders: [] }

@@ -16,6 +16,12 @@ settings, all of them, in this cluster's nomad.toml.
     # gate = "/usr/local/sw/nomad/bin/nomad-gate"   # nomad-gate here
     # chosen_by = "lead"                # (1.88.0) only the folders the lead picks in the Console
     # until_chosen = "nothing"          #   ... and before they pick: "nothing", or "everything"
+    # people = "pi1$"                   # (1.89.0) only the folders of this group's people (and the lead's)
+
+With ``people`` (a group, the lab's), a copied folder that holds everyone's
+folders (a cluster's /home or /scratch) offers and sends only the folders
+owned by that group's members and by the lead: the gate lists nothing
+else, sends nothing else, and leaves the loose files at its top alone.
 
 With ``chosen_by = "lead"`` the lead (the PI) picks, in the Console, which
 folders of each copied folder go to the NAS, and the files at its top or
@@ -54,7 +60,8 @@ DEFAULT_AT = "23:40"
 DEFAULT_EXCLUDES = [".nfs*"]                 # NFS's own placeholders: never anyone's data
 DEFAULT_GATE = "/usr/local/sw/nomad/bin/nomad-gate"
 KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate", "chosen_by",
-        "until_chosen")
+        "until_chosen", "people")
+GROUP_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.$-]{0,63}")      # a lab's group (pi1$, lab_kim, ...)
 CHOSEN_BY = ("lead",)
 UNTIL = ("nothing", "everything")
 TOKEN_RE = re.compile(r"@[0-9a-f]{24}")      # a folder's id (gate_backup.token_of)
@@ -120,11 +127,16 @@ def one(name: str, raw) -> tuple[dict | None, list]:
     until = raw.get("until_chosen", "nothing")
     if until not in UNTIL:
         problems.append(f"{where}: until_chosen, \"nothing\" or \"everything\" (before the lead picks)")
+    people = raw.get("people")
+    if people is not None and (not isinstance(people, str) or not GROUP_RE.fullmatch(people)):
+        problems.append(f"{where}: people, a group's name (the lab's: its people's folders alone are copied)")
+    if people is not None and lead is None:
+        problems.append(f"{where}: people needs lead (the lab's PI, whose folders come too)")
     if problems:
         return None, problems
     return {"name": name, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
             "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate, "chosen_by": chosen_by,
-            "until_chosen": until}, []
+            "until_chosen": until, "people": people}, []
 
 
 def from_config(config: dict) -> tuple[list, list]:
@@ -252,3 +264,31 @@ def chosen(entries: list, choice: dict | None, until: str, root: str, mark: bool
         elif yes:
             out.append(e)
     return out, bool(pick["files"])
+
+
+def in_lab(owner: str, group: str, lead: str, _cache: dict | None = None) -> bool:
+    """Whether OWNER is one of the lab's people: the lead, a member of GROUP,
+    or someone whose own group it is. A group that doesn't exist here: the
+    lead alone."""
+    import grp
+    import pwd
+    if not owner:
+        return False
+    if owner == lead:
+        return True
+    cache = _cache if _cache is not None else {}
+    if group not in cache:
+        try:
+            g = grp.getgrnam(group)
+            cache[group] = (set(g.gr_mem), g.gr_gid)
+        except KeyError:
+            cache[group] = (set(), None)
+    members, gid = cache[group]
+    if owner in members:
+        return True
+    if gid is None:
+        return False
+    try:
+        return pwd.getpwnam(owner).pw_gid == gid
+    except KeyError:
+        return False

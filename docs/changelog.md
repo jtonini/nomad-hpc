@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.89.0 (December 2026)
+
+- **A lab's NAS copy from a cluster's /home and /scratch, its people's
+  folders alone.** Where each person keeps their own folder on a cluster,
+  `people = "GROUP"` in the copy's table (`nomad storage nas-backup NAS
+  --people GROUP`) offers the PI, and copies, only the folders owned by the
+  lab's group and its lead: the gate lists nothing else, never the loose
+  files at the top, and refuses to send anyone else's folder, chosen or not.
+- A request to a gate (a job started on a lab machine, a script saved) has
+  its end written in the audit log before its answer is shown. A busy
+  machine could show the answer first, and a test read the log in between.
+
 ## v1.88.0 (December 2026)
 
 - **The PI picks what the lab's NAS copies.** In My lab > Storage, Copied to

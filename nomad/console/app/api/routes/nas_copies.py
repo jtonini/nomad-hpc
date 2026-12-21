@@ -204,7 +204,8 @@ async def nas_copies(caller: dict = Depends(require_user)):
             saved = saved or doc.get("saved")
             out_roots.append({"root": root, **_folders(doc, last, c["name"]), "error": None})
         copies.append({"site": site["name"], "nas": c["name"], "at": c.get("at"), "on": c.get("on"),
-                       "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots})
+                       "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots,
+                       "people": bool(c.get("people"))})
     return {"copies": copies, **({"problems": problems} if problems else {})}
 
 

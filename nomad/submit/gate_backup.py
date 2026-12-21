@@ -393,21 +393,34 @@ def gentle() -> list:
     return done
 
 
+LIST_USAGE = ("backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything] [--people GROUP] "
+              "[--all]")
+
+
 def _list_words(rest: list) -> dict:
-    """backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything [--all]]."""
+    """backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything] [--people GROUP] [--all]."""
+    from nomad.storage import nas_backups
     g = _g()
     if len(rest) < 4 or rest[0] != "--root" or rest[2] != "--lead":
-        raise g.Refused("backup-list --root ROOT --lead PERSON [--choice NAS --until nothing|everything [--all]]")
-    out = {"root": rest[1], "lead": rest[3], "choice": None, "until": None, "all": False}
-    more = rest[4:]
-    if more:
-        from nomad.storage import nas_backups
-        if more[-1:] == ["--all"]:
-            out["all"], more = True, more[:-1]
-        if (len(more) != 4 or more[0] != "--choice" or more[2] != "--until"
-                or not nas_backups.NAME_RE.fullmatch(more[1]) or more[3] not in nas_backups.UNTIL):
-            raise g.Refused("backup-list ... --choice NAS --until nothing|everything [--all]")
-        out["choice"], out["until"] = more[1], more[3]
+        raise g.Refused(LIST_USAGE)
+    out = {"root": rest[1], "lead": rest[3], "choice": None, "until": None, "people": None, "all": False}
+    more = list(rest[4:])
+    while more:
+        word = more.pop(0)
+        if word == "--all" and not out["all"]:
+            out["all"] = True
+            continue
+        value = more.pop(0) if more else None
+        if word == "--choice" and out["choice"] is None and value and nas_backups.NAME_RE.fullmatch(value):
+            out["choice"] = value
+        elif word == "--until" and out["until"] is None and value in nas_backups.UNTIL:
+            out["until"] = value
+        elif word == "--people" and out["people"] is None and value and nas_backups.GROUP_RE.fullmatch(value):
+            out["people"] = value
+        else:
+            raise g.Refused(LIST_USAGE)
+    if (out["choice"] is None) != (out["until"] is None):
+        raise g.Refused(LIST_USAGE)
     return out
 
 
@@ -418,6 +431,12 @@ def listed(rest: list) -> dict:
     g = _g()
     w = _list_words(rest)
     doc = list_root(w["root"], w["lead"])
+    if w["people"]:
+        # Only the lab's people's folders (1.89.0): a cluster's /home or /scratch holds everyone's.
+        seen: dict = {}
+        doc["entries"] = [e for e in doc["entries"] if e.get("kind") == "dir"
+                          and nas_backups.in_lab(e.get("owner"), w["people"], w["lead"], seen)]
+        doc["people"] = w["people"]
     if w["choice"]:
         try:
             choice = nas_backups.read_choice(w["choice"])
@@ -499,10 +518,14 @@ def _lead(root: str, lead: str | None):
 
 
 def _choice_words(settings: dict | None, name: str) -> list:
-    """backup-list's words for the lead's choice, when the table says so."""
+    """backup-list's words for the lead's choice and the lab's people, when
+    the table says so (none: everything, as before 1.88.0)."""
+    words = []
     if settings and settings.get("chosen_by") == "lead":
-        return ["--choice", name, "--until", settings.get("until_chosen") or "nothing"]
-    return []
+        words += ["--choice", name, "--until", settings.get("until_chosen") or "nothing"]
+    if settings and settings.get("people"):
+        words += ["--people", settings["people"]]
+    return words
 
 
 def _chosen_ids(run_, sudo, me, root, lead, settings, name, plain) -> set | None:
@@ -552,7 +575,7 @@ def led_copies(user: str, config: str | None = None) -> list:
         raise g.Refused(f"this account's settings can't be read: {str(e)[:200]}") from None
     got, _problems = nas_backups.from_config(data)
     return [{"name": n["name"], "roots": sorted(n["copies"]), "at": n["at"], "until_chosen": n["until_chosen"],
-             "on": n["on"]}
+             "on": n["on"], "people": bool(n.get("people")), "group": n.get("people")}
             for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
 
 
@@ -563,15 +586,16 @@ def for_lead(op: str, got: dict, user: str, config: str | None = None):
     g = _g()
     copies = led_copies(user, config)
     if op == "nas-copies":
-        return copies
+        return [{k: v for k, v in c.items() if k != "group"} for c in copies]
     mine = next((c for c in copies if c["name"] == got.get("--nas")), None)
     if mine is None:
         raise g.Refused(f"{got.get('--nas')}: not a NAS copy here whose folders {user} picks")
     if op == "nas-folders":
         if got.get("--root") not in mine["roots"]:
             raise g.Refused(f"{got.get('--root')}: not one of the folders {mine['name']} takes")
-        return ["backup-list", "--root", got["--root"], "--lead", user, "--choice", mine["name"],
-                "--until", mine["until_chosen"], "--all"]
+        return (["backup-list", "--root", got["--root"], "--lead", user, "--choice", mine["name"],
+                 "--until", mine["until_chosen"]] + (["--people", mine["group"]] if mine.get("group") else [])
+                + ["--all"])
     return ["nas-choose", "--nas", mine["name"], "--roots", ",".join(mine["roots"])]
 
 

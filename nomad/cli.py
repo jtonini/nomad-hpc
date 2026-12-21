@@ -1760,11 +1760,13 @@ def storage_backups_cmd(ctx, days, person, db):
                    "as before.")
 @click.option('--until-chosen', 'until_chosen', type=click.Choice(['nothing', 'everything']),
               help="--chosen-by lead: what is copied before the lead picks (default nothing).")
+@click.option('--people', metavar='GROUP', help="(1.89.0) Only the folders of this group's people and the lead's, in "
+              "a copied folder that holds everyone's (a cluster's /home or /scratch); none takes it out.")
 @click.option('--off', is_flag=True, help="Take NAME out, and its key's line.")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
 def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, chosen_by,
-                           until_chosen, off, apply):
+                           until_chosen, people, off, apply):
     """A lab's NAS copying folders of this cluster each night (1.80.1): all
     its settings in [nas_backups.NAME] of nomad.toml, and the NAS key's line
     in this account's ~/.ssh/authorized_keys (nomad-gate serve --nas NAME
@@ -1825,6 +1827,10 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
             body.pop("until_chosen", None)
         if until_chosen is not None:
             body["until_chosen"] = until_chosen
+        if people == "none":
+            body.pop("people", None)
+        elif people is not None:
+            body["people"] = people
         body.setdefault("at", nas_backups.DEFAULT_AT)
         body.setdefault("excludes", list(nas_backups.DEFAULT_EXCLUDES))
         order = nas_backups.KEYS
@@ -1888,6 +1894,8 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
         if body.get("chosen_by") == "lead":
             click.echo(f"{body['lead']} picks its folders in the Console (My lab > Storage); before that, "
                        f"{'everything' if body.get('until_chosen') == 'everything' else 'nothing'} is copied.")
+        if body.get("people"):
+            click.echo(f"Only the folders of {body['people']}'s people (and {body['lead']}'s) are offered and copied.")
 
 
 @storage_group.command('backup-system')

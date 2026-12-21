@@ -397,7 +397,7 @@ def account(tmp_path, monkeypatch):
 
 def test_the_hub_learns_only_the_copies_a_person_leads(account):
     assert GB.for_lead("nas-copies", {}, "pi1") == [
-        {"name": "nas1", "roots": ["/home"], "at": "23:40", "until_chosen": "nothing", "on": None}]
+        {"name": "nas1", "roots": ["/home"], "at": "23:40", "until_chosen": "nothing", "on": None, "people": False}]
     assert GB.for_lead("nas-copies", {}, "pi2") == []               # nas2: nobody picks, so none to show
     assert GB.for_lead("nas-copies", {}, "ann") == []
     assert GB.for_lead("nas-folders", {"--nas": "nas1", "--root": "/home"}, "pi1") == [

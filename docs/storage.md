@@ -657,6 +657,24 @@ The machines the Console asks are the hub's clusters with editing on, and
 the machines with the gate alone (`nomad files machine NAME --host HOST
 --apply`, 1.88.0, writes `[[console.files.machines]]`).
 
+### A cluster's /home and /scratch: only the lab's people's folders (1.89.0)
+
+Where a lab's people each keep their own folder on a cluster (`/home/NAME`,
+`/scratch/NAME`), the copied folder is the cluster's `/home` or `/scratch`
+itself, which holds everyone's. `people = "GROUP"` (`nomad storage
+nas-backup NAS --people 'pi1$'`, the lab's group) keeps the copy to the lab:
+
+- the gate lists only the folders owned by the group's members (its own
+  group or a member of it) and by the lead, and never the loose files at the
+  top of `/home` or `/scratch`;
+- the PI's picker in the Console shows only those, and says so;
+- `backup-send` asks the lead's list again before each folder and refuses
+  anyone else's, chosen or not.
+
+Name each copy on one NAS on its own (`[nas_backups.nas1-hpc1]` for a
+cluster, `[nas_backups.nas1]` for the lab's workstation, say): the name is
+what the Console shows, and what tells the copies apart in its backups.
+
 ### Copying from a lab's workstation, too (1.88.0)
 
 A lab's data isn't always on a cluster: a lab's own workstation, with its
