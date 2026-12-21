@@ -528,9 +528,9 @@ async def ask(req: Ask, request: Request, caller: dict = Depends(require_user),
         if machine is not None:
             a = _older_machine(a, req.op)
             _kept(user, machine, req.op, opts, a)
-        with _LOCK:
-            if rid in _ASKED:
-                _ASKED[rid]["answer"] = a
+        # The end in the audit log first (1.88.1): a page that has the answer
+        # finds it written there (it came a moment after, and a busy machine
+        # showed the answer without it).
         if req.op in CHANGES:
             try:
                 asyncio.run(log_action(user=user, action=f"gate_{req.op}_end", target=req.site,
@@ -541,6 +541,9 @@ async def ask(req: Ask, request: Request, caller: dict = Depends(require_user),
                                                            "error": str(a.get("error") or "")[:300]})))
             except Exception:
                 pass
+        with _LOCK:
+            if rid in _ASKED:
+                _ASKED[rid]["answer"] = a
 
     threading.Thread(target=work, daemon=True, name=f"gate-{rid[:12]}").start()
     return {"id": rid}
