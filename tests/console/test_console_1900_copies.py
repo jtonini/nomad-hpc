@@ -108,6 +108,7 @@ def test_staff_see_every_one_with_whose(world):
     assert len(d["groups"]) == 3 and d["totals"]["with_more"] == 3
     owners = {r["owner"]: r["extra_bytes"] for r in d["by_owner"]}
     assert owners["zoe"] == 7 * GB and owners["ann"] == 5 * GB
-    # pi1's 3 GB matches zoe's "shared" too, to the byte: one match of three places, two of them more
+    # pi1's 3 GB matches zoe's "shared" too, to the byte: one match of three places; 1.91.0: zoe's
+    # is her own, not a copy of pi1's, so only pi1's second place is more
     three = next(g for g in d["groups"] if len(g["places"]) == 3 and g["backups"] == 0)
-    assert sorted(three["owners"]) == ["pi1", "zoe"] and three["extra_bytes"] == 6 * GB
+    assert sorted(three["owners"]) == ["pi1", "zoe"] and three["extra_bytes"] == 3 * GB

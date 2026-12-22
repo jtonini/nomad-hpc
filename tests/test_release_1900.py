@@ -72,7 +72,7 @@ def _places(g):
 def test_the_same_to_the_byte_whatever_the_name_and_a_backup_apart(lab):
     groups = C.find(lab)
     ann = next(g for g in groups if g["name"] == "ann")
-    assert ann["kind"] == "same"
+    assert ann["kind"] == "size"            # 1.91.0: no fingerprint, the same size
     assert _places(ann) == [("new-nas", "/mnt/new/ann", "kept"), ("backup-nas", "/mnt/bk/ann", "backup"),
                             ("old-nas", "/mnt/old/ann", "also")]
     assert [(p["why"], p["backup_of"]) for p in ann["places"]] == [("newest", None), ("set", "new-nas"), (None, None)]
@@ -82,7 +82,7 @@ def test_the_same_to_the_byte_whatever_the_name_and_a_backup_apart(lab):
     carl = next(g for g in groups if "carl" in g["owners"])
     # a top folder and the one folder it holds are one place
     assert sorted(C.where(p) for p in carl["places"]) == ["/mnt/new/carl-moved", "/mnt/old/carl"]
-    assert carl["name"] is None and carl["kind"] == "same"
+    assert carl["name"] is None and carl["kind"] == "size"
 
 
 def test_maybe_the_same_name_close_in_size_and_nothing_small(lab):
@@ -153,7 +153,7 @@ def test_the_space_beyond_one_place_is_counted_once(tmp_path):
     assert [p["role"] for p in x["places"]].count("also") == 2
     # 6 GB (b's eve) + 4 GB (one more x) beyond one place: b's x is inside b's eve
     assert t["extra_bytes"] == 10 * GB
-    assert t["groups"] == 2 and t["same"] == 2 and t["with_more"] == 2
+    assert t["groups"] == 2 and t["size"] == 2 and t["with_more"] == 2
 
 
 def test_a_server_with_no_backup_keeps_its_folder_and_one_copy_elsewhere_is_its_backup(tmp_path):

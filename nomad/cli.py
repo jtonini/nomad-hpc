@@ -2089,10 +2089,12 @@ def storage_source_cmd(ctx, name, host, ssh_user, out_dir, usage_dir, off, apply
 @click.pass_context
 def storage_copies_cmd(ctx, owner, top, counts, as_json, db):
     """The same folders in more than one place (1.90.0), from the storage
-    scans: the same size and number of files to the byte, or maybe (the
-    same name, close in size). A place on a server nomad.toml says holds
-    copies of another (copy_of, copies) is its backup, and so is one copy
-    of a folder on a server with no backup ([console.storage_copies]
+    scans: the same files (their names and sizes, the scans' fingerprints,
+    1.91.0), the same size and number of files where a scan took no
+    fingerprint, or maybe (one person's folders of the same name, close in
+    size). Among each person's own places: one on a server nomad.toml says
+    holds copies of another (copy_of, copies) is its backup, and so is one
+    copy of a folder on a server with no backup ([console.storage_copies]
     no_backup); of the rest, one is kept (changed last) and the others are
     more copies, the space they take said. Read only."""
     import json as _json
@@ -2114,17 +2116,19 @@ def storage_copies_cmd(ctx, owner, top, counts, as_json, db):
     t = a["totals"]
     if as_json:
         if counts:
-            a = {"totals": t, "only_backups": a["only_backups"], "min_gb": a["min_gb"], "close": a["close"]}
+            a = {"totals": t, "only_backups": a["only_backups"], "between_people": a["between_people"],
+                 "min_gb": a["min_gb"], "close": a["close"]}
         click.echo(_json.dumps(a, indent=2))
         return
-    head = (f"{t['groups']} match(es) of {a['min_gb']:g} GB or more ({t['same']} the same to the byte, "
-            f"{t['maybe']} maybe): {t['with_more']} with more copies than one, "
+    head = (f"{t['groups']} match(es) of {a['min_gb']:g} GB or more ({t['files']} the same files, "
+            f"{t['size']} the same size, {t['maybe']} maybe): {t['with_more']} with someone's more copies, "
             f"{size(t['extra_bytes'])} beyond one place each; {t['backups']} place(s) a backup "
-            f"({size(t['backup_bytes'])}), {a['only_backups']} match(es) only a place and its backups")
+            f"({size(t['backup_bytes'])}), {a['only_backups']} match(es) only a place and its backups, "
+            f"{a['between_people']} the same in different people's folders")
     click.echo(("Of " + owner + "'s places: " if owner else "") + head)
     if counts:
         per: dict[str, list] = {}
-        for g in C.seen_by(found, {owner} if owner else None):
+        for g in C.seen_by(found, {owner} if owner else None, s.no_backup):
             for p in g["places"]:
                 if p["role"] == "also":
                     r = per.setdefault(p["server"], [0, 0])
@@ -2134,7 +2138,7 @@ def storage_copies_cmd(ctx, owner, top, counts, as_json, db):
             click.echo(f"  {server}: {n} more cop(ies), {size(b)}")
         return
     for g in a["groups"][:top]:
-        label = "the same" if g["kind"] == "same" else "maybe the same"
+        label = {"files": "the same files", "size": "the same size"}.get(g["kind"], "maybe the same")
         name = f" {g['name']}" if g["name"] else ""
         click.echo(f"\n{label}{name}: {size(g['bytes'])}, {g['files']} files, "
                    f"{size(g['extra_bytes'])} beyond one place ({', '.join(g.get('owners') or [])})")
@@ -2147,8 +2151,9 @@ def storage_copies_cmd(ctx, owner, top, counts, as_json, db):
                          else f"  the copy of {p['backup_of']}'s, which has no backup")
             elif p["role"] == "kept" and p.get("why") == "no_backup":
                 extra = "  (this server has no backup)"
-            each = f"  {size(p['bytes'])}" if g["kind"] == "maybe" else ""
-            click.echo(f"  {what:<12}  {p['server']}:{p['where']}  newest change {when or '-'}{each}{extra}")
+            each = f"  {size(p['bytes'])}" if g["kind"] != "size" else ""
+            whose = f"  ({p['owner']}'s)" if p.get("owner") and len(g.get("owners") or []) > 1 else ""
+            click.echo(f"  {what:<12}  {p['server']}:{p['where']}{whose}  newest change {when or '-'}{each}{extra}")
     if len(a["groups"]) > top:
         click.echo(f"\n({len(a['groups']) - top} more: --top {len(a['groups'])})")
 

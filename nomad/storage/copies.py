@@ -4,14 +4,21 @@
 of every storage server (each person's folder at the top of a path, and the
 folders inside it), the ones found on two or more servers or paths.
 
-Two kinds of match, both from the scans' figures alone (no file is read):
+Three kinds of match, from what the scans keep (no file is read here):
 
-* "same": the same size to the byte and the same number of files, whatever
-  the folders are called. Below ``min_gb`` (1 GB) nothing is matched: small
-  folders can agree by chance.
-* "maybe": the same name, and size and number of files within ``close``
-  (10 %) of each other: an older or newer copy, or another folder that
-  happens to have that name and size.
+* "files" (1.91.0): the same fingerprint, the hash of the files' names
+  below the folder and their sizes, which a scan from 1.91.0 on takes: the
+  same files, whatever the folders are called and whatever disk space each
+  takes (a compressed pool's copy takes less). Two folders whose
+  fingerprints differ hold different files, whatever their totals say.
+* "size": the same disk space to the byte and the same number of files,
+  where one of them has no fingerprint (a scan from before 1.91.0, or with
+  -S): not compared file by file.
+* "maybe": one person's folders of the same name, size and number of files
+  within ``close`` (10 %) of each other: an older or newer copy. Never for a
+  hidden folder (a name starting with "."): caches and settings look alike.
+
+Below ``min_gb`` (1 GB) nothing is matched: small folders agree by chance.
 
 A place on a server (or a path) that nomad.toml says holds copies of another
 server (``copy_of``, ``copies`` in the storage_use sources) is that one's
@@ -78,26 +85,35 @@ def _owner(name, uid) -> str:
 
 def places(conn) -> list[dict]:
     """Every person's folder at the top of each scanned path (the scan that
-    stands for it) and each folder inside it, with the scans' figures and
-    what nomad.toml says the path holds copies of."""
+    stands for it) and each folder inside it, with the scans' figures, its
+    fingerprint when the scan took one (1.91.0; "fp"), and what nomad.toml
+    says the path holds copies of."""
     out = []
     scope = views._Scope(conn)
     fc = views._cols(conn, "storage_folders")
+    tfp = "fingerprint" in views._cols(conn, "storage_tops")
     for p in views.paths(conn):
         server, path = p["server"], p["path"]
+        sql, args = scope.of(server)
+        prints = {}
+        if tfp:
+            prints = {(t, w): f for t, w, f in conn.execute(
+                "SELECT top, scanned_at, fingerprint FROM storage_tops WHERE server = ? AND path = ? "
+                f"AND fingerprint IS NOT NULL{sql}", (server, path, *args))}
         tops = {}
         for (top, owner, size, files, newest, _o1, _o2, _a1, _a2, when, complete,
              _denied, uid, _why) in views._latest_tops(conn, server, path):
             tops[top] = {"server": server, "path": path, "top": top, "folder": None, "name": top,
                          "owner": _owner(owner, uid), "bytes": size or 0, "files": files or 0,
                          "newest": newest, "scanned_at": when, "complete": bool(complete),
+                         "fp": prints.get((top, when)) if complete else None,
                          "copy_of": p.get("copy_of"), "copy_of_path": p.get("copy_of_path")}
             out.append(tops[top])
         if not tops or not {"server", "path", "top", "folder"} <= fc:
             continue
-        sql, args = scope.of(server)
-        for top, folder, owner, uid, size, files, newest, when, complete in conn.execute(
-                "SELECT top, folder, owner, owner_uid, bytes, files, newest, scanned_at, complete "
+        fp = "fingerprint" if "fingerprint" in fc else "NULL"
+        for top, folder, owner, uid, size, files, newest, when, complete, print_ in conn.execute(
+                f"SELECT top, folder, owner, owner_uid, bytes, files, newest, scanned_at, complete, {fp} "
                 f"FROM storage_folders WHERE server = ? AND path = ?{sql}", (server, path, *args)):
             t = tops.get(top)
             if t is None or not folder or folder in (".", views.LINE_BREAKS) or "/" in folder:
@@ -105,7 +121,8 @@ def places(conn) -> list[dict]:
             out.append({"server": server, "path": path, "top": top, "folder": folder, "name": folder,
                         "owner": _owner(owner, uid) if (owner or uid is not None) else t["owner"],
                         "bytes": size or 0, "files": files or 0, "newest": newest, "scanned_at": when,
-                        "complete": bool(complete), "copy_of": t["copy_of"], "copy_of_path": t["copy_of_path"]})
+                        "complete": bool(complete), "fp": print_ if complete else None,
+                        "copy_of": t["copy_of"], "copy_of_path": t["copy_of_path"]})
     return out
 
 
@@ -138,38 +155,52 @@ def _changed(p: dict) -> tuple:
     return (p["newest"] or "", p["bytes"], -len(where(p)))
 
 
-def roles(items: list[dict], no_backup=frozenset()) -> tuple[list[dict], int]:
-    """Each place with its role, and the space beyond one place (and its
-    backups). A declared backup of another place here: "backup" ("set").
-    Of the rest, one is "kept": the one on a server with no backup of its own
-    when there is one ("no_backup"), else the one changed last, the larger
-    when alike ("newest"). A kept place on a server with no backup, and no
-    declared backup of it here, has the copy elsewhere changed last as its
-    backup ("no_backup"). The others: "also"."""
-    marked = [dict(p) for p in items]
+def _one_owners(marked: list[dict], no_backup) -> None:
+    """The roles among one owner's places (their own copies)."""
     for p in marked:
-        p["role"], p["why"], p["backup_of"] = None, None, None
         for o in marked:
             if o is not p and _is_backup(p, o):
                 p["role"], p["why"] = "backup", "set"
                 p["backup_of"] = p["copy_of"] + (f":{p['copy_of_path']}" if p.get("copy_of_path") else "")
                 break
     rest = [p for p in marked if p["role"] is None]
-    if rest:
-        bare = [p for p in rest if p["server"] in no_backup]
-        kept = max(bare or rest, key=_changed)
-        kept["role"], kept["why"] = "kept", "no_backup" if bare else "newest"
-        if bare and not any(p["role"] == "backup" and _is_backup(p, kept) for p in marked):
-            elsewhere = [p for p in rest if p is not kept and p["server"] not in no_backup]
-            if elsewhere:
-                b = max(elsewhere, key=_changed)
-                b["role"], b["why"], b["backup_of"] = "backup", "no_backup", kept["server"]
-        for p in rest:
-            if p["role"] is None:
-                p["role"] = "also"
+    if not rest:
+        return
+    bare = [p for p in rest if p["server"] in no_backup]
+    kept = max(bare or rest, key=_changed)
+    kept["role"], kept["why"] = "kept", "no_backup" if bare else "newest"
+    if bare and not any(p["role"] == "backup" and _is_backup(p, kept) for p in marked):
+        elsewhere = [p for p in rest if p is not kept and p["server"] not in no_backup]
+        if elsewhere:
+            b = max(elsewhere, key=_changed)
+            b["role"], b["why"], b["backup_of"] = "backup", "no_backup", kept["server"]
+    for p in rest:
+        if p["role"] is None:
+            p["role"] = "also"
+
+
+def roles(items: list[dict], no_backup=frozenset()) -> tuple[list[dict], int]:
+    """Each place with its role, and the space its owner's more copies take.
+    The roles are worked out among each owner's own places: two people's
+    folders holding the same files are each their own (a course's files in
+    every student's home, an environment each person made), never one the
+    other's copy. Among one person's: a declared backup of another of theirs
+    here, "backup" ("set"); of the rest, one is "kept": the one on a server
+    with no backup of its own when there is one ("no_backup"), else the one
+    changed last, the larger when alike ("newest"); a kept place on a server
+    with no backup, and no declared backup of it here, has the copy elsewhere
+    changed last as its backup ("no_backup"); the others: "also"."""
+    marked = [dict(p) for p in items]
+    for p in marked:
+        p["role"], p["why"], p["backup_of"] = None, None, None
+    by_owner: dict[str, list] = {}
+    for p in marked:
+        by_owner.setdefault(p["owner"], []).append(p)
+    for mine in by_owner.values():
+        _one_owners(mine, no_backup)
     extra = sum(p["bytes"] for p in marked if p["role"] == "also")
     order = {r: i for i, r in enumerate(ROLES)}
-    marked.sort(key=lambda p: (order[p["role"]], -p["bytes"], p["server"], where(p)))
+    marked.sort(key=lambda p: (p["owner"], order[p["role"]], -p["bytes"], p["server"], where(p)))
     return marked, extra
 
 
@@ -193,25 +224,45 @@ def _within(a: int, b: int, close: float) -> bool:
 
 def find(conn, s: Settings | None = None) -> list[dict]:
     """Every match, largest space beyond one place first. A match of folders,
-    each inside a top folder of one match to the byte, is left out: that
-    match says it."""
+    each inside a top folder of a match of the same files or size, is left
+    out: that match says it."""
     s = s or Settings()
-    big = [p for p in places(conn) if p["bytes"] >= s.min_bytes and p["files"] > 0]
+    every = [p for p in places(conn) if p["files"] > 0]
     out, used = [], set()
+
+    def take(kind, items):
+        g = _group(kind, items, s.no_backup)
+        if g and g["bytes"] >= s.min_bytes:
+            out.append(g)
+            used.update(_key(p) for p in g["places"])
+    # The same files: one fingerprint (a copy on a compressed pool takes less
+    # space, so the size floor is the largest place's).
+    same_fp: dict[str, list] = {}
+    for p in every:
+        if p.get("fp"):
+            same_fp.setdefault(p["fp"], []).append(p)
+    for items in same_fp.values():
+        if len(items) > 1:
+            take("files", items)
+    # The same size and number of files, where a place has no fingerprint to
+    # tell: those with one that differ hold different files.
+    big = [p for p in every if p["bytes"] >= s.min_bytes and _key(p) not in used]
     same: dict[tuple, list] = {}
     for p in big:
         same.setdefault((p["bytes"], p["files"]), []).append(p)
     for items in same.values():
-        if len(items) > 1:
-            g = _group("same", items, s.no_backup)
-            if g:
-                out.append(g)
-                used |= {_key(p) for p in g["places"]}
+        if len(items) < 2:
+            continue
+        fps = {p["fp"] for p in items if p.get("fp")}
+        if len(fps) > 1:
+            items = [p for p in items if not p.get("fp")]
+        if len(items) > 1 and any(not p.get("fp") for p in items):
+            take("size", items)
     if s.close > 0:
-        by_name: dict[str, list] = {}
+        by_name: dict[tuple, list] = {}
         for p in big:
-            if _key(p) not in used:
-                by_name.setdefault(p["name"], []).append(p)
+            if _key(p) not in used and not p["name"].startswith("."):
+                by_name.setdefault((p["owner"], p["name"]), []).append(p)
         for items in by_name.values():
             if len(items) < 2:
                 continue
@@ -229,7 +280,7 @@ def find(conn, s: Settings | None = None) -> list[dict]:
             if g:
                 out.append(g)
     whole = [frozenset((p["server"], p["path"], p["top"]) for p in g["places"])
-             for g in out if g["kind"] == "same" and all(p["folder"] is None for p in g["places"])]
+             for g in out if g["kind"] in ("files", "size") and all(p["folder"] is None for p in g["places"])]
     kept = []
     for g in out:
         if all(p["folder"] is not None for p in g["places"]):
@@ -276,8 +327,9 @@ def totals(groups: list[dict]) -> dict:
     tops_extra = {(p["server"], p["path"], p["top"]) for p in extra_places.values() if p["folder"] is None}
     extra = sum(p["bytes"] for k, p in extra_places.items()
                 if p["folder"] is None or (p["server"], p["path"], p["top"]) not in tops_extra)
-    same = [g for g in groups if g["kind"] == "same"]
-    return {"groups": len(groups), "same": len(same), "maybe": len(groups) - len(same),
+    kinds = [g["kind"] for g in groups]
+    return {"groups": len(groups), "files": kinds.count("files"), "size": kinds.count("size"),
+            "maybe": kinds.count("maybe"),
             "with_more": sum(1 for g in groups if g["extra_bytes"] > 0), "extra_bytes": extra,
             "backups": len(backed), "backup_bytes": sum(p["bytes"] for p in backed.values())}
 
@@ -295,9 +347,11 @@ def by_owner(groups: list[dict]) -> list[dict]:
 
 
 def answer(groups: list[dict], s: Settings, owners: set | None, names: bool = True) -> dict:
-    """What the Console and the CLI show: the matches with more copies, the
-    largest first; those that are only a place and its backups counted; the
-    totals. names False: the owners are left out (a person's own page)."""
+    """What the Console and the CLI show: the matches where someone has more
+    copies than one, the largest first; counted apart, those that are only a
+    place and its backups, and those that are the same files in different
+    people's folders (each may need their own); the totals. names False: the
+    owners are left out (a person's own page)."""
     seen = seen_by(groups, owners, s.no_backup)
     shown = [g for g in seen if g["extra_bytes"] > 0]
     out_groups = []
@@ -307,11 +361,13 @@ def answer(groups: list[dict], s: Settings, owners: set | None, names: bool = Tr
             "extra_bytes": g["extra_bytes"], "backups": g["backups"],
             **({"owners": g["owners"]} if names else {}),
             "places": [{"server": p["server"], "where": where(p), "bytes": p["bytes"], "files": p["files"],
+                        "checked": bool(p.get("fp")),
                         "newest": p["newest"], "scanned_at": p["scanned_at"], "complete": p["complete"],
                         "role": p["role"], "why": p["why"],
                         **({"backup_of": p["backup_of"]} if p["role"] == "backup" else {}),
                         **({"owner": p["owner"]} if names else {})} for p in g["places"]]})
     return {"groups": out_groups, "listed": len(out_groups), "totals": totals(seen),
-            "only_backups": sum(1 for g in seen if g["extra_bytes"] == 0),
+            "only_backups": sum(1 for g in seen if g["extra_bytes"] == 0 and g["backups"]),
+            "between_people": sum(1 for g in seen if g["extra_bytes"] == 0 and len(g["owners"]) > 1),
             "min_gb": s.min_bytes / 1e9, "close": s.close, "no_backup": sorted(s.no_backup),
             "problems": list(s.problems)}

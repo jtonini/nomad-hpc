@@ -686,12 +686,20 @@ def _storage_use(conn, now: datetime) -> int:
 # The same folders in more than one place (1.90.0): nas-02's nightly copy of
 # the lab's scratch folder, each person's folder there a little bigger than
 # on scratch (it keeps what was deleted): maybe the same, and its backup.
-# Eve's RNA-seq results on scratch, on nas-02 and in her $HOME, to the byte:
-# scratch has no backup, so nas-02's is its backup and the $HOME one is a copy
-# more. Alice's imaging folder in her $HOME and, a little older, on nas-02.
-COPIED_FOLDERS = (("eve", "rnaseq-2025", ((STORAGE_SCRATCH, 140, 31_000, 20), (STORAGE_LAB, 140, 31_000, 23),
-                                          (STORAGE_HOME, 140, 31_000, 24))),
-                  ("alice", "imaging", ((STORAGE_HOME, 700, 51_200, 40), (STORAGE_LAB, 690, 50_600, 200))))
+# Eve's RNA-seq results on scratch, on nas-02 and in her $HOME, the same
+# files (1.91.0: the scans' fingerprints; nas-02's pool compresses, so its
+# copy takes less): scratch has no backup, so nas-02's is its backup and the
+# $HOME one is a copy more. Alice's imaging folder in her $HOME and, a little
+# older, on nas-02. Charlie's and Diana's Python environments, the same files
+# in two people's homes: each their own, not counted.
+_RNASEQ = "md5:" + "5e9a" * 8
+_CONDA = "md5:" + "c0da" * 8
+COPIED_FOLDERS = (("eve", "rnaseq-2025", ((STORAGE_SCRATCH, 140, 31_000, 20, _RNASEQ),
+                                          (STORAGE_LAB, 118, 31_000, 23, _RNASEQ),
+                                          (STORAGE_HOME, 140, 31_000, 24, _RNASEQ))),
+                  ("alice", "imaging", ((STORAGE_HOME, 700, 51_200, 40, None), (STORAGE_LAB, 690, 50_600, 200, None))),
+                  ("charlie", "miniconda3", ((STORAGE_HOME, 6, 61_000, 90, _CONDA),)),
+                  ("diana", "miniconda3", ((STORAGE_HOME, 6, 61_000, 120, _CONDA),)))
 
 
 def _storage_copies(conn, now: datetime, lab) -> None:
@@ -705,12 +713,12 @@ def _storage_copies(conn, now: datetime, lab) -> None:
                           round(scratch * _COPY_EXTRA) * gb, round(scratch * 2200 * 1.04), scratch * gb // 5,
                           scratch * gb // 12, (now - timedelta(hours=3 + 7 * len(user))).isoformat()))
     for user, folder, places in COPIED_FOLDERS:
-        for (server, path), size, files, days in places:
+        for (server, path), size, files, days, fp in places:
             conn.execute("INSERT INTO storage_folders (scanned_at, server, path, top, top_owner, folder, owner, "
-                         "bytes, files, newest, older1_bytes, older2_bytes, age1_days, age2_days, complete) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 180, 365, 1)",
+                         "bytes, files, newest, older1_bytes, older2_bytes, age1_days, age2_days, complete, "
+                         "fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 180, 365, 1, ?)",
                          ((now - timedelta(hours=5)).isoformat(), server, path, user, user, folder, user,
-                          size * gb, files, (now - timedelta(days=days)).isoformat()))
+                          size * gb, files, (now - timedelta(days=days)).isoformat(), fp))
 
 
 def _storage_servers_agree(conn, now: datetime, used: dict, nas_free: int) -> None:

@@ -63,6 +63,23 @@ is (BSD find and stat); it needs nothing else installed. It writes:
 Sizes are the space files take on disk (as `du` says, after ZFS
 compression), in both files. Snapshots aren't counted.
 
+**Fingerprints (1.91.0).** The scan also keeps, for each top folder and each
+folder in it, a fingerprint: its files' names below it and their sizes,
+sorted and hashed (`md5sum`, or `md5 -q` on FreeBSD). Two folders with the
+same fingerprint hold files of the same names and sizes, wherever they are
+and whatever they are called, so a copy is found even on a server that
+compresses it into less disk space ([The same folders in more than one
+place](#the-same-folders-in-more-than-one-place-190)). Nothing new is read:
+the scan already looks at every file. The file names go to a file in the
+scan's folder that only the account running it can read, for as long as one
+top folder takes, and are gone after; `scan.txt` has only the hashes. A top
+folder that wasn't read whole, or holds a file whose name has a line break,
+gets none. `-N` leaves fingerprints out; with `-S` there are none (`du`
+gives no file's own size besides its blocks). Measuring as each owner with
+the root-owned wrapper, the wrapper must be the one from 1.91.0 on (`nomad
+storage script --find`, installed again as below) to give file sizes: an
+older one still measures, without fingerprints.
+
 The script makes its folder itself, with a `.nomad-storage` file in it, and
 refuses an existing folder it didn't make, so that a mistyped `--dir` can't
 change the permissions of a pool or a home. The script, its folder and every
@@ -729,15 +746,23 @@ reading any file, and shows them in three places:
 - **Diagnostics > Storage** (staff): every one, with whose, and who has the
   most space in copies.
 
-Two folders are **the same** when they have the same size to the byte and
-the same number of files, whatever they are called. They are **maybe the
-same** when they have the same name and are within 10 % of each other in
-size and in number of files: an older or newer copy, or another folder that
-happens to have that name. Folders under 1 GB are not matched (small ones
-agree by chance), and a folder whose top folder matches too is said once,
-as the top folder.
+Two folders hold **the same files** when every file in one has the same
+name (below the folder) and size in the other: the scans' fingerprints
+(1.91.0), whatever the folders are called and however much disk each takes.
+Their contents are not compared. Where a server was last scanned by a
+nomad-storage.sh from before 1.91.0, or with `-S`, it has no fingerprints:
+there two folders of the **same size** to the byte and the same number of
+files stand in, not compared file by file. A person's folders of the same
+name, within 10 % of each other in size and in number of files, are
+**maybe an older copy**; never two people's (two environments each made, of
+the same name), and never a hidden folder (a name starting with `.`).
+Folders under 1 GB are not matched (small ones agree by chance), and a
+folder whose top folder matches too is said once, as the top folder.
 
-Each place gets a role:
+Each place gets a role, among **its owner's own places**: the same files in
+two people's folders (a course's files in each student's home) are each
+their own, never one the other's copy, and are counted apart, not as space
+to free.
 
 - **its backup**: a place on a server, or a path, that holds copies of
   another one's ([A server that holds copies](#a-server-that-holds-copies):

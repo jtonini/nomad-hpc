@@ -171,7 +171,7 @@ def test_the_wrapper_runs_the_scripts_own_find():
     wrapper = storage.script_text(storage.FIND_WRAPPER)
     script = storage.script_text()
     for piece in ("""\\( -type d \\( -path "*$NL*" -o -printf 'D %d %U %p\\n' \\) \\( -readable -executable -o -printf 'X\\n' \\) \\) -o \\""",
-                  """\\( -type f \\( -path "*$NL*" -printf 'N %b %T@ %n %i %H\\n' -o -printf 'L %b %T@ %n %i %p\\n' \\) \\)"""):
+                  """\\( -type f \\( -path "*$NL*" -printf 'N %b %T@ %n %i %H\\n' -o -printf 'L %b %T@ %n %i %s %p\\n' \\) \\)"""):
         assert piece in wrapper and piece in script, piece
     assert 'exec find "$@" -xdev' in wrapper
 

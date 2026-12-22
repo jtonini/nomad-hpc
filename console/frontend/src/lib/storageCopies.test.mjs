@@ -7,7 +7,7 @@ const DATA = {
   listed: 2,
   totals: { groups: 3, same: 2, maybe: 1, with_more: 2, extra_bytes: 12 * GB, backups: 1, backup_bytes: 5 * GB },
   groups: [
-    { kind: 'same', name: 'ann', bytes: 5 * GB, extra_bytes: 5 * GB, places: [
+    { kind: 'files', name: 'ann', bytes: 5 * GB, extra_bytes: 5 * GB, places: [
       { server: 'new', where: '/mnt/new/ann', role: 'kept', why: 'newest', newest: '2026-12-01', bytes: 5 * GB, complete: true },
       { server: 'old', where: '/mnt/old/ann', role: 'also', newest: '2025-01-01', bytes: 5 * GB, complete: true },
       { server: 'bk', where: '/mnt/bk/ann', role: 'backup', why: 'set', backup_of: 'new', newest: '2026-12-01', bytes: 5 * GB }] },
@@ -28,13 +28,17 @@ test('the first line says how many, the space beyond one, and the backups apart'
   assert.equal(summaryWords(none, 'all'), 'No folder is in more than one place, apart from backups.')
   assert.equal(summaryWords(none, 'me'), 'None of your folders is in more than one place, apart from backups.')
   assert.equal(summaryWords(null), '')
+  assert.match(summaryWords({ ...DATA, between_people: 2 }, 'all'),
+               /2 folders hold the same files as someone else's: not counted, as each person may need their own\.$/)
 })
 
 test('a match and its places', () => {
   const [ann, x] = DATA.groups
-  assert.equal(groupWords(ann), 'The same “ann”: 5.0 GB in 3 places, 5.0 GB beyond one')
-  assert.equal(groupWords(x), 'Maybe the same (different names): 7.0 GB in 2 places, 7.0 GB beyond one')
-  assert.match(kindWords(ann), /to the byte/)
+  assert.equal(groupWords(ann), 'Same files “ann”: 5.0 GB in 3 places, 5.0 GB beyond one')
+  assert.equal(groupWords(x), 'Maybe an older copy (different names): 7.0 GB in 2 places, 7.0 GB beyond one')
+  assert.equal(groupWords({ ...ann, kind: 'size' }), 'Same size “ann”: 5.0 GB in 3 places, 5.0 GB beyond one')
+  assert.match(kindWords(ann), /same name and size/)
+  assert.match(kindWords({ kind: 'size' }), /not compared file by file/)
   assert.match(kindWords(x), /older or newer copy/)
   const day = (t) => String(t).slice(0, 10)
   assert.equal(placeWords(ann.places[0], ann, day), 'kept: changed last · last change 2026-12-01')

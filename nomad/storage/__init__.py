@@ -126,6 +126,9 @@ class Folder:
     newest: int | None           # epoch
     older1_bytes: int
     older2_bytes: int
+    # Its files' names below it and their sizes, hashed (1.91.0): "md5:HEX",
+    # the same wherever the same files are; None when not taken.
+    fingerprint: str | None = None
 
 
 @dataclass
@@ -141,6 +144,7 @@ class Top:
     # Measured as its owner (-O): what it couldn't read, its owner made so,
     # and a figure short of it is no whole one.
     as_owner: bool = False
+    fingerprint: str | None = None   # the whole top folder's, as a Folder's (1.91.0)
 
     @property
     def complete(self) -> bool:
@@ -188,6 +192,9 @@ class Report:
     carried: int = 0             # -O: top folders not due tonight, their last measurement standing
     # -O: top folders whose owner it couldn't act as (path, name, uid, why).
     not_measured: list[tuple[str, str, int | None, str]] = field(default_factory=list)
+    # How the folders' fingerprints are hashed ("md5"), or why there are
+    # none ("none: -N"); None from a script before 1.91.0.
+    fingerprints: str | None = None
 
 
 def _int(v) -> int | None:
@@ -224,6 +231,13 @@ def _quota(v) -> int | None:
 
 
 _XFS = re.compile(r"^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)")
+_MD5 = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _fingerprint(v) -> str | None:
+    """A hash md5sum or md5 -q printed ("HEX  -" or "HEX"), as "md5:HEX"."""
+    words = str(v).split()
+    return f"md5:{words[0]}" if words and _MD5.match(words[0]) else None
 
 
 def parse(text: str) -> Report:
@@ -246,6 +260,7 @@ def parse(text: str) -> Report:
     cur_path: PathUse | None = None
     cur_dataset: str | None = None
     top: Top | None = None
+    named: tuple = (None, {})            # the top folder whose folders are indexed by name, and them
     present: list[str] | None = None
     for raw in lines[1:]:
         if not raw:
@@ -326,6 +341,8 @@ def parse(text: str) -> Report:
                 rep.carried = (_int(f[1]) or 0) if len(f) > 1 else 0
             elif key == "#not-measured" and len(f) >= 4:
                 rep.not_measured.append((f[1], f[2], _id(f[3]), f[4] if len(f) > 4 else ""))
+            elif key == "#fingerprints" and len(f) > 1:
+                rep.fingerprints = f[1] if f[1] != "none" else "none" + (f": {f[2]}" if len(f) > 2 and f[2] else "")
             if key != "#present":
                 present = None
             continue
@@ -367,6 +384,19 @@ def parse(text: str) -> Report:
                 newest = 0                       # a file dated centuries ahead: no date
             top.folders.append(Folder(name=f[1], owner_uid=_id(f[2]), bytes=size, files=files,
                                       newest=newest or None, older1_bytes=old1, older2_bytes=old2))
+        elif key == "H" and top is not None and len(f) >= 3:
+            # A fingerprint (1.91.0): the top folder's (no name), or a folder's in it.
+            fp = _fingerprint(f[2])
+            if fp is None or rep.fingerprints != "md5":
+                continue
+            if f[1] == "":
+                top.fingerprint = fp
+            elif f[1] not in (".", "/"):
+                if named[0] is not top:
+                    named = (top, {x.name: x for x in top.folders})
+                folder = named[1].get(f[1])
+                if folder is not None:
+                    folder.fingerprint = fp
     if rep.finished is None:
         raise ReportError("cut short: no #finished line (the run died, or is still writing)")
     return rep

@@ -232,7 +232,7 @@ def test_a_top_folder_that_is_another_scan_path_is_left_to_it(tmp_path, flavour)
         shim = tmp_path / "shim"
         shim.mkdir()
         (shim / "stat").write_text("#!/bin/sh\nif [ \"$1\" = -f ] && [ \"$2\" != -c ]; then\n"
-                                   "  fmt=$(printf '%s' \"$2\" | sed -e 's/%m/%Y/g' -e 's/%l/%h/g' -e 's/%N/%n/g')\n"
+                                   "  fmt=$(printf '%s' \"$2\" | sed -e 's/%m/%Y/g' -e 's/%l/%h/g' -e 's/%N/%n/g' -e 's/%z/%s/g')\n"
                                    f"  shift 2; exec {shutil.which('stat')} -c \"$fmt\" \"$@\"\nfi\n"
                                    f"exec {shutil.which('stat')} \"$@\"\n")
         (shim / "stat").chmod(0o755)

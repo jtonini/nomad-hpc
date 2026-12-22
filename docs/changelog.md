@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.91.0 (December 2026)
+
+- **Each folder's fingerprint.** The nightly storage scan keeps, for each
+  person's folder and each folder in it, a hash of its files' names and
+  sizes. Two folders with the same one hold the same files, whatever they
+  are called and however much disk each takes (a compressed copy takes
+  less); nothing more is read, and the file names never leave the server
+  (they wait in a file only the scan's account can read, and are gone once
+  the folder is done). `-N` leaves them out; `-S` (du) has none. The
+  root-owned wrapper for measuring as each owner gives file sizes from this
+  release on: install it again for fingerprints there.
+- **In more than one place, on fingerprints.** The same files are matched by
+  them; two folders whose fingerprints differ are not a copy, whatever their
+  totals. Where a server has no fingerprints yet, the same size and number
+  of files stands in, said as not compared file by file. Maybe an older copy
+  is only one person's folders of one name, never two people's and never a
+  hidden folder. Roles are worked out among each person's own places: the
+  same files in two people's folders are counted apart, not as space to
+  free.
+
 ## v1.90.0 (December 2026)
 
 - **The same folders in more than one place.** From the nightly storage

@@ -32,12 +32,20 @@ export function summaryWords(data, whose = 'me', binary = false) {
     parts.push(`${plural(t.backups, 'copy is a backup', 'copies are backups')} ` +
                `(${fmtSize(t.backup_bytes, binary)}), as intended: not counted.`)
   }
+  // 1.91.0: the same files in different people's folders, each their own.
+  const between = data?.between_people || 0
+  if (between) {
+    parts.push(`${plural(between, 'folder holds', 'folders hold')} the same files as someone else's: ` +
+               'not counted, as each person may need their own.')
+  }
   return parts.join(' ')
 }
 
-// A match's heading: the same or maybe, its name, its places, the space beyond one.
+const KIND = { files: 'Same files', size: 'Same size', same: 'Same size', maybe: 'Maybe an older copy' }
+
+// A match's heading: what kind, its name, its places, the space beyond one.
 export function groupWords(g, binary = false) {
-  const kind = g.kind === 'same' ? 'The same' : 'Maybe the same'
+  const kind = KIND[g.kind] || 'Maybe an older copy'
   const name = g.name ? ` “${g.name}”` : ' (different names)'
   const places = plural(g.places.length, 'place', 'places')
   return `${kind}${name}: ${fmtSize(g.bytes, binary)} in ${places}, ${fmtSize(g.extra_bytes, binary)} beyond one`
@@ -45,9 +53,12 @@ export function groupWords(g, binary = false) {
 
 // Why a match is one, said once for the group.
 export function kindWords(g) {
-  return g.kind === 'same'
-    ? 'Same size to the byte and same number of files.'
-    : 'Same name, close in size and number of files: an older or newer copy, or another folder with this name.'
+  if (g.kind === 'files') return 'Every file has the same name and size in each place (their contents are not compared).'
+  if (g.kind === 'size' || g.kind === 'same') {
+    return 'Same disk space to the byte and same number of files, not compared file by file: ' +
+           'a server here was last measured by an older NØMAÐ.'
+  }
+  return 'One person’s folders with the same name, close in size and number of files: an older or newer copy.'
 }
 
 // What a place is in its match: kept (changed last, or on a server with no
@@ -63,10 +74,11 @@ export function roleWords(p) {
 }
 
 // One place's line after its server and path: what it is, when it last
-// changed, and its size when the places differ.
+// changed, and its size when the places' sizes differ (a compressed pool's
+// copy of the same files takes less).
 export function placeWords(p, g, day, binary = false) {
   const parts = [roleWords(p), `last change ${day(p.newest)}`]
-  if (g.kind !== 'same') parts.push(fmtSize(p.bytes, binary))
+  if (new Set((g.places || []).map((x) => x.bytes)).size > 1) parts.push(fmtSize(p.bytes, binary))
   if (p.complete === false) parts.push('its scan not finished')
   return parts.join(' · ')
 }

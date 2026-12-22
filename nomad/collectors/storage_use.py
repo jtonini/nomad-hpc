@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS storage_reports (
     not_measured TEXT,
     contains TEXT,
     naming TEXT,
-    short_tops INTEGER
+    short_tops INTEGER,
+    fingerprints TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_reports ON storage_reports(server, mode, started);
 CREATE TABLE IF NOT EXISTS storage_reads (
@@ -175,7 +176,8 @@ CREATE TABLE IF NOT EXISTS storage_tops (
     complete INTEGER,
     denied INTEGER,
     why_short TEXT,
-    stands INTEGER
+    stands INTEGER,
+    fingerprint TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_tops ON storage_tops(server, path, top, scanned_at);
 CREATE TABLE IF NOT EXISTS storage_folders (
@@ -195,7 +197,8 @@ CREATE TABLE IF NOT EXISTS storage_folders (
     older2_bytes INTEGER,
     age1_days INTEGER,
     age2_days INTEGER,
-    complete INTEGER
+    complete INTEGER,
+    fingerprint TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_folders ON storage_folders(server, path, top);
 """
@@ -213,7 +216,7 @@ def _iso(epoch: int | None) -> str | None:
 # storage_reports' columns since 1.16.0, added to a table made before them.
 REPORT_COLUMNS = (("copies", "TEXT"), ("nested", "TEXT"), ("scan_as", "TEXT"), ("carried", "INTEGER"),
                   ("not_measured", "TEXT"), ("contains", "TEXT"), ("naming", "TEXT"),
-                  ("short_tops", "INTEGER"))
+                  ("short_tops", "INTEGER"), ("fingerprints", "TEXT"))
 
 _PATH_BAD = "\n\0'\"$`\\!"
 
@@ -367,9 +370,12 @@ class StorageUseCollector(BaseCollector):
             if col not in cols:
                 conn.execute(f"ALTER TABLE storage_reports ADD COLUMN {col} {kind}")
         cols = {r[1] for r in conn.execute("PRAGMA table_info(storage_tops)")}
-        for col, kind in (("why_short", "TEXT"), ("stands", "INTEGER")):
+        for col, kind in (("why_short", "TEXT"), ("stands", "INTEGER"), ("fingerprint", "TEXT")):
             if col not in cols:
                 conn.execute(f"ALTER TABLE storage_tops ADD COLUMN {col} {kind}")
+        # 1.91.0: each folder's file-list fingerprint.
+        if "fingerprint" not in {r[1] for r in conn.execute("PRAGMA table_info(storage_folders)")}:
+            conn.execute("ALTER TABLE storage_folders ADD COLUMN fingerprint TEXT")
 
     def _read_recently(self, conn, server: str) -> bool:
         # A read that found no file at all (the script not run there yet)
@@ -576,8 +582,8 @@ class StorageUseCollector(BaseCollector):
         conn.execute(
             "INSERT INTO storage_reports (server, mode, started, finished, host, os, version, read_at, "
             "paths, owners, tops, not_scanned, run_by, run_uid, copy_of, odd_names, unreadable, copies, "
-            "nested, scan_as, carried, not_measured, contains, naming, short_tops) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nested, scan_as, carried, not_measured, contains, naming, short_tops, fingerprints) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (server, rep.mode, started, _iso(rep.finished), rep.host, rep.os, rep.version, read_at,
              len(rep.paths), len(rep.owners), len(rep.tops), rep.not_scanned, rep.run_by, rep.run_uid,
              src.get("copy_of"), rep.odd_names, "\n".join(rep.unreadable) or None,
@@ -586,7 +592,8 @@ class StorageUseCollector(BaseCollector):
              getattr(rep, "scan_as", None), getattr(rep, "carried", None) if rep.mode == "scan" else None,
              json.dumps([list(n) for n in not_measured]) if not_measured else None,
              json.dumps([list(n) for n in contains]) if contains else None, naming,
-             sum(1 for t in rep.tops if not t.complete) if rep.mode == "scan" else None))
+             sum(1 for t in rep.tops if not t.complete) if rep.mode == "scan" else None,
+             getattr(rep, "fingerprints", None)))
         if rep.mode == "usage":
             conn.executemany(
                 "INSERT INTO storage_paths (timestamp, server, path, fs, dataset, mount, total_bytes, "
@@ -665,11 +672,11 @@ class StorageUseCollector(BaseCollector):
             cur = conn.execute(
                 "INSERT INTO storage_tops (scanned_at, server, path, top, top_uid, top_owner, bytes, files, "
                 "newest, older1_bytes, older2_bytes, age1_days, age2_days, seconds, complete, denied, why_short, "
-                "stands) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "stands, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (when, server, t.path, t.name, t.owner_uid, owner, total,
                  sum(f.files for f in fs), _iso(newest), sum(f.older1_bytes for f in fs),
                  sum(f.older2_bytes for f in fs), a1, a2, t.seconds, int(t.complete), t.denied, t.why_short,
-                 int(stands)))
+                 int(stands), t.fingerprint if t.complete else None))
             if not stands:
                 continue
             conn.execute("UPDATE storage_tops SET stands = 0 WHERE server = ? AND path = ? AND top = ? "
@@ -679,10 +686,10 @@ class StorageUseCollector(BaseCollector):
             conn.executemany(
                 "INSERT INTO storage_folders (scanned_at, server, path, top, top_uid, top_owner, folder, "
                 "owner_uid, owner, bytes, files, newest, older1_bytes, older2_bytes, age1_days, age2_days, "
-                "complete) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "complete, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(when, server, t.path, t.name, t.owner_uid, owner, f.name, f.owner_uid,
                   self._uid_name(f.owner_uid, naming, floor), f.bytes, f.files, _iso(f.newest), f.older1_bytes,
-                  f.older2_bytes, a1, a2, int(t.complete)) for f in fs])
+                  f.older2_bytes, a1, a2, int(t.complete), f.fingerprint if t.complete else None) for f in fs])
 
     def _thin(self, conn) -> None:
         """Past keep_days, one reading a day: each path's first whole reading

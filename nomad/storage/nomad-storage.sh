@@ -21,17 +21,23 @@
 #       Each owner's space on each PATH, from the filesystem's own accounting
 #       (ZFS always has it; XFS when user or group accounting is on): fast,
 #       run it every hour or few. Quotas are included where set.
-#   sh nomad-storage.sh [-d DIR] [-g GROUP] [-S] [-s SECONDS] [-a DAYS,DAYS] scan PATH...
+#   sh nomad-storage.sh [-d DIR] [-g GROUP] [-S] [-N] [-s SECONDS] [-a DAYS,DAYS] scan PATH...
 #       The folders one level inside each folder of PATH (/home/USER/FOLDER):
 #       size, files, the newest change, and how much is older than the two
-#       ages (180 and 365 days). Run nightly: it works at the lowest priority,
+#       ages (180 and 365 days); and (1.91.0) a fingerprint of each, and of
+#       each folder of PATH: its files' names below it and their sizes,
+#       sorted and hashed (md5sum, or md5 -q), so that two folders with the
+#       same one hold the same files, wherever they are. -N leaves them out;
+#       with -S there are none (du gives no file's own size besides its
+#       blocks). The file names are in a file only the runner can read, and
+#       gone once the folder is done. Run nightly: it works at the lowest priority,
 #       for at most SECONDS (10800) in all, the folders tried longest ago
 #       first, and the next run goes on from there. A folder of PATH that is
 #       itself another of the PATHs given (symbolic links resolved) is left
 #       to that one, and a PATH given twice is scanned once; one that holds
 #       another PATH deeper down is said (#contains), as that PATH's files
 #       are counted in both.
-#   sh nomad-storage.sh [-d DIR] [-g GROUP] -O [-L GB] [-U UID] [-F FIND] [-s SECONDS] [-a DAYS,DAYS] scan PATH...
+#   sh nomad-storage.sh [-d DIR] [-g GROUP] -O [-L GB] [-U UID] [-F FIND] [-N] [-s SECONDS] [-a DAYS,DAYS] scan PATH...
 #       The same, for an account that may act as the others through sudo but
 #       isn't root: each top folder measured as its owner (sudo -n -u OWNER
 #       find, read only, one find per owner for all its folders), each weekly
@@ -66,6 +72,7 @@ OWNERS=
 LARGE=10
 MINUID=1000
 FINDW=
+NOFP=
 BUDGET=10800
 AGES=180,365
 NL='
@@ -74,7 +81,7 @@ TAB=$(printf '\t')
 
 die() { printf 'nomad-storage: %s\n' "$*" >&2; exit 2; }
 
-while getopts d:g:s:a:L:U:F:SO opt; do
+while getopts d:g:s:a:L:U:F:SON opt; do
     case $opt in
         d) DIR=$OPTARG ;;
         g) GROUP=$OPTARG ;;
@@ -83,9 +90,10 @@ while getopts d:g:s:a:L:U:F:SO opt; do
         L) LARGE=$OPTARG ;;
         U) MINUID=$OPTARG ;;
         F) FINDW=$OPTARG ;;
+        N) NOFP=1 ;;
         s) BUDGET=$OPTARG ;;
         a) AGES=$OPTARG ;;
-        *) die "usage: sh nomad-storage.sh [-d DIR] [-g GROUP] [-S | -O [-L GB] [-U UID] [-F FIND]] [-s SECONDS] [-a DAYS,DAYS] usage|scan PATH..." ;;
+        *) die "usage: sh nomad-storage.sh [-d DIR] [-g GROUP] [-S | -O [-L GB] [-U UID] [-F FIND]] [-N] [-s SECONDS] [-a DAYS,DAYS] usage|scan PATH..." ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -221,12 +229,15 @@ CAND=
 LIST=
 ERRF=
 STATS=
+FPF=
+FPOUT=
 STATE=scan.state
 cleanup() {
     [ -n "$TMP" ] && rm -f "$TMP" "$TMP.ds"
     [ -n "$ERRF" ] && rm -f "$ERRF"
     [ -n "$CAND" ] && rm -f "$CAND" "$LIST" "$STATE.n"
     [ -n "$STATS" ] && rm -f "$STATS" "$DUE" "$OWN" "$AGG" "$WHO"
+    [ -n "$FPF" ] && rm -f "$FPF" "$FPOUT"
     [ -n "$LOCK" ] && rm -rf "$LOCK"
 }
 trap cleanup EXIT
@@ -359,12 +370,16 @@ usage_of() {
 # -- scan -------------------------------------------------------------------------------
 
 # One top-level folder's folders: on stdin, a D line per folder (owner, name),
-# a line per file (512-byte blocks, mtime, links, inode, name below the top),
-# an N line per file whose path holds a line break (counted as folder "/",
-# which no real folder can be called), then '__rc N'. Out: an F line per
-# folder ("." for files directly in the top): owner, bytes, files, newest
-# change, bytes older than AGE1 and AGE2. A file with several links counts
-# once in its top folder. Other control characters in names reach it as '?'.
+# a line per file (512-byte blocks, mtime, links, inode, its own size or "-",
+# name below the top), an N line per file whose path holds a line break
+# (counted as folder "/", which no real folder can be called), then '__rc N'.
+# Out: an F line per folder ("." for files directly in the top): owner,
+# bytes, files, newest change, bytes older than AGE1 and AGE2. A file with
+# several links counts once in its top folder. Other control characters in
+# names reach it as '?'. With NOMAD_FPF, each file's name below the top and
+# its size go there for the fingerprints (FP_AWK), every name of a file with
+# several links; a name with a line break, or a size not known, an empty name
+# there (no fingerprint for this top folder).
 # shellcheck disable=SC2016
 SCAN_AWK='
 function add(key, blocks, mtime, links, inode,    b) {
@@ -374,15 +389,16 @@ function add(key, blocks, mtime, links, inode,    b) {
     if (mtime < cut1) old1[key] += b
     if (mtime < cut2) old2[key] += b
 }
-BEGIN { pre = ENVIRON["NOMAD_PRE"] }
+BEGIN { pre = ENVIRON["NOMAD_PRE"]; fpf = ENVIRON["NOMAD_FPF"] }
 /^__rc / { rc = $2; next }
 $1 == "D" { line = $0; sub(/^D [0-9]+ /, "", line); owner[line] = $2; seen[line] = 1; next }
-$1 == "N" && NF >= 5 { add("/", $2, int($3), $4, $5); next }
-/^[0-9]+ -?[0-9.]+ [0-9]+ [0-9]+ / {
-    name = $0; for (i = 1; i <= 4; i++) sub(/^[^ ]+ /, "", name)
+$1 == "N" && NF >= 5 { add("/", $2, int($3), $4, $5); if (fpf != "") print "1\t\t-" > fpf; next }
+/^[0-9]+ -?[0-9.]+ [0-9]+ [0-9]+ (-|[0-9]+) / {
+    name = $0; for (i = 1; i <= 5; i++) sub(/^[^ ]+ /, "", name)
     if (pre != "" && index(name, pre) == 1) name = substr(name, length(pre) + 1)
     slash = index(name, "/"); key = slash ? substr(name, 1, slash - 1) : "."
     add(key, $1, int($2), $3, $4)
+    if (fpf != "") print "1\t" (($5 == "-") ? "" : name) "\t" $5 > fpf
 }
 END {
     for (k in seen) {
@@ -397,7 +413,7 @@ END {
 # line break stays one record). A folder with anything in it comes right
 # after the last thing in it: it is left out, its size being everything
 # below it; an empty one counts as a file. A file with several links is
-# listed once. To SCAN_AWK's lines (512-byte blocks, mtime, 1 link).
+# listed once. To SCAN_AWK's lines (512-byte blocks, mtime, 1 link, no size).
 # shellcheck disable=SC2016
 DU_AWK='
 BEGIN { FS = "\t"; top = ENVIRON["NOMAD_TOP"]; pre = top "/" }
@@ -407,21 +423,23 @@ $1 ~ /^[0-9]+$/ && $2 ~ /^-?[0-9]+$/ {
     if (prev != "" && index(prev, name "/") == 1) { prev = name; next }
     prev = name
     if (index(name, pre) != 1) next
-    print ($1 * 2) " " $2 " 1 0 " substr(name, length(pre) + 1)
+    print ($1 * 2) " " $2 " 1 0 - " substr(name, length(pre) + 1)
 }'
 
 # With -O, one owner's top folders (NOMAD_TOPS, one a line, in the order
 # given to find) from one find run as the owner: a D line per folder (depth,
 # owner, path; depth 0 is a top folder itself: find has reached it, and what
 # follows is in it until the next), an L line per file (512-byte blocks,
-# mtime, links, inode, path), an N line per file whose path holds a line
+# mtime, links, inode, its own size (1.91.0; a wrapper from before says
+# none), path), an N line per file whose path holds a line
 # break (its top folder in place of the path), an X line after a folder the
 # owner can't list or enter, then '__rc N'. A folder whose path holds a line
 # break prints no D line, so no line can be forged; and the numbers are
 # checked. Out: '__top I REACHED' for each top folder, '__denied I N' (its
 # folders the owner couldn't read), '__last I' (the last one reached), an F
 # line per folder with the top folder's number after the F (as SCAN_AWK's
-# otherwise), and '#rc N'.
+# otherwise), and '#rc N'. With NOMAD_FPF, as SCAN_AWK's, with the top
+# folder's number first.
 # shellcheck disable=SC2016
 OWNER_AWK='
 function add(t, key, blocks, mtime, links, inode,    b, k) {
@@ -437,7 +455,7 @@ function when(x) { return x ~ /^-?[0-9]+(\.[0-9]+)?$/ }
 function rest(line, skip,    i) { for (i = 1; i <= skip; i++) sub(/^[^ ]+ /, "", line); return line }
 # In the top folder find is in (cur), and not that folder itself.
 function inside(p) { return cur && index(p, top[cur] "/") == 1 }
-BEGIN { n = split(ENVIRON["NOMAD_TOPS"], top, "\n"); while (n > 0 && top[n] == "") n--; cur = 0 }
+BEGIN { n = split(ENVIRON["NOMAD_TOPS"], top, "\n"); while (n > 0 && top[n] == "") n--; cur = 0; fpf = ENVIRON["NOMAD_FPF"] }
 /^__rc / { rc = $2; next }
 $0 == "X" { if (cur) xd[cur]++; next }
 $1 == "D" && NF >= 4 && num($2) && num($3) {
@@ -453,15 +471,17 @@ $1 == "D" && NF >= 4 && num($2) && num($3) {
     next
 }
 $1 == "N" && NF >= 6 && num($2) && when($3) && num($4) && num($5) {
-    if (cur && rest($0, 5) == top[cur]) add(cur, "/", $2, int($3), $4, $5)
+    if (cur && rest($0, 5) == top[cur]) { add(cur, "/", $2, int($3), $4, $5); if (fpf != "") print cur "\t\t-" > fpf }
     next
 }
 $1 == "L" && NF >= 6 && num($2) && when($3) && num($4) && num($5) {
-    p = rest($0, 5)
+    # The path is absolute: a number after the inode is the file size.
+    if (NF >= 7 && num($6)) { size = $6; p = rest($0, 6) } else { size = "-"; p = rest($0, 5) }
     if (!inside(p)) next
     name = substr(p, length(top[cur]) + 2)
     slash = index(name, "/"); key = slash ? substr(name, 1, slash - 1) : "."
     add(cur, key, $2, int($3), $4, $5)
+    if (fpf != "") print cur "\t" ((size == "-") ? "" : name) "\t" size > fpf
 }
 END {
     last = 0
@@ -518,7 +538,39 @@ FILENAME == ARGV[2] {
     else print "C\t" $2 "\t" t
 }'
 
+# The fingerprints (1.91.0). In: G (a top folder's number), a file's name
+# below the top folder and its size, sorted by G, then by name and size as
+# bytes. Out, for each G: an H line per folder in it (its files' names below
+# it, and sizes) and one for the top folder itself (an empty name), each with
+# the hash NOMAD_HASH prints of those lines; no line for the files directly
+# in the top folder ("."). An empty name in G's lines (sorted first: a file
+# whose name holds a line break, or whose size isn't known) leaves G without
+# any. Hashing what a folder holds, named from inside it, is what lets the
+# same files match wherever they are: a top folder here, a folder in another
+# one there.
+# shellcheck disable=SC2016
+FP_AWK='
+function endkey() { if (kopen) { printf "H\t%s\t%s\t", g, key; fflush(); close(kc); kopen = 0 } }
+function endtop() { endkey(); if (topen) { printf "H\t%s\t\t", g; fflush(); close(tc); topen = 0 } }
+BEGIN { FS = "\t"; kc = ENVIRON["NOMAD_HASH"]; tc = kc " "; g = ""; key = "" }
+{
+    if ($1 != g) { endtop(); g = $1; skip = 0; key = "" }
+    if (skip) next
+    if ($2 == "") { skip = 1; next }
+    slash = index($2, "/"); k = slash ? substr($2, 1, slash - 1) : "."
+    if (k != key) { endkey(); key = k }
+    print $2 "\t" $3 | tc; topen = 1
+    if (k != ".") { print substr($2, slash + 1) "\t" $3 | kc; kopen = 1 }
+}
+END { endtop() }'
+
 if find / -maxdepth 0 -printf '' >/dev/null 2>&1; then GNUFIND=1; else GNUFIND=; fi
+# What hashes the fingerprints: md5sum (Linux), md5 -q (FreeBSD); none with
+# -N, or -S (du says no file's own size).
+FPHASH=
+if [ "$MODE" = scan ] && [ -z "$NOFP$SUDO" ]; then
+    if has md5sum; then FPHASH=md5sum; elif has md5; then FPHASH='md5 -q'; fi
+fi
 [ -z "$OWNERS" ] || [ -n "$GNUFIND" ] || die "-O: needs GNU find (Linux)"
 if [ -n "$FINDW" ]; then
     [ -n "$OWNERS" ] || die "-F: with -O only"
@@ -565,7 +617,7 @@ scan_top() {
             find "$top" -mindepth 1 -maxdepth 1 -type d ! -name "*$NL*" -printf 'D %U %P\n' 2>>"$ERRF"
             # shellcheck disable=SC2086
             timeout -k 10 "$secs" nice -n 19 $IONICE find "$top" -xdev -type f \
-                \( -path "*$NL*" -printf 'N %b %T@ %n %i\n' -o -printf '%b %T@ %n %i %P\n' \) 2>>"$ERRF"
+                \( -path "*$NL*" -printf 'N %b %T@ %n %i\n' -o -printf '%b %T@ %n %i %s %P\n' \) 2>>"$ERRF"
             printf '__rc %s\n' "$?"
         else
             find "$top" -mindepth 1 -maxdepth 1 -type d ! -name "*$NL*" -exec stat -f 'D %u %N' {} + 2>>"$ERRF" \
@@ -573,12 +625,24 @@ scan_top() {
                     if (index(s, p) == 1) s = substr(s, length(p) + 1); print "D " $2 " " s }'
             timeout -k 10 "$secs" nice -n 19 find "$top" -xdev -type f \
                 \( -path "*$NL*" -exec stat -f 'N %b %m %l %i' {} + \
-                   -o -exec stat -f '%b %m %l %i %N' {} + \) 2>>"$ERRF"
+                   -o -exec stat -f '%b %m %l %i %z %N' {} + \) 2>>"$ERRF"
             printf '__rc %s\n' "$?"
         fi
     } | LC_ALL=C tr '\001-\011\013-\037\177' '[?*]' \
-      | NOMAD_PRE="$([ -n "$GNUFIND$SUDO" ] || printf '%s/' "$top")" \
+      | NOMAD_PRE="$([ -n "$GNUFIND$SUDO" ] || printf '%s/' "$top")" NOMAD_FPF="${FPHASH:+$FPF}" \
         nice -n 19 awk -v cut1="$cut1" -v cut2="$cut2" "$SCAN_AWK"
+}
+
+# The fingerprints of what FPF holds, sorted (in DIR, at most 32 MB in memory),
+# into FPOUT: H, G, the folder's name ("" for the top folder), its hash.
+fingerprints() {
+    LC_ALL=C sort -t "$TAB" -k1,1n -k2 -T . -S 32M "$FPF" 2>>"$ERRF" \
+        | NOMAD_HASH="$FPHASH" LC_ALL=C nice -n 19 awk "$FP_AWK" > "$FPOUT"
+}
+
+# G's H lines from FPOUT, as the scan file has them: H, the folder, its hash.
+fp_lines() {
+    awk -F '\t' -v g="$1" '$1 == "H" && $2 == g { printf "H\t%s\t%s\n", $3, $4 }' "$FPOUT"
 }
 
 # Each top folder of owner $1 (uid) and $2 (name) in OWN: not measured, why $3.
@@ -633,12 +697,13 @@ owner_scan() {
                 # shellcheck disable=SC2086
                 (cd / && exec timeout -k 10 "$remaining" nice -n 19 $IONICE $AS "$FIND" "$@" -xdev \
                     \( -type d \( -path "*$NL*" -o -printf 'D %d %U %p\n' \) \( -readable -executable -o -printf 'X\n' \) \) -o \
-                    \( -type f \( -path "*$NL*" -printf 'N %b %T@ %n %i %H\n' -o -printf 'L %b %T@ %n %i %p\n' \) \)) \
+                    \( -type f \( -path "*$NL*" -printf 'N %b %T@ %n %i %H\n' -o -printf 'L %b %T@ %n %i %s %p\n' \) \)) \
                     2>>"$ERRF" < /dev/null
             fi
             printf '__rc %s\n' "$?"
         } | LC_ALL=C tr '\001-\011\013-\037\177' '[?*]' \
-          | NOMAD_TOPS="$tops" nice -n 19 awk -v cut1="$cut1" -v cut2="$cut2" "$OWNER_AWK" > "$AGG"
+          | NOMAD_TOPS="$tops" NOMAD_FPF="${FPHASH:+$FPF}" nice -n 19 awk -v cut1="$cut1" -v cut2="$cut2" "$OWNER_AWK" > "$AGG"
+        if [ -n "$FPHASH" ]; then fingerprints; : > "$FPF"; fi
         secs=$(( $(now) - t0 ))
         rc=$(sed -n 's/^#rc	//p' "$AGG")
         # It reached none of them: sudo wouldn't act as the owner. Not asked
@@ -682,6 +747,8 @@ owner_scan() {
             emit "#top	$p	$(clean "${top#"$p"/}")	$ouid	$t0"
             awk -F '\t' -v i="$i" '$1 == "F" && $2 == i { printf "F"; for (j = 3; j <= NF; j++) printf "\t%s", $j; printf "\n" }' \
                 "$AGG" >> "$TMP"
+            # Fingerprints only of a top folder read whole, every file listed.
+            if [ -n "$FPHASH" ] && [ "$how" = "done" ] && [ "$trc" = 0 ]; then fp_lines "$i" >> "$TMP"; fi
             emit "#rc	$trc"
             emit "#denied	$denied"
             emit "#endtop	$secs"
@@ -699,6 +766,14 @@ scan)
     touch "$STATE"
     emit "#ages	$AGE1	$AGE2"
     [ -n "$OWNERS" ] && emit "#scan-as	owner"
+    if [ -n "$FPHASH" ]; then
+        # The file names: the runner's alone, never its group's.
+        FPF="scan.fp.$$"; FPOUT="scan.fpo.$$"
+        (umask 077 && : > "$FPF") || die "can't write in $DIR"
+        emit "#fingerprints	md5"
+    else
+        emit "#fingerprints	none	$(if [ -n "$NOFP" ]; then echo "-N"; elif [ -n "$SUDO" ]; then echo "-S: du gives no file's size"; else echo "no md5sum or md5 here"; fi)"
+    fi
     CAND="scan.cand.$$"
     LIST="scan.list.$$"
     : > "$CAND"
@@ -794,8 +869,14 @@ scan)
             if [ -n "$GNUFIND" ]; then owner=$(stat -c %u "$top" 2>/dev/null); else owner=$(stat -f %u "$top" 2>/dev/null); fi
             emit "#top	$p	$(clean "${top#"$p"/}")	${owner:--}	$t0"
             : > "$ERRF"
+            [ -z "$FPHASH" ] || : > "$FPF"
             scan_top "$top" "$remaining" < /dev/null >> "$TMP"
             rc=$(tail -n 1 "$TMP")
+            # Fingerprints only of a top folder read whole (find's 0).
+            if [ -n "$FPHASH" ]; then
+                if [ "$rc" = "#rc	0" ]; then fingerprints && fp_lines 1 >> "$TMP"; fi
+                : > "$FPF"
+            fi
             # What it couldn't read: an account without root misses folders.
             emit "#denied	$(grep -c 'ermission denied' "$ERRF")"
             emit "#endtop	$(( $(now) - t0 ))"
