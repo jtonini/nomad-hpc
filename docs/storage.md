@@ -69,7 +69,7 @@ sorted and hashed (`md5sum`, or `md5 -q` on FreeBSD). Two folders with the
 same fingerprint hold files of the same names and sizes, wherever they are
 and whatever they are called, so a copy is found even on a server that
 compresses it into less disk space ([The same folders in more than one
-place](#the-same-folders-in-more-than-one-place-190)). Nothing new is read:
+place](#the-same-folders-in-more-than-one-place-1900)). Nothing new is read:
 the scan already looks at every file. The file names go to a file in the
 scan's folder that only the account running it can read, for as long as one
 top folder takes, and are gone after; `scan.txt` has only the hashes. A top
