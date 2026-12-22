@@ -9,7 +9,7 @@ import { LabCheckAdmin } from '@/components/LabCheckAdmin'
 import { PiNames } from '@/components/PiNames'
 import { LabAccountsAdmin } from '@/components/LabAccountsAdmin'
 import { LabShare } from '@/components/LabShare'
-import { BackupNights, LabCleanup, LabNasCopies, LabStorage, ServerSpace } from '@/components/StorageUse'
+import { BackupNights, LabCleanup, LabCopies, LabNasCopies, LabStorage, ServerSpace, StaffCopies } from '@/components/StorageUse'
 import { ColdData } from '@/components/ColdData'
 import { FilesystemHistory } from '@/components/FilesystemHistory'
 import { useApi } from '@/hooks/useApi'
@@ -898,9 +898,11 @@ export function DiagnosticsPage({ lab = false }) {
         <div className="space-y-6">
           {lab && <LabCleanup />}
           {lab && <LabNasCopies />}
+          {lab && <LabCopies />}
           {lab && <LabStorage />}
           <StorageTab lab={lab} />
           {!lab && <BackupNights />}
+          {!lab && <StaffCopies />}
         </div>
       )}
       {activeTab === 'workstations' && <WorkstationTab labels={labels} lab={lab} />}

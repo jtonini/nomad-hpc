@@ -2079,6 +2079,80 @@ def storage_source_cmd(ctx, name, host, ssh_user, out_dir, usage_dir, off, apply
         click.echo("The next `nomad collect` here reads it (nomad collect -C storage_use --once to try now).")
 
 
+@storage_group.command('copies')
+@click.option('--owner', help="Only this person's places (as the Console's My storage shows them).")
+@click.option('--top', 'top', type=click.IntRange(0, 1000), default=20, show_default=True,
+              help="Matches listed, largest space beyond one place first.")
+@click.option('--counts', is_flag=True, help="The totals and each server's count alone: no folder, no name.")
+@click.option('--json', 'as_json', is_flag=True, help="The Console's answer, as JSON.")
+@click.option('--db', type=click.Path(dir_okay=False), help="Database (default: as for use).")
+@click.pass_context
+def storage_copies_cmd(ctx, owner, top, counts, as_json, db):
+    """The same folders in more than one place (1.90.0), from the storage
+    scans: the same size and number of files to the byte, or maybe (the
+    same name, close in size). A place on a server nomad.toml says holds
+    copies of another (copy_of, copies) is its backup, and so is one copy
+    of a folder on a server with no backup ([console.storage_copies]
+    no_backup); of the rest, one is kept (changed last) and the others are
+    more copies, the space they take said. Read only."""
+    import json as _json
+
+    from nomad.storage import copies as C
+    from nomad.usage import sources
+    s = C.settings((ctx.obj or {}).get('config'))
+    for p in s.problems:
+        click.echo(f"note: {p}", err=True)
+    conn = sources.open_db(_usage_db(ctx, db))
+    try:
+        found = C.find(conn, s)
+    finally:
+        conn.close()
+    a = C.answer(found, s, {owner} if owner else None, names=not counts)
+
+    def size(b):
+        return f"{b / 1e12:.2f} TB" if b >= 1e12 else f"{b / 1e9:.1f} GB"
+    t = a["totals"]
+    if as_json:
+        if counts:
+            a = {"totals": t, "only_backups": a["only_backups"], "min_gb": a["min_gb"], "close": a["close"]}
+        click.echo(_json.dumps(a, indent=2))
+        return
+    head = (f"{t['groups']} match(es) of {a['min_gb']:g} GB or more ({t['same']} the same to the byte, "
+            f"{t['maybe']} maybe): {t['with_more']} with more copies than one, "
+            f"{size(t['extra_bytes'])} beyond one place each; {t['backups']} place(s) a backup "
+            f"({size(t['backup_bytes'])}), {a['only_backups']} match(es) only a place and its backups")
+    click.echo(("Of " + owner + "'s places: " if owner else "") + head)
+    if counts:
+        per: dict[str, list] = {}
+        for g in C.seen_by(found, {owner} if owner else None):
+            for p in g["places"]:
+                if p["role"] == "also":
+                    r = per.setdefault(p["server"], [0, 0])
+                    r[0] += 1
+                    r[1] += p["bytes"]
+        for server, (n, b) in sorted(per.items(), key=lambda kv: -kv[1][1]):
+            click.echo(f"  {server}: {n} more cop(ies), {size(b)}")
+        return
+    for g in a["groups"][:top]:
+        label = "the same" if g["kind"] == "same" else "maybe the same"
+        name = f" {g['name']}" if g["name"] else ""
+        click.echo(f"\n{label}{name}: {size(g['bytes'])}, {g['files']} files, "
+                   f"{size(g['extra_bytes'])} beyond one place ({', '.join(g.get('owners') or [])})")
+        for p in g["places"]:
+            what = {"kept": "kept", "also": "more", "backup": "backup"}[p["role"]]
+            when = str(p["newest"] or "")[:10]
+            extra = ""
+            if p.get("backup_of"):
+                extra = (f"  a backup of {p['backup_of']}" if p.get("why") == "set"
+                         else f"  the copy of {p['backup_of']}'s, which has no backup")
+            elif p["role"] == "kept" and p.get("why") == "no_backup":
+                extra = "  (this server has no backup)"
+            each = f"  {size(p['bytes'])}" if g["kind"] == "maybe" else ""
+            click.echo(f"  {what:<12}  {p['server']}:{p['where']}  newest change {when or '-'}{each}{extra}")
+    if len(a["groups"]) > top:
+        click.echo(f"\n({len(a['groups']) - top} more: --top {len(a['groups'])})")
+
+
 @storage_group.command('status')
 @click.option('--db', type=click.Path(dir_okay=False), help="Database (default: as for use).")
 @click.pass_context

@@ -190,3 +190,14 @@ def backup_latest(db, users) -> dict:
     from nomad.storage import backups
     with closing(_open(db)) as conn:
         return backups.latest(conn, users)
+
+
+def copies(db) -> tuple:
+    """Every folder found in more than one place (1.90.0, nomad.storage.copies),
+    and the settings it was found with: the same for every caller, kept until
+    the database changes; the routes decide who sees which places."""
+    from nomad.config import load_config
+    from nomad.storage import copies as C
+    s = C.settings(load_config() or {})
+    with closing(_open(db)) as conn:
+        return C.find(conn, s), s

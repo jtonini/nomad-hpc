@@ -714,6 +714,55 @@ longer when they are busy. Its first night may run long; a second night
 doesn't start while the first one is still copying (it says so, and the
 night has no report).
 
+## The same folders in more than one place (1.90.0)
+
+A lab's data can sit on several storage servers at once: the old NAS and
+the new one, a copy someone made before a move, a folder copied into a
+colleague's. NØMAÐ finds them from the nightly scans it already reads (each
+person's folder at the top of a path, and the folders inside it), without
+reading any file, and shows them in three places:
+
+- **My storage**: your own folders found in more than one place (a copy of
+  yours that someone else owns is not shown to you);
+- **My lab > Storage**: the folders your lab's people own (yours too), with
+  whose each is; places other people own are not shown;
+- **Diagnostics > Storage** (staff): every one, with whose, and who has the
+  most space in copies.
+
+Two folders are **the same** when they have the same size to the byte and
+the same number of files, whatever they are called. They are **maybe the
+same** when they have the same name and are within 10 % of each other in
+size and in number of files: an older or newer copy, or another folder that
+happens to have that name. Folders under 1 GB are not matched (small ones
+agree by chance), and a folder whose top folder matches too is said once,
+as the top folder.
+
+Each place gets a role:
+
+- **its backup**: a place on a server, or a path, that holds copies of
+  another one's ([A server that holds copies](#a-server-that-holds-copies):
+  `copy_of`, `copies`). It is meant to be there, and is not counted.
+- **kept**: of the rest, one is enough; the one changed last is kept. On a
+  server with **no backup of its own** (a cluster's scratch), the folder
+  there is kept, and the copy elsewhere changed last is its backup.
+- **another copy**: the others. The space they take is what could be freed.
+
+Nothing is moved or deleted: which copy to keep is for the folders' owners
+to decide. Each page says how many folders are in more than one place and
+the space beyond one copy of each, and counts the places that are only a
+folder and its backup without listing them.
+
+```toml
+[console.storage_copies]
+min_gb = 1                  # folders smaller than this are not matched
+close = 0.1                 # maybe the same: size and files within 10 % (0: only the same to the byte)
+no_backup = ["cluster1"]    # servers with no backup: one copy elsewhere of a folder there is its backup
+```
+
+On the hub, `nomad storage copies` lists them (`--owner NAME` for one
+person's places, `--counts` for the totals and each server's count without
+any folder or name, `--json` for the Console's answer).
+
 ## Data unchanged for a year
 
 One list, on the hub, of everyone holding at least `min_tb` of data that

@@ -13,6 +13,9 @@ Two routers:
   alone), and My Lab's (the members of the labs the caller leads, on any
   server, with their folders). The only parameter naming someone is
   user_name on lab/folders: the caller, or one of their labs' members.
+* The same folders in more than one place (1.90.0): /api/storage/me/copies
+  (the caller's own places), /api/storage/lab/copies (the places their labs'
+  people own) and /api/diagnostics/storage-use/copies (every one, staff).
 
 Every path's owner table is worked out once per database version and period
 and shared; each answer takes the rows its caller may see. Every answer says
@@ -329,6 +332,67 @@ async def storage_lab_cleanup(caller: dict = Depends(require_user)):
         return {"error": "The storage readings couldn't be read just now (the database is busy or being "
                          "rebuilt). Try again in a minute.", "rows": [], "places": []}
     return dict(got, labs=names)
+
+
+# -- The same folders in more than one place (1.90.0) ----------------------------------
+
+async def _copies(owners: set | None, names: bool) -> dict:
+    from nomad.storage import copies as C
+    groups, s = await _answer(("copies",), svc.copies)
+    return C.answer(groups, s, owners, names=names)
+
+
+@mine_router.get("/me/copies")
+async def storage_me_copies(caller: dict = Depends(require_user)):
+    """The caller's own folders found in more than one place: their places
+    alone (a copy someone else owns is not shown), and no one's name."""
+    me = caller.get("username") or ""
+    if not svc.available():
+        return dict(NOT_YET, groups=[])
+    try:
+        got = await _copies({me}, names=False)
+    except Unreadable as e:
+        return e.answer
+    return dict(got, user=me)
+
+
+@mine_router.get("/lab/copies")
+async def storage_lab_copies(caller: dict = Depends(require_user)):
+    """The folders of the labs the caller leads or assists found in more than
+    one place: the places their people own (the caller's own too), with
+    whose each is; a place someone else owns is not shown. Staff see every
+    one in Diagnostics > Storage: {"staff": true}."""
+    scope = await lab_scope(caller)
+    if scope is None:
+        return {"staff": True, "groups": []}
+    labs = [lab["name"] for lab in scope["labs"]]
+    people = set(scope.get("people") or ())
+    if not labs or not people:
+        return {"labs": labs, "groups": []}
+    if not svc.available():
+        return dict(NOT_YET, labs=labs, groups=[])
+    try:
+        got = await _copies(people | {caller.get("username") or ""}, names=True)
+    except Unreadable as e:
+        return e.answer
+    return dict(got, labs=labs)
+
+
+@diag_router.get("/copies")
+async def storage_copies(caller: dict = Depends(require_user)):
+    """Diagnostics > Storage: every folder found in more than one place, on
+    every server, with whose each is, and who has the most space in more
+    copies. Operators and administrators."""
+    if await lab_scope(caller) is not None:
+        raise HTTPException(status_code=403, detail="Available to operators and administrators")
+    if not svc.available():
+        return dict(NOT_YET, groups=[])
+    from nomad.storage import copies as C
+    try:
+        groups, s = await _answer(("copies",), svc.copies)
+    except Unreadable as e:
+        return e.answer
+    return dict(C.answer(groups, s, None), by_owner=C.by_owner(groups)[:30])
 
 
 def _paths_for_cleanup():

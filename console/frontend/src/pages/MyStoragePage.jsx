@@ -4,7 +4,7 @@
 // which was at the foot of My Activity (fix 49).
 import { HardDrive } from 'lucide-react'
 import { useApi } from '@/hooks/useApi'
-import { MyStorage } from '@/components/StorageUse'
+import { MyCopies, MyStorage } from '@/components/StorageUse'
 
 export function MyStoragePage() {
   const { data, loading } = useApi('/storage/me?days=30')
@@ -15,6 +15,7 @@ export function MyStoragePage() {
         <h1 className="text-2xl font-semibold tracking-tight">My storage</h1>
       </div>
       <MyStorage />
+      <MyCopies />
       {!loading && !data?.me && (
         <div className="rounded-lg border border-border bg-card p-8 text-center">
           <p className="text-sm text-muted-foreground">

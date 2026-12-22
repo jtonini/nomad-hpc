@@ -1,0 +1,51 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { groupWords, kindWords, moreWords, placeWords, roleWords, summaryWords } from './storageCopies.js'
+
+const GB = 1e9
+const DATA = {
+  listed: 2,
+  totals: { groups: 3, same: 2, maybe: 1, with_more: 2, extra_bytes: 12 * GB, backups: 1, backup_bytes: 5 * GB },
+  groups: [
+    { kind: 'same', name: 'ann', bytes: 5 * GB, extra_bytes: 5 * GB, places: [
+      { server: 'new', where: '/mnt/new/ann', role: 'kept', why: 'newest', newest: '2026-12-01', bytes: 5 * GB, complete: true },
+      { server: 'old', where: '/mnt/old/ann', role: 'also', newest: '2025-01-01', bytes: 5 * GB, complete: true },
+      { server: 'bk', where: '/mnt/bk/ann', role: 'backup', why: 'set', backup_of: 'new', newest: '2026-12-01', bytes: 5 * GB }] },
+    { kind: 'maybe', name: null, bytes: 7 * GB, extra_bytes: 7 * GB, places: [
+      { server: 'old', where: '/mnt/old/x', role: 'kept', why: 'newest', newest: '2026-01-01', bytes: 7 * GB },
+      { server: 'new', where: '/mnt/new/y', role: 'also', newest: '2025-01-01', bytes: 6.8 * GB, complete: false }] }],
+}
+
+test('the first line says how many, the space beyond one, and the backups apart', () => {
+  assert.equal(summaryWords(DATA, 'me'),
+    '2 of your folders are in more than one place, taking 12.0 GB beyond one copy of each. ' +
+    '1 copy is a backup (5.0 GB), as intended: not counted.')
+  assert.match(summaryWords(DATA, 'lab'), /^2 of your lab's folders are/)
+  assert.match(summaryWords(DATA, 'all'), /^2 folders are in more than one place, taking 12.0 GB/)
+  const one = { totals: { ...DATA.totals, with_more: 1, backups: 0 } }
+  assert.equal(summaryWords(one, 'me'), '1 of your folders is in more than one place, taking 12.0 GB beyond one copy of it.')
+  const none = { totals: { with_more: 0, extra_bytes: 0, backups: 0, backup_bytes: 0 } }
+  assert.equal(summaryWords(none, 'all'), 'No folder is in more than one place, apart from backups.')
+  assert.equal(summaryWords(none, 'me'), 'None of your folders is in more than one place, apart from backups.')
+  assert.equal(summaryWords(null), '')
+})
+
+test('a match and its places', () => {
+  const [ann, x] = DATA.groups
+  assert.equal(groupWords(ann), 'The same “ann”: 5.0 GB in 3 places, 5.0 GB beyond one')
+  assert.equal(groupWords(x), 'Maybe the same (different names): 7.0 GB in 2 places, 7.0 GB beyond one')
+  assert.match(kindWords(ann), /to the byte/)
+  assert.match(kindWords(x), /older or newer copy/)
+  const day = (t) => String(t).slice(0, 10)
+  assert.equal(placeWords(ann.places[0], ann, day), 'kept: changed last · last change 2026-12-01')
+  assert.equal(placeWords(ann.places[2], ann, day), 'its backup: a backup of new · last change 2026-12-01')
+  assert.equal(roleWords({ role: 'kept', why: 'no_backup' }), 'kept: this server has no backup')
+  assert.equal(roleWords({ role: 'backup', why: 'no_backup', backup_of: 'hpc1' }), 'its backup: hpc1 has none of its own')
+  assert.equal(placeWords(x.places[1], x, day), 'another copy · last change 2025-01-01 · 6.8 GB · its scan not finished')
+})
+
+test('more matches than shown', () => {
+  assert.equal(moreWords(DATA, 1), '1 more match')
+  assert.equal(moreWords({ ...DATA, listed: 2, totals: { ...DATA.totals, with_more: 5 } }, 2), '3 not listed here (the largest are)')
+  assert.equal(moreWords(DATA, 2), '')
+})

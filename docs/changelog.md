@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.90.0 (December 2026)
+
+- **The same folders in more than one place.** From the nightly storage
+  scans, NØMAÐ finds folders on two or more servers or paths: the same to
+  the byte (size and number of files, whatever their names), or maybe the
+  same (the same name, within 10 % in size and files). A place on a server
+  set up as another's backup is its backup; on a server with no backup of
+  its own (`[console.storage_copies] no_backup`), the folder there is kept
+  and one copy elsewhere is its backup. Of the rest one place is kept, and
+  the space the others take is said. My storage shows a person their own
+  places, My lab > Storage the PI their lab's people's, Diagnostics >
+  Storage staff every one; `nomad storage copies` on the hub. Read only.
+- A test of the job-record import no longer fails when a busy test machine
+  holds one write back for a moment.
+
 ## v1.89.0 (December 2026)
 
 - **A lab's NAS copy from a cluster's /home and /scratch, its people's

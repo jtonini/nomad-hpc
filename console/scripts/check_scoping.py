@@ -163,6 +163,11 @@ POLICY = [
     # member's). Diagnostics > Storage's storage-use routes fall under the
     # diagnostics rule below: a PI is admitted for their own labs' servers.
     ({"GET"}, r"^/api/storage/(me|lab|lab/folders|lab/cleanup|person)$", LOGIN),
+    # nomad 1.90.0: the same folders in more than one place: the caller's own
+    # places (no name), their labs' people's (theirs alone); every one, with
+    # whose, for staff (the route refuses anyone else).
+    ({"GET"}, r"^/api/storage/(me|lab)/copies$", LOGIN),
+    ({"GET"}, r"^/api/diagnostics/storage-use/copies$", OPERATOR),
     # nomad 1.88.0: the folders a lab's NAS copies, picked by its PI: each
     # machine's gate answers as the caller, for the copies they lead alone
     # (anyone else, staff included, gets none; a View as is asked nothing).

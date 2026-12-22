@@ -25,6 +25,7 @@ import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLin
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
 import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
+import { groupWords, kindWords, moreWords, placeWords, summaryWords } from '@/lib/storageCopies'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -1041,5 +1042,110 @@ export function BackupNights() {
         )
       })}
     </Section>
+  )
+}
+
+// The same folders in more than one place (nomad 1.90.0): My storage (your
+// own places), My lab > Storage (the places your lab's people own) and
+// Diagnostics > Storage (every one, with whose). From the nightly scans; the
+// API decides who sees which places. Read only: nothing is moved or deleted.
+const COPIES_SHOWN = 10
+const COPIES_HELP = 'From the nightly scans of each storage server. Two folders are the same when they have the same size to the byte and the same number of files, whatever their names; maybe the same when they have the same name and are within 10% of each other in size and files (an older or newer copy, or another folder with that name). Folders under 1 GB are not matched. A copy on a server set up as another one’s backup is its backup, as intended, and is not counted; so is one copy of a folder kept on a server that has no backup of its own (a cluster’s scratch, say). Of the other places, one is kept (the one changed last): the space the rest take is what could be freed. Nothing is moved or deleted here: the folders’ owners decide.'
+
+function CopyGroups({ data, binary, names }) {
+  const [open, setOpen] = useState(null)
+  const [all, setAll] = useState(false)
+  const groups = data?.groups || []
+  const shown = all ? groups : groups.slice(0, COPIES_SHOWN)
+  const more = moreWords(data, shown.length)
+  return (
+    <div className="space-y-2">
+      <ul className="divide-y divide-border/50 text-sm">
+        {shown.map((g, i) => {
+          const key = `${i}:${g.places.map((p) => `${p.server}:${p.where}`).join('|')}`
+          const isOpen = open === key
+          return (
+            <li key={key} className="py-1.5">
+              <button type="button" onClick={() => setOpen(isOpen ? null : key)} aria-expanded={isOpen}
+                      className="flex w-full items-start gap-2 text-left">
+                <ChevronRight className={cn('mt-1 h-3 w-3 shrink-0 transition-transform', isOpen && 'rotate-90')} aria-hidden="true" />
+                <span>
+                  {groupWords(g, binary)}
+                  {names && (g.owners || []).length > 0 && (
+                    <span className="text-muted-foreground"> · <span className="font-mono">{g.owners.join(', ')}</span></span>
+                  )}
+                </span>
+              </button>
+              {isOpen && (
+                <div className="mt-1 ml-5 space-y-1 text-xs">
+                  <p className="text-muted-foreground">{kindWords(g)}</p>
+                  <ul className="space-y-1">
+                    {g.places.map((p) => (
+                      <li key={`${p.server}:${p.where}`} className="flex flex-wrap items-baseline gap-x-2">
+                        <MachineName name={p.server} className="font-medium" />
+                        <span className="font-mono break-all">{p.where}</span>
+                        {names && p.owner && <span className="font-mono text-muted-foreground">{p.owner}</span>}
+                        <span className="text-muted-foreground">{placeWords(p, g, fmtDay, binary)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {(more || all) && (
+        <p className="text-xs text-muted-foreground">
+          {!all && more}
+          {groups.length > COPIES_SHOWN && (
+            <button type="button" onClick={() => setAll(!all)} className="ml-2 underline underline-offset-2 hover:text-foreground">
+              {all ? 'Show fewer' : 'Show all listed'}
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CopiesPanel({ url, whose, names, children }) {
+  const [binary, setBinary] = useBinary()
+  const { data } = useApi(url)
+  if (!data || data.staff || data.available === false) return null
+  if (!data.error && !data.totals?.groups) return null
+  return (
+    <Section title="In more than one place" help={COPIES_HELP} extra={<Units binary={binary} setBinary={setBinary} />}>
+      {data.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
+      {data.totals && <p className="text-sm">{summaryWords(data, whose, binary)}</p>}
+      {children?.(data, binary)}
+      <CopyGroups data={data} binary={binary} names={names} />
+    </Section>
+  )
+}
+
+export function MyCopies() {
+  return <CopiesPanel url="/storage/me/copies" whose="me" names={false} />
+}
+
+export function LabCopies() {
+  return <CopiesPanel url="/storage/lab/copies" whose="lab" names />
+}
+
+export function StaffCopies() {
+  return (
+    <CopiesPanel url="/diagnostics/storage-use/copies" whose="all" names>
+      {(data, binary) => (data.by_owner || []).length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Most space in more copies:{' '}
+          {data.by_owner.slice(0, 8).map((r, i) => (
+            <Fragment key={r.owner}>
+              {i > 0 && ', '}
+              <span className="font-mono">{r.owner}</span> {fmtSize(r.extra_bytes, binary)}
+            </Fragment>
+          ))}
+        </p>
+      )}
+    </CopiesPanel>
   )
 }
