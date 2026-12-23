@@ -56,6 +56,25 @@ A NAS copying from a machine where nomad doesn't collect (a lab's
 workstation, 1.87.4): its system names ``host`` (and ``ssh_user``), and the
 reports the gate keeps there are read over ssh, from the machine this
 collector runs on.
+
+* ``rsync`` (1.92.0): a nightly copy of whole places with rsync ``--stats``
+  (one storage box to another, say), from the log each run writes:
+  ``results`` is a pattern of those logs (no {user}), and ``job`` the line
+  that starts this copy's part of a log (a script copying two places writes
+  two parts: one system each, the same logs). The part ends with rsync's
+  ``total size is`` line (and the error lines after it), an ``rsync error``
+  line, or another system's ``job`` line. Only rsync's summary is read: the
+  files it changed, how much, what it couldn't copy, its exit code; the
+  file names rsync -v lists are never kept. ``on`` is the place it copies
+  (server:path, as the storage scans name it), so a PI's lines on it say
+  "copied nightly"; ``covers`` defaults to that path.
+
+        [[collectors.backup_results.systems]]
+        name = "nas2: home"
+        format = "rsync"
+        results = "/var/log/nightly-copy/backup-*.log"
+        job = "--- Job: /mnt/pool/home/ ---"
+        on = "nas1:/mnt/pool/home"
 """
 from __future__ import annotations
 
@@ -97,7 +116,9 @@ CREATE TABLE IF NOT EXISTS backup_systems (
 ADDED = {"backup_results": [("unread", "INTEGER DEFAULT 0")], "backup_runs": [("problems", "TEXT")],
          "backup_systems": [("format", "TEXT")]}
 
-FORMATS = ("clusterbackup", "nomad")
+FORMATS = ("clusterbackup", "nomad", "rsync")
+RSYNC_LOG_MB = 256                         # an rsync -v log lists every file it copied: read line by line
+EVERYONE = "*"                             # an rsync copy's result is the whole place's, nobody's own
 UNREAD_AFTER = 3600                        # a result file unchanged this long that can't be read: said so
 KEEP_REPORTS_DAYS = 21                     # a NAS's reports read back this far
 USER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -152,11 +173,20 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
         if fmt not in FORMATS:
             problems.append(f"{name}: format, one of {', '.join(FORMATS)}")
             continue
+        job = str(s.get("job") or "").strip()
+        if fmt == "rsync" and (not results.startswith("/") or "{user}" in results):
+            problems.append(f"{name}: results, a full path pattern of the copy's logs (no {{user}}), e.g. "
+                            "/var/log/nightly-copy/backup-*.log")
+            continue
+        if fmt == "rsync" and (not job or len(job) > 200 or "\n" in job):
+            problems.append(f"{name}: job, the log's line that starts this copy (one line, e.g. "
+                            "\"--- Job: /mnt/pool/home/ ---\")")
+            continue
         if fmt == "nomad" and (not results.startswith("/") or "{user}" in results):
             problems.append(f"{name}: results, a full path pattern of the NAS's reports (no {{user}}), e.g. "
                             "/home/hpcadmin/.local/state/nomad-gate/backups/nas1/*.json")
             continue
-        if fmt != "nomad" and (not results.startswith("/") or results.count("{user}") != 1):
+        if fmt not in ("nomad", "rsync") and (not results.startswith("/") or results.count("{user}") != 1):
             problems.append(f"{name}: results, a full path pattern with {{user}} once, e.g. /tmp/.backup.*.{{user}}")
             continue
         covers = s.get("covers") or []
@@ -197,10 +227,18 @@ def systems_from(config: dict) -> tuple[list[dict], list[str]]:
                 problems.append(f"{name}: results, a folder and a file pattern of letters, digits and . _ - * "
                                 "only, when read from another machine")
                 continue
+        covers = [c.strip() for c in covers if c.strip()]
+        if fmt == "rsync" and not covers and on:
+            covers = [on.split(":", 1)[1].rstrip("/") or "/"]   # the place it copies, whole
         names.add(name)
-        out.append({"name": name, "results": results, "format": fmt, "covers": [c.strip() for c in covers if c.strip()],
-                    "runs": runs, "started": started, "late_hours": late, "settle_hours": settle, "on": on,
-                    "host": host, "ssh_user": user})
+        out.append({"name": name, "results": results, "format": fmt, "covers": covers,
+                    "runs": runs if fmt != "rsync" else "", "started": started, "late_hours": late,
+                    "settle_hours": settle, "on": on, "host": host, "ssh_user": user, "job": job})
+    # Each rsync system's neighbours: the other jobs in the same logs, where its part ends at the latest.
+    for x in out:
+        if x["format"] == "rsync":
+            x["others"] = [y["job"] for y in out if y is not x and y["format"] == "rsync"
+                           and y["results"] == x["results"] and y["job"] != x["job"]]
     return out, problems
 
 
@@ -255,6 +293,97 @@ def parse_clusterbackup(text: str) -> dict:
 
 
 PARSERS = {"clusterbackup": parse_clusterbackup}
+
+_RS_NUM = re.compile(r"([\d][\d,]*(?:\.\d+)?)\s*([KMGTPE]?)(?:i?B)?\b")
+_RS_UNITS = {"": 1, "K": 10 ** 3, "M": 10 ** 6, "G": 10 ** 9, "T": 10 ** 12, "P": 10 ** 15, "E": 10 ** 18}
+
+
+def _rs_number(text: str) -> int | None:
+    """A number as rsync's --stats prints it: 1,234,567 or (with -h) 12.34G."""
+    m = _RS_NUM.search(text or "")
+    if not m:
+        return None
+    try:
+        return int(float(m.group(1).replace(",", "")) * _RS_UNITS[m.group(2)])
+    except (ValueError, KeyError):
+        return None
+
+
+def parse_rsync(lines, job: str, others=()) -> dict | None:
+    """This job's part of an rsync log (``lines``: the log, line by line):
+    counts only, the names rsync -v lists left out. None when the log has
+    no part for it. The part starts at the first line holding ``job`` and
+    ends with rsync's "total size is" line (and the rsync error lines just
+    after it), an "rsync error" line, or a line holding another job's text."""
+    out = {"summary": False, "files": None, "sent": None, "bytes": None, "failed": 0, "rc": None,
+           "no_room": False, "found": False}
+    after = -1                                 # lines read since "total size is"
+    for line in lines:
+        s = line.rstrip("\n").strip()
+        if not out["found"]:
+            if job in s:
+                out["found"] = True
+            continue
+        if any(o in s for o in others if o):
+            break
+        if after >= 0:
+            after += 1
+            if s.startswith("rsync error:") or s.startswith("rsync warning:"):
+                m = re.search(r"\(code (\d+)\)", s)
+                if m:
+                    out["rc"] = int(m.group(1))
+                continue
+            m = re.search(r"\brsync exited (\d+)", s)
+            if m and out["rc"] is None:
+                out["rc"] = int(m.group(1))
+            if after >= 3:
+                break
+            continue
+        if "No space left on device" in s:
+            out["no_room"] = True
+        if s.startswith("rsync: ") or s.startswith("rsync:["):
+            out["failed"] += 1                 # a file it couldn't copy (its name is not kept)
+            continue
+        if s.startswith("rsync error:"):
+            m = re.search(r"\(code (\d+)\)", s)
+            out["rc"] = int(m.group(1)) if m else out["rc"]
+            break
+        m = re.search(r"\brsync exited (\d+)", s)
+        if m:
+            out["rc"] = int(m.group(1))
+            continue
+        if s.startswith("Number of files:"):
+            reg = re.search(r"reg:\s*([\d,.]+\s*[KMGTPE]?)", s)
+            out["files"] = _rs_number(reg.group(1) if reg else s.split(":", 1)[1])
+        elif s.startswith("Number of regular files transferred:"):
+            out["sent"] = _rs_number(s.split(":", 1)[1])
+        elif s.startswith("Total transferred file size:"):
+            out["bytes"] = _rs_number(s.split(":", 1)[1])
+        elif s.startswith("total size is "):
+            out["summary"] = True
+            after = 0
+    if not out["found"]:
+        return None
+    if out["summary"] and out["rc"] is None:
+        out["rc"] = 0
+    return out
+
+
+def judge_rsync(r: dict) -> tuple[bool, str | None]:
+    """(ok, the problem in words) of an rsync copy: done (0), or done with
+    files that vanished while it ran (24), is well."""
+    if r["no_room"]:
+        return False, "no room left where it copies to"
+    rc = r["rc"]
+    if rc == 23 or (rc in (0, 24) and r["failed"]):
+        n = r["failed"]
+        return False, f"{n} {'file' if n == 1 else 'files'} not copied" if n else "some files not copied"
+    if not r["summary"]:
+        return False, (f"the copy stopped: rsync exited {rc}" if rc is not None
+                       else "the copy stopped before rsync's summary")
+    if rc not in (0, 24):
+        return False, f"rsync exited {rc}"
+    return True, None
 
 OK_EXITS = (0, 23, 24)                     # rsync: done; done but some files unreadable; some vanished
 
@@ -374,9 +503,53 @@ class BackupResultsCollector(BaseCollector):
 
     # -- reading ------------------------------------------------------------------
 
+    def _rsync_results(self, s: dict, now: float) -> list[dict]:
+        """Each rsync log's part for this copy (format rsync, 1.92.0): one
+        result for the whole place, finished when the log was last written.
+        A log still being written (changed in the last 10 minutes) waits."""
+        out = []
+        have = self._kept(s["name"])
+        for path in sorted(glob.glob(s["results"])):
+            try:
+                st = os.stat(path)
+                if (not os.path.isfile(path) or st.st_size > RSYNC_LOG_MB * 1024 * 1024
+                        or now - st.st_mtime > KEEP_RUN_LOGS * 86400 or now - st.st_mtime < 600
+                        or _iso(st.st_mtime) in have):
+                    continue
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    got = parse_rsync(f, s["job"], s.get("others") or ())
+            except OSError:
+                continue
+            if got is None:
+                continue
+            ok, problem = judge_rsync(got)
+            out.append({"system": s["name"], "user_name": EVERYONE, "finished_at": _iso(st.st_mtime),
+                        "previous_run": None, "uploaded": got["sent"], "bytes": got["bytes"],
+                        "unchanged": (max(0, got["files"] - got["sent"]) if got["files"] is not None
+                                      and got["sent"] is not None else None),
+                        "skipped": 0, "failed": got["failed"], "errors": 0 if ok else 1, "summary": got["summary"],
+                        "ok": ok, "problem": problem, "unread": 0})
+        return out
+
+    def _kept(self, system: str) -> set:
+        """The finished times already kept for a system: a log read once
+        isn't read again every few minutes."""
+        try:
+            conn = self.get_db_connection()
+        except Exception:                       # noqa: BLE001 -- nothing kept yet: read them all
+            return set()
+        try:
+            return {r[0] for r in conn.execute("SELECT finished_at FROM backup_results WHERE system = ?", (system,))}
+        except Exception:                       # noqa: BLE001 -- no table yet
+            return set()
+        finally:
+            conn.close()
+
     def _results(self, s: dict, now: float) -> list[dict]:
         if s["format"] == "nomad":
             return self._reports(s, now)[0]
+        if s["format"] == "rsync":
+            return self._rsync_results(s, now)
         pattern, rx = _pattern(s["results"])
         out = []
         for path in glob.glob(pattern):
@@ -599,6 +772,13 @@ class BackupResultsCollector(BaseCollector):
                     said += [t if n == 1 else f"{t} ({n} times)" for t, n in counts.items()]
                     self._send(s, f"{s['name']} backup of {night}: {'; '.join(said)}; the Console's Storage page "
                                   "says whose", f"night {night}")
+                continue
+            if s["format"] == "rsync":
+                row = conn.execute("SELECT problem FROM backup_results WHERE system = ? AND finished_at > ? "
+                                   "AND ok = 0 ORDER BY finished_at DESC LIMIT 1", (s["name"], since)).fetchone()
+                if row:
+                    self._send(s, f"{s['name']} copy of {night}: {row[0] or 'a problem'}; the Console's Storage page "
+                                  "has each night", f"night {night}")
                 continue
             bad = conn.execute("SELECT COUNT(*), COALESCE(SUM(failed), 0) FROM backup_results WHERE system = ? "
                                "AND finished_at > ? AND ok = 0 AND COALESCE(unread, 0) = 0",

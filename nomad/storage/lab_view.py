@@ -130,6 +130,7 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
             place["unchanged_days"] = max(ages) if ages else None
             out["places"].append(place)
     _mark_backups(conn, out, now)
+    _mark_copies(conn, out, config)
     out["rows"].sort(key=lambda r: (r["own"], -(r["unchanged_bytes"] or 0), -(r["bytes"] or 0),
                                     r["person"], r["server"], r["path"]))
     out["places"].sort(key=lambda p: (p["own"], -p["unchanged_bytes"], -p["bytes"], p["server"], p["path"]))
@@ -143,6 +144,48 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     out["fits"] = (None if out["own_available_bytes"] is None or not out["shared_unchanged_bytes"]
                    else out["shared_unchanged_bytes"] <= out["own_available_bytes"])
     return out
+
+
+def _mark_copies(conn, out: dict, config: dict | None) -> None:
+    """Each line's folders found with the same files somewhere else (1.92.0,
+    from nomad.storage.copies: the same names and sizes in each): where,
+    and whether that place is set up as a backup of this one. ``also_in``
+    stays [] when none is known: "no copy known" (folders under the match's
+    size floor aren't matched)."""
+    for r in out["rows"]:
+        r["also_in"], r["copied_folders"] = [], 0
+    try:
+        from nomad.storage import copies as C
+        s = C.settings(config)
+        groups = C.find(conn, s)
+    except Exception:                              # noqa: BLE001 -- a mark, never the page
+        return
+    found: dict[tuple, dict] = {}
+    for g in groups:
+        if g.get("kind") != "files":
+            continue
+        for p in g["places"]:
+            if p.get("folder"):
+                continue
+            here = (p["server"], p["path"])
+            for q in g["places"]:
+                there = (q["server"], q["path"])
+                if there == here:
+                    continue
+                spot = found.setdefault((p["server"], p["path"], p["top"]), {})
+                key = f"{q['server']}:{q['path']}"
+                spot[key] = spot.get(key, False) or q.get("role") == "backup"
+    for r in out["rows"]:
+        places: dict[str, bool] = {}
+        n = 0
+        for t in r["folders"]:
+            got = found.get((r["server"], r["path"], t))
+            if got:
+                n += 1
+                for k, backup in got.items():
+                    places[k] = places.get(k, False) or backup
+        r["copied_folders"] = n
+        r["also_in"] = [{"place": k, "backup": b} for k, b in sorted(places.items())]
 
 
 def _mark_backups(conn, out: dict, now: datetime) -> None:
@@ -171,9 +214,11 @@ def _mark_backups(conn, out: dict, now: datetime) -> None:
             if not mine:
                 continue
             rest = not whole and len(r["folders"]) > len(mine)
+            # A nightly copy of the whole place (rsync, 1.92.0): its name says what.
+            said = name if s.get("format") == "rsync" and whole else f"{name}: {', '.join(mine)}" + (" only" if rest else "")
             r["backup"] = {"system": name, "covers": mine, "at": night["finished_at"], "ok": night["ok"],
                            "late": night["late"], "problem": night["problem"], "folders": True,
-                           "said": f"{name}: {', '.join(mine)}" + (" only" if rest else "")}
+                           "nightly": s.get("format") == "rsync", "said": said}
             used[name] = {"name": name, "covers": backups.folders_of(s)}
             break
         if r["backup"]:

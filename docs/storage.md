@@ -456,8 +456,13 @@ It is read only, from the scans above: "unchanged" is each file's last
 change, not whether anyone read it, and a folder the scan hasn't finished
 says "at least". The **Backed up** column shows a backup another tool makes
 of the person's folders on that place (below: "S3: ~/backedup, ~/shared
-only, Dec 14"), and "none known" everywhere else. Backups a PI turns on
-come next.
+only, Dec 14", or "copied nightly to nas2: home" for a nightly rsync copy
+of the whole place, 1.92.0). Where nomad knows of none, it says where the
+same files are found instead, from the scans' fingerprints ("same files
+also on nas2:/mnt/pool/home"; "1 of 3 folders" when only some are), and
+"no copy known" otherwise (folders under 1 GB aren't matched; see
+[the same folders in more than one place](#the-same-folders-in-more-than-one-place-1900)).
+Backups a PI turns on come next.
 
 ## Backups another tool makes (1.79.0)
 
@@ -730,6 +735,51 @@ workstation, or on a cluster's head node, comes first, and the copy takes
 longer when they are busy. Its first night may run long; a second night
 doesn't start while the first one is still copying (it says so, and the
 night has no report).
+
+## A nightly rsync copy of whole places (1.92.0)
+
+A script of your own may copy whole places every night with rsync: a
+storage box's home and scratch to a second box, say, from a cron job on a
+machine that reaches both. nomad doesn't run it either: `backup_results`
+reads the log each run writes, where the script keeps it, as the account
+that runs the script (or one that may read its logs). Each copy in the log
+is a system of its own, all reading the same logs:
+
+```bash
+nomad storage backup-system "nas2: home" --format rsync \
+    --results '/var/log/nightly-copy/backup-*.log' \
+    --job '--- Job: /mnt/pool/home/ ---' --on nas1:/mnt/pool/home --apply
+nomad storage backup-system "nas2: scratch" --format rsync \
+    --results '/var/log/nightly-copy/backup-*.log' \
+    --job '--- Job: /mnt/pool/scratch/ ---' --on nas1:/mnt/pool/scratch --apply
+```
+
+- **The log** holds one or more rsync runs with `--stats`, each after a
+  line naming it (`--job`: a script that echoes `--- Job: PATH ---` before
+  each copy, say). A copy's part ends with rsync's `total size is` line
+  and the error lines just after it, an `rsync error` line, or another
+  system's `--job` line: a copy that never started (its ssh couldn't log
+  in) has no summary, and the next copy's isn't taken for its own.
+- **Only the summary is kept**: the files it changed, how much, the files
+  it couldn't copy (counted, never named), its exit code. `-v` may list
+  every file it copies; none of those names is kept. A log is read once,
+  when it hasn't changed for 10 minutes, and logs older than 21 days are
+  left alone. Each run writes a log of its own (a date in its name): of a
+  log every run appends to, only the first run would be read.
+- **Each night** says, for staff (Diagnostics > Storage > Backups), what it
+  copied, in its own words when something went wrong: "no room left where
+  it copies to" (the copy's side is full: rsync said No space left on
+  device), "3 files not copied" (exit 23), "the copy stopped: rsync exited
+  255" (it never reached the other side), "the copy stopped before rsync's
+  summary". Files that vanished while it ran (exit 24) are fine. A night
+  that went wrong is a warning, once; so is no result for `late_hours`
+  (30 hours).
+- **`--on`** is the place it copies, as the storage scans name it: a PI's
+  lines there say "copied nightly to nas2: home" with the night it last
+  ran. The copy's own side, scanned too, is the place's copy
+  (`copies = {...}` in its `[[collectors.storage_use.sources]]` entry,
+  above): never added to anyone's totals, and the same folders matched
+  there are its backups.
 
 ## The same folders in more than one place (1.90.0)
 

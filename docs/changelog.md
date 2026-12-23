@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.92.0 (December 2026)
+
+- **A nightly rsync copy, watched.** A script of your own that copies whole
+  places with `rsync --stats` (one storage box to another, say) is a backup
+  `backup_results` reads, from the log each run writes: `--format rsync`,
+  `--results` the logs, `--job` the line that starts each copy's part
+  (`nomad storage backup-system`). Only rsync's summary is kept: the files
+  it changed, how much, the files it couldn't copy, its exit code; the file
+  names `rsync -v` lists are never kept, and a log is read once. Staff see
+  each night in its own words ("no room left where it copies to", "rsync
+  exited 12") and get a warning when one goes wrong or none came; a PI's
+  lines on the place it copies say "copied nightly to …", with the night.
+- **Also on, or no copy known.** On My lab's storage list, a line with no
+  backup NØMAÐ knows of says where the same files are found instead (from
+  the scans' fingerprints), or "no copy known". Folders under 1 GB aren't
+  matched.
+
 ## v1.91.0 (December 2026)
 
 - **Each folder's fingerprint.** The nightly storage scan keeps, for each

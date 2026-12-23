@@ -13,6 +13,10 @@ A lab's NAS copying the lab's folders (1.80.0, format ``nomad``): its
 ``covers`` are those folders' full paths, so a PI's line is marked only for
 them, with how the whole night went (every person's folders in them); a
 result nomad can't read (a person's own, private) is counted apart.
+
+A nightly rsync copy of whole places (1.92.0, format ``rsync``): one result
+a night for the whole place (user_name "*", nobody's own), its problem in
+its own words; a PI's lines on the place it copies say it.
 """
 from __future__ import annotations
 
@@ -183,6 +187,11 @@ def last_night(conn, name: str, now: datetime | None = None) -> dict | None:
     t = _when(n["last"])
     late = bool(t and now - t > timedelta(hours=float(s.get("late_hours") or 30))) or t is None
     said = []
+    if s.get("format") == "rsync":
+        # A copy of a whole place (1.92.0): its own words ("no room left where it copies to").
+        said = [p["problem"] for p in n["problems"] if p.get("problem")] + list(n["notes"])
+        return {"finished_at": n["last"], "ok": not n["problems"] and not n["notes"], "late": late,
+                "problem": "; ".join(said) or None, "people": None}
     hard = [p for p in n["problems"] if p.get("told")]
     soft = [p for p in n["problems"] if not p.get("told")]
     if hard:

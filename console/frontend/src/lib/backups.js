@@ -59,6 +59,14 @@ export function personLine(b, binary = false) {
 
 // A night for staff, in one line.
 export function nightWords(n, binary = false) {
+  // A nightly rsync copy of a whole place (nomad 1.92.0): one result a night,
+  // its problem in its own words.
+  if (n.format === 'rsync') {
+    if (!n.results) return 'no copy this night'
+    const did = n.files ? `${plural(n.files, 'changed file', 'changed files')} (${fmtSize(n.bytes, binary)}) copied` : 'nothing new to copy'
+    const said = [did, ...(n.problems || []).map((p) => p.problem).filter(Boolean), ...(n.notes || [])]
+    return said.join(' · ')
+  }
   const parts = []
   if (n.started != null) parts.push(`${n.started} started`)
   parts.push(`${n.results} with a result`)
@@ -73,16 +81,24 @@ export function nightWords(n, binary = false) {
 export const nightTone = (n) => (n.problems?.length || n.missing?.length || n.unread || n.notes?.length ? 'warn' : 'ok')
 
 // The cell on a PI's line, in two parts: ["S3: ~/backedup and ~/shared only", "Dec 14, 12:04 AM"].
-export function cellParts(backup) {
-  if (!backup) return ['none known', '']
+// No backup known (nomad 1.92.0): where the same files are found instead
+// (alsoIn, from the line's also_in), else "no copy known".
+export function cellParts(backup, alsoIn = null, copied = 0, folders = 0) {
+  if (!backup) {
+    const places = (alsoIn || []).map((a) => a.place)
+    if (!places.length) return ['no copy known', '']
+    const some = folders > 1 && copied < folders ? `${copied} of ${folders} folders` : 'same files'
+    return [`${some} also on ${places.join(', ')}`, '']
+  }
   const state = backup.late ? 'late' : backup.unread ? "result can't be read" : backup.ok ? day(backup.at) : 'a problem'
+  if (backup.nightly) return [`copied nightly to ${backup.said || backup.system}`, state]
   if (backup.folders) return [backup.said || `${backup.system}: ${coversWords(backup.covers)}`, state]
   const what = backup.covers?.length ? `${coversWords(backup.covers)} only` : 'copied'
   return [`${backup.system}: ${what}`, state]
 }
 
-export function cellWords(backup) {
-  const [what, state] = cellParts(backup)
+export function cellWords(backup, alsoIn = null, copied = 0, folders = 0) {
+  const [what, state] = cellParts(backup, alsoIn, copied, folders)
   return state ? `${what}, ${state}` : what
 }
 

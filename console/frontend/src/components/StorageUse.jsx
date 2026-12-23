@@ -770,7 +770,7 @@ function CleanupRows({ rows, binary }) {
         <td className={cn('py-1 text-right',
                           r.backup && (r.backup.late || !r.backup.ok) ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}
             title={r.backup?.problem || undefined}>
-          {cellParts(r.backup)[0]}
+          {cellParts(r.backup, r.also_in, r.copied_folders, r.folders?.length || 0)[0]}
           {cellParts(r.backup)[1] && <div className="text-[12px] whitespace-nowrap">{cellParts(r.backup)[1]}</div>}
         </td>
       </tr>
@@ -1030,7 +1030,9 @@ export function BackupNights() {
                     </button>
                     {open === key && (
                       <ul className="mt-1 ml-32 space-y-0.5 text-muted-foreground">
-                        {(n.problems || []).map((p) => <li key={`p:${p.user}`}><span className="font-mono">{p.user}</span>: {p.problem}</li>)}
+                        {(n.problems || []).map((p) => (p.user === '*'
+                          ? <li key="p:*">{p.problem}</li>
+                          : <li key={`p:${p.user}`}><span className="font-mono">{p.user}</span>: {p.problem}</li>))}
                         {(n.missing || []).map((u) => <li key={`m:${u}`}><span className="font-mono">{u}</span>: started, no result</li>)}
                       </ul>
                     )}

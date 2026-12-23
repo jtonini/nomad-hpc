@@ -40,7 +40,7 @@ test('a night, for staff', () => {
 })
 
 test("a PI's line and sentence", () => {
-  assert.equal(cellWords(null), 'none known')
+  assert.equal(cellWords(null), 'no copy known')
   assert.match(cellWords({ system: 'S3', covers: ['~/backedup'], at: '2026-12-14T00:01:30', ok: true }), /^S3: ~\/backedup only, /)
   assert.equal(cellWords({ system: 'S3', covers: [], ok: false }), 'S3: copied, a problem')
   assert.equal(cellWords({ system: 'S3', covers: ['~/x'], ok: true, late: true }), 'S3: ~/x only, late')
@@ -55,7 +55,7 @@ test('a night as a local date, and the PI cell in two parts', () => {
   assert.match(label, /13/)
   assert.doesNotMatch(label, /12(?!\d)/)
   assert.equal(nightLabel('odd'), 'odd')
-  assert.deepEqual(cellParts(null), ['none known', ''])
+  assert.deepEqual(cellParts(null), ['no copy known', ''])
   const [what, when] = cellParts({ system: 'S3', covers: ['~/backedup', '~/shared'], at: '2026-12-14T00:04:00', ok: true })
   assert.equal(what, 'S3: ~/backedup and ~/shared only')
   assert.match(when, /14/)
@@ -81,4 +81,23 @@ test("a lab's NAS copying the lab's folders (1.80.0)", () => {
   assert.equal(nightTone(n), 'warn')
   assert.equal(backupSentence({ known: 1, systems: [{ name: 'nas1', covers: ['/scratch/lab1'] }] }),
     'Part of it is backed up (/scratch/lab1 to nas1); the rest has no backup NØMAÐ knows of.')
+})
+
+test('a nightly rsync copy of a whole place, and where else the same files are (1.92.0)', () => {
+  const n = { format: 'rsync', results: 1, files: 1234, bytes: 23e9, problems: [], notes: [] }
+  assert.equal(nightWords(n), '1234 changed files (23.0 GB) copied')
+  assert.equal(nightWords({ ...n, files: 0, bytes: 0 }), 'nothing new to copy')
+  assert.equal(nightWords({ ...n, problems: [{ user: '*', problem: 'no room left where it copies to' }] }),
+    '1234 changed files (23.0 GB) copied · no room left where it copies to')
+  assert.equal(nightWords({ format: 'rsync', results: 0, problems: [] }), 'no copy this night')
+  assert.equal(nightTone({ ...n, problems: [{ user: '*', problem: 'rsync exited 12' }] }), 'warn')
+  const [what, when] = cellParts({ system: 'nas2: home', said: 'nas2: home', nightly: true,
+                                   folders: true, covers: ['/mnt/pool/home'], at: '2026-12-23T02:23:00', ok: true })
+  assert.equal(what, 'copied nightly to nas2: home')
+  assert.match(when, /23/)
+  assert.equal(cellWords(null, [{ place: 'nas3:/mnt/pool/home', backup: true }], 1, 1),
+    'same files also on nas3:/mnt/pool/home')
+  assert.equal(cellWords(null, [{ place: 'b:/x', backup: false }, { place: 'c:/y', backup: false }], 1, 3),
+    '1 of 3 folders also on b:/x, c:/y')
+  assert.equal(cellWords(null, [], 0, 2), 'no copy known')
 })

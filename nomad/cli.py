@@ -1728,7 +1728,9 @@ def storage_backups_cmd(ctx, days, person, db):
                 started = "-" if n["started"] is None else n["started"]
                 line = (f"  {n['night']}  started {started:>4}  results {n['results']:>4}  ok {n['ok']:>4}  "
                         f"copied {n['files']:>7} files {n['bytes'] / 1e9:>9.2f} GB")
-                if n["problems"]:
+                if n["problems"] and n.get("format") == "rsync":
+                    line += "  " + "; ".join(p["problem"] or "a problem" for p in n["problems"])   # its own words
+                elif n["problems"]:
                     line += f"  problems {len(n['problems'])}"
                 if n["missing"]:
                     line += f"  no result {len(n['missing'])}"
@@ -1907,9 +1909,12 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
 @click.option('--on', 'place', metavar='SERVER:/PATH', help="Where those folders are, as the storage scans name it.")
 @click.option('--runs', metavar='PATTERN', help="Each run's own log, naming whom it started.")
 @click.option('--started', metavar='TEXT', help="How that log names each one, with {user} (default u='{user}').")
-@click.option('--format', 'fmt', type=click.Choice(['clusterbackup', 'nomad']),
+@click.option('--format', 'fmt', type=click.Choice(['clusterbackup', 'nomad', 'rsync']),
               help="How a result reads (default clusterbackup); nomad: a lab's NAS copying the lab's folders "
-                   "(nomad storage script --nas-backup, 1.80.0).")
+                   "(nomad storage script --nas-backup, 1.80.0); rsync: a nightly rsync --stats copy of a whole "
+                   "place, from its logs (--results the logs, --job its part of them, 1.92.0).")
+@click.option('--job', metavar='TEXT', help="--format rsync: the log's line that starts this copy's part "
+              "(\"--- Job: /mnt/pool/home/ ---\").")
 @click.option('--host', metavar='HOST', help="--format nomad: the reports are kept on HOST, by its gate (a lab's "
               "workstation the NAS copies from, 1.87.4): read over ssh from here.")
 @click.option('--ssh-user', 'ssh_user', metavar='ACCOUNT', help="--host: the account ssh logs in as there "
@@ -1917,7 +1922,7 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
 @click.option('--off', is_flag=True, help="Take NAME out (the collector stays on for any other).")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
-def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, fmt, host, ssh_user, off, apply):
+def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, fmt, job, host, ssh_user, off, apply):
     """A backup another tool makes, for the backup_results collector to read
     on this machine (1.79.0): [[collectors.backup_results.systems]] NAME in
     nomad.toml, and [collectors.backup_results] enabled. The same command
@@ -1925,7 +1930,9 @@ def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, 
     copying the lab's folders (1.80.0): --format nomad, --results the
     reports nomad-gate keeps for it, --covers each folder's full path; when
     the gate is on a machine where nomad doesn't collect (a lab's
-    workstation, 1.87.4), --host reads them over ssh from here."""
+    workstation, 1.87.4), --host reads them over ssh from here. A nightly
+    rsync copy of a whole place (1.92.0): --format rsync, --results its
+    logs, --job the line that starts its part, --on the place it copies."""
     from nomad.cli import _lab_edit
     from nomad.collectors.backup_results import systems_from
     from nomad.config.edit import loads, table_text
@@ -1943,13 +1950,13 @@ def storage_backup_system_cmd(ctx, name, results, covers, place, runs, started, 
         body = None
     else:
         body = dict(old or {"name": name})
-        for key, val in (("results", results), ("format", fmt), ("on", place), ("runs", runs), ("started", started),
-                         ("host", host), ("ssh_user", ssh_user)):
+        for key, val in (("results", results), ("format", fmt), ("job", job), ("on", place), ("runs", runs),
+                         ("started", started), ("host", host), ("ssh_user", ssh_user)):
             if val is not None:
                 body[key] = val
         if covers:
             body["covers"] = list(covers)
-        order = ("name", "results", "format", "covers", "on", "host", "ssh_user", "runs", "started", "late_hours",
+        order = ("name", "results", "format", "job", "covers", "on", "host", "ssh_user", "runs", "started", "late_hours",
                  "settle_hours")
         body = {k: body[k] for k in order if k in body} | {k: v for k, v in body.items() if k not in order}
         got, problems = systems_from({"systems": [body]})
