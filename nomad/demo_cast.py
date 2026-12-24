@@ -185,6 +185,9 @@ note = "everyone's $HOME"
 # is that folder's backup.
 [console.storage_copies]
 no_backup = ["{SITE}"]
+# Check it yourself (1.93.0): the cluster shows its scratch and everyone's
+# $HOME at their own paths; the lab's machines' mounts say the rest.
+seen_on = {{ "{SITE}" = ["{SITE}"], "{STORAGE_HOME[0]}" = ["{SITE}"] }}
 
 [console.storage."{STORAGE_SCRATCH[0]}"]
 note = "the cluster's scratch"
@@ -719,6 +722,17 @@ def _storage_copies(conn, now: datetime, lab) -> None:
                          "fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 180, 365, 1, ?)",
                          ((now - timedelta(hours=5)).isoformat(), server, path, user, user, folder, user,
                           size * gb, files, (now - timedelta(days=days)).isoformat(), fp))
+    # The lab's machines mount both NASes (Check it yourself, 1.93.0): what
+    # the workstation collector records of each mount.
+    conn.execute("CREATE TABLE IF NOT EXISTS workstation_mount_state (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                 "timestamp DATETIME NOT NULL, hostname TEXT NOT NULL, mountpoint TEXT NOT NULL, fstype TEXT, "
+                 "source TEXT, is_mounted INTEGER NOT NULL, is_responsive INTEGER NOT NULL, response_ms REAL, "
+                 "collected_at INTEGER, probe_version TEXT, collector_version TEXT)")
+    for host in LAB_WORKSTATIONS:
+        for (server, path) in (STORAGE_HOME, STORAGE_LAB, STORAGE_COPY):
+            conn.execute("INSERT INTO workstation_mount_state (timestamp, hostname, mountpoint, fstype, source, "
+                         "is_mounted, is_responsive, response_ms) VALUES (?, ?, ?, 'nfs4', ?, 1, 1, 2.0)",
+                         ((now - timedelta(minutes=3)).isoformat(), host, path, f"{server}:{path}"))
 
 
 def _storage_servers_agree(conn, now: datetime, used: dict, nas_free: int) -> None:

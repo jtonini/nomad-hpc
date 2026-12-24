@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.93.0 (December 2026)
+
+- **Check it yourself.** Each folder found in more than one place has, on
+  its page, the machines you log in to that show each of its places (from
+  the machines' own mounts, or `seen_on` for a cluster's storage), and a
+  command to run there as yourself: it lists the folder's files and sizes
+  as the nightly scan does and prints the same fingerprint nomad shows
+  beside it. Where one machine shows two places, their names and sizes, or
+  every byte, compared there. Read only; a person is offered their labs'
+  machines, staff every one.
+- **A nightly rsync copy's own words.** rsync's messages without its name
+  in front ("could not make way for new symlink", "cannot delete non-empty
+  directory") count, and a night says "a folder on the copy's side where
+  the source now has a link (rsync won't delete it)"; errors rsync reports
+  after its summary count too.
+
 ## v1.92.0 (December 2026)
 
 - **A nightly rsync copy, watched.** A script of your own that copies whole

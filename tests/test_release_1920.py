@@ -53,7 +53,7 @@ def test_each_jobs_part_counts_only():
     text = _log(_job(HOME, _stats()), _job(SCRATCH, _stats(sent="0", moved="0", size="14.94T")))
     home = br.parse_rsync(text.splitlines(), HOME, [SCRATCH])
     assert home == {"summary": True, "files": 1_000_000, "sent": 10, "bytes": 12_340_000_000, "failed": 0, "rc": 0,
-                    "no_room": False, "found": True}
+                    "no_room": False, "found": True, "why": None}
     scratch = br.parse_rsync(text.splitlines(), SCRATCH, [HOME])
     assert scratch["summary"] and scratch["sent"] == 0 and scratch["bytes"] == 0
     assert br.judge_rsync(home) == (True, None)

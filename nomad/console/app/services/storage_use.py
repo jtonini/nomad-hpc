@@ -192,6 +192,61 @@ def backup_latest(db, users) -> dict:
         return backups.latest(conn, users)
 
 
+def selfcheck_data(db) -> dict:
+    """What Check it yourself needs (1.93.0, nomad.storage.selfcheck): the
+    machines' mounts, [console.storage_copies] seen_on, each scanned
+    server's names a mount may give it, and each workstation's lab. Kept
+    until the database changes; the routes pick the caller's machines."""
+    from nomad.config import load_config
+    from nomad.storage import selfcheck as S
+    from nomad.storage import views
+    cfg = load_config() or {}
+    seen_on, addresses, problems = S.settings(cfg)
+    with closing(_open(db)) as conn:
+        mounts = S.mounts(conn)
+        try:
+            servers = {p["server"] for p in views.paths(conn)}
+        except Exception:                          # noqa: BLE001 -- no scans: nothing to check
+            servers = set()
+        try:
+            labs = {str(h).split(".")[0]: d.strip() for h, d, _ in conn.execute(
+                "SELECT hostname, department, MAX(timestamp) FROM workstation_state GROUP BY hostname")
+                if isinstance(d, str) and d.strip()}
+        except Exception:                          # noqa: BLE001 -- no workstation records
+            labs = {}
+    return {"mounts": mounts, "seen_on": seen_on, "problems": problems, "labs": labs,
+            "known": {sv: S.names_of(sv, addresses) for sv in servers}}
+
+
+def caller_machines(db, username: str, data: dict, led: set = frozenset()) -> set:
+    """The machines Check it yourself offers a person: the workstations of the
+    labs they lead or assist (``led``) or belong to, and every seen_on machine."""
+    from nomad.config import load_config
+    from nomad.config.access import access_from, members_lookup
+    acc = access_from(load_config() or {}, log=False)
+    mine = set(led)
+    groups = set(data.get("labs", {}).values()) | set(getattr(acc, "resources", {}) or {})
+    try:
+        with closing(_open(db)) as conn:
+            _, members_of = members_lookup(conn)
+            mine |= {g for g in groups if username in members_of(g)}
+    except Exception:                              # noqa: BLE001 -- no groups read: the labs they lead
+        pass
+    for g in list(groups):
+        try:
+            if username in (acc.leaders(g) or ()):
+                mine.add(g)
+        except Exception:                          # noqa: BLE001
+            pass
+    out = {h for h, g in data.get("labs", {}).items() if g in mine}
+    res = getattr(acc, "resources", {}) or {}
+    for g in mine:
+        out |= {str(w).split(".")[0] for w in ((res.get(g) or {}).get("workstations") or [])}
+    for ms in data.get("seen_on", {}).values():
+        out |= set(ms)
+    return out
+
+
 def copies(db) -> tuple:
     """Every folder found in more than one place (1.90.0, nomad.storage.copies),
     and the settings it was found with: the same for every caller, kept until

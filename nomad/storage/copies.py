@@ -362,6 +362,8 @@ def answer(groups: list[dict], s: Settings, owners: set | None, names: bool = Tr
             **({"owners": g["owners"]} if names else {}),
             "places": [{"server": p["server"], "where": where(p), "bytes": p["bytes"], "files": p["files"],
                         "checked": bool(p.get("fp")),
+                        # Its fingerprint's first 12 digits (1.93.0): to compare with one taken by hand.
+                        "fingerprint": (str(p["fp"]).split(":", 1)[-1][:12] if p.get("fp") else None),
                         "newest": p["newest"], "scanned_at": p["scanned_at"], "complete": p["complete"],
                         "role": p["role"], "why": p["why"],
                         **({"backup_of": p["backup_of"]} if p["role"] == "backup" else {}),

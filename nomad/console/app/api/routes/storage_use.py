@@ -336,10 +336,28 @@ async def storage_lab_cleanup(caller: dict = Depends(require_user)):
 
 # -- The same folders in more than one place (1.90.0) ----------------------------------
 
-async def _copies(owners: set | None, names: bool) -> dict:
+async def _copies(owners: set | None, names: bool, caller: dict | None = None, led: set = frozenset()) -> dict:
     from nomad.storage import copies as C
     groups, s = await _answer(("copies",), svc.copies)
-    return C.answer(groups, s, owners, names=names)
+    return await _checks(C.answer(groups, s, owners, names=names), caller, led)
+
+
+async def _checks(got: dict, caller: dict | None, led: set = frozenset()) -> dict:
+    """Check it yourself (1.93.0): each place's machines, among the caller's
+    (staff: every one, caller None), and the commands there."""
+    from nomad.storage import selfcheck as S
+    try:
+        data = await _answer(("selfcheck",), svc.selfcheck_data)
+        machines = None
+        if caller is not None:
+            db = get_combined_db_path()
+            machines = await run_in_threadpool(svc.caller_machines, db, caller.get("username") or "", data, set(led))
+        S.attach(got, data["mounts"], data["seen_on"], data["known"], machines)
+        if data["problems"]:
+            got["problems"] = list(got.get("problems") or []) + list(data["problems"])
+    except Exception as e:                         # noqa: BLE001 -- the commands are extra: the page stands
+        log.warning("storage_use: Check it yourself: %s", e)
+    return got
 
 
 @mine_router.get("/me/copies")
@@ -350,7 +368,7 @@ async def storage_me_copies(caller: dict = Depends(require_user)):
     if not svc.available():
         return dict(NOT_YET, groups=[])
     try:
-        got = await _copies({me}, names=False)
+        got = await _copies({me}, names=False, caller=caller)
     except Unreadable as e:
         return e.answer
     return dict(got, user=me)
@@ -372,7 +390,8 @@ async def storage_lab_copies(caller: dict = Depends(require_user)):
     if not svc.available():
         return dict(NOT_YET, labs=labs, groups=[])
     try:
-        got = await _copies(people | {caller.get("username") or ""}, names=True)
+        got = await _copies(people | {caller.get("username") or ""}, names=True, caller=caller,
+                            led={lab.get("group") for lab in scope["labs"] if lab.get("group")})
     except Unreadable as e:
         return e.answer
     return dict(got, labs=labs)
@@ -392,7 +411,7 @@ async def storage_copies(caller: dict = Depends(require_user)):
         groups, s = await _answer(("copies",), svc.copies)
     except Unreadable as e:
         return e.answer
-    return dict(C.answer(groups, s, None), by_owner=C.by_owner(groups)[:30])
+    return dict(await _checks(C.answer(groups, s, None), None), by_owner=C.by_owner(groups)[:30])
 
 
 def _paths_for_cleanup():

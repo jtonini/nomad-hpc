@@ -838,6 +838,42 @@ On the hub, `nomad storage copies` lists them (`--owner NAME` for one
 person's places, `--counts` for the totals and each server's count without
 any folder or name, `--json` for the Console's answer).
 
+### Check it yourself (1.93.0)
+
+Someone used to a shell may want to see for themselves. Each match on the
+page has **Check it yourself**: for each of its places, the machines they
+log in to that show it (with its path there), and a command to run there,
+as themselves, that only reads:
+
+```bash
+cd /home/ann/proj && find . -xdev -type f -printf '%s %P\n' | LC_ALL=C tr '\001-\011\013-\037\177' '[?*]' \
+  | LC_ALL=C awk '{s = $1; sub(/^[0-9]+ /, ""); print $0 "\t" s}' | LC_ALL=C sort | md5sum
+```
+
+It lists the folder's files and their sizes as the nightly scan does and
+prints the list's fingerprint; the page shows nomad's next to it (its first
+12 digits). The same number means the same names and sizes. If the command
+says Permission denied, it left out what they can't read, and the number
+differs; so does a file added, removed or resized since the last scan. Where one machine shows two places of a match, two more compare
+them there: their names and sizes side by side (in bash), and every byte
+(`diff -rq`, slow: it reads both folders whole).
+
+Where a place is seen comes from the machines' own mounts (the workstation
+collector's records): an export of a lab's NAS mounted at `/home` on the
+lab's machines puts `nas1:/mnt/pool/home/ann` at `/home/ann` there. Storage
+a cluster shows at the same paths is said in nomad.toml:
+
+```toml
+[console.storage_copies]
+seen_on = { stor01 = ["cluster1"], cluster2 = ["cluster2"] }   # its paths, as they are, on these machines
+addresses = { nas1 = "192.0.2.10" }                            # when the mounts name a server by address
+```
+
+A person is offered the machines of the labs they lead, assist or belong
+to (the workstations tagged with the lab) and the `seen_on` machines; staff,
+every one. A place no such machine shows (a backup only staff can reach,
+say) shows nomad's fingerprint alone.
+
 ## Data unchanged for a year
 
 One list, on the hub, of everyone holding at least `min_tb` of data that

@@ -25,7 +25,7 @@ import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLin
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
 import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
-import { groupWords, kindWords, moreWords, placeWords, summaryWords } from '@/lib/storageCopies'
+import { fingerprintWords, groupWords, kindWords, moreWords, placeWords, seenWords, summaryWords } from '@/lib/storageCopies'
 
 export const PERIODS = [7, 30, 90]
 const SHOWN = 25
@@ -1054,6 +1054,63 @@ export function BackupNights() {
 const COPIES_SHOWN = 10
 const COPIES_HELP = 'From the nightly scans of each storage server. Two folders hold the same files when every file has the same name and size in each, whatever the folders are called and however much disk each takes (their contents are not compared); where a server was last measured by an older NØMAÐ, the same disk space to the byte and number of files stands in. One person’s folders with the same name and close in size are maybe an older copy. Folders under 1 GB are not matched. Among each person’s own places: a copy on a server set up as another one’s backup is its backup, as intended, and is not counted; so is one copy of a folder kept on a server that has no backup of its own (a cluster’s scratch, say); of the others, one is kept (the one changed last) and the space the rest take is what could be freed. The same files in two people’s folders are each their own, and not counted. Nothing is moved or deleted here: the folders’ owners decide.'
 
+// Check it yourself (nomad 1.93.0): commands that check a match as you, on
+// a machine you log in to, reading only.
+function CommandLine({ text }) {
+  const [copied, setCopied] = useState(false)
+  const onCopy = () => {
+    navigator.clipboard?.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+  return (
+    <div className="flex items-start gap-2">
+      <pre className="flex-1 overflow-x-auto rounded bg-muted/40 px-2 py-1 font-mono text-[11px] whitespace-pre-wrap break-all">{text}</pre>
+      <button type="button" onClick={onCopy} className="mt-1 inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground">
+        {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
+}
+
+const CHECK_HELP = 'Each command runs as you, on a machine you log in to, and only reads. The first kind lists the folder’s files with their sizes, as NØMAÐ’s nightly scan does, and prints a number for the list: the same number as NØMAÐ’s means the same names and sizes. If it says Permission denied, some files are left out and the number differs: you can’t read all of that folder. A file added, removed or resized since the last nightly scan makes it differ too. Where one machine sees two of the places, two more compare them there: their names and sizes, quickly, or every byte (slow: it reads both folders whole).'
+
+function CheckYourself({ g }) {
+  const [open, setOpen] = useState(false)
+  if (!g.places.some((p) => p.check)) return null
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+              className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground">
+        Check it yourself
+      </button>
+      <InfoTip label="How Check it yourself works">{CHECK_HELP}</InfoTip>
+      {open && (
+        <div className="mt-1 space-y-2">
+          {g.places.map((p) => (
+            <div key={`c:${p.server}:${p.where}`} className="space-y-0.5">
+              <p>
+                <MachineName name={p.server} className="font-medium" /> <span className="font-mono break-all">{p.where}</span>
+                <span className="text-muted-foreground"> · {seenWords(p.check)} · {fingerprintWords(p.check)}</span>
+              </p>
+              {p.check?.command && <CommandLine text={p.check.command} />}
+            </div>
+          ))}
+          {g.together && (
+            <div className="space-y-0.5">
+              <p>On <span className="font-medium">{g.together.machine}</span>, both are there: their names and sizes side by side (in bash)</p>
+              <CommandLine text={g.together.names_command} />
+              <p className="text-muted-foreground">or every byte (slow: it reads both whole)</p>
+              <CommandLine text={g.together.bytes_command} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CopyGroups({ data, binary, names }) {
   const [open, setOpen] = useState(null)
   const [all, setAll] = useState(false)
@@ -1091,6 +1148,7 @@ function CopyGroups({ data, binary, names }) {
                       </li>
                     ))}
                   </ul>
+                  <CheckYourself g={g} />
                 </div>
               )}
             </li>

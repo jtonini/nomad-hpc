@@ -93,3 +93,19 @@ export function moreWords(data, shown) {
   if (all > listed) out.push(`${all - listed} not listed here (the largest are)`)
   return out.join('; ')
 }
+
+// Check it yourself (nomad 1.93.0): what to say of a place, before or
+// without its command. "on jm (/home/ann), and 2 more" / "not seen from a
+// machine you log in to".
+export function seenWords(check) {
+  const on = check?.on || []
+  if (!on.length) return 'not seen from a machine you log in to'
+  const first = `on ${on[0].machine} (${on[0].path})`
+  const rest = on.length - 1 + (check.more || 0)
+  return rest > 0 ? `${first}, and ${rest} more` : first
+}
+
+// NØMAÐ's own fingerprint of a place, to compare with the one the command prints.
+export function fingerprintWords(check) {
+  return check?.fingerprint ? `NØMAÐ's: ${check.fingerprint}…` : 'NØMAÐ has no fingerprint of it yet'
+}

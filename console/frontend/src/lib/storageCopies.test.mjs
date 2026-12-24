@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupWords, kindWords, moreWords, placeWords, roleWords, summaryWords } from './storageCopies.js'
+import { groupWords, kindWords, moreWords, placeWords, roleWords, summaryWords, seenWords, fingerprintWords } from './storageCopies.js'
 
 const GB = 1e9
 const DATA = {
@@ -52,4 +52,14 @@ test('more matches than shown', () => {
   assert.equal(moreWords(DATA, 1), '1 more match')
   assert.equal(moreWords({ ...DATA, listed: 2, totals: { ...DATA.totals, with_more: 5 } }, 2), '3 not listed here (the largest are)')
   assert.equal(moreWords(DATA, 2), '')
+})
+
+test('Check it yourself: where a place is seen, and NØMAÐ\'s fingerprint (1.93.0)', () => {
+  assert.equal(seenWords({ on: [] }), 'not seen from a machine you log in to')
+  assert.equal(seenWords(null), 'not seen from a machine you log in to')
+  assert.equal(seenWords({ on: [{ machine: 'ws1', path: '/home/ann' }], more: 0 }), 'on ws1 (/home/ann)')
+  assert.equal(seenWords({ on: [{ machine: 'ws1', path: '/home/ann' }, { machine: 'ws2', path: '/home/ann' }], more: 3 }),
+    'on ws1 (/home/ann), and 4 more')
+  assert.equal(fingerprintWords({ fingerprint: '9da890aa4393' }), "NØMAÐ's: 9da890aa4393…")
+  assert.equal(fingerprintWords({ fingerprint: null }), 'NØMAÐ has no fingerprint of it yet')
 })

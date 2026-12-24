@@ -309,6 +309,12 @@ def _rs_number(text: str) -> int | None:
         return None
 
 
+_RS_MAKE_WAY = re.compile(r"^(?:could not make way for new (symlink|regular file|directory|device|special file)"
+                          r"|cannot delete non-empty directory):")
+_RS_WAY_WORDS = {"symlink": "a link", "regular file": "a file", "directory": "a folder", "device": "a device",
+                 "special file": "a special file"}
+
+
 def parse_rsync(lines, job: str, others=()) -> dict | None:
     """This job's part of an rsync log (``lines``: the log, line by line):
     counts only, the names rsync -v lists left out. None when the log has
@@ -316,7 +322,7 @@ def parse_rsync(lines, job: str, others=()) -> dict | None:
     ends with rsync's "total size is" line (and the rsync error lines just
     after it), an "rsync error" line, or a line holding another job's text."""
     out = {"summary": False, "files": None, "sent": None, "bytes": None, "failed": 0, "rc": None,
-           "no_room": False, "found": False}
+           "no_room": False, "found": False, "why": None}
     after = -1                                 # lines read since "total size is"
     for line in lines:
         s = line.rstrip("\n").strip()
@@ -328,6 +334,9 @@ def parse_rsync(lines, job: str, others=()) -> dict | None:
             break
         if after >= 0:
             after += 1
+            if s.startswith("rsync: ") or s.startswith("rsync:["):
+                out["failed"] += 1                 # reported after the summary (1.93.0)
+                continue
             if s.startswith("rsync error:") or s.startswith("rsync warning:"):
                 m = re.search(r"\(code (\d+)\)", s)
                 if m:
@@ -343,6 +352,13 @@ def parse_rsync(lines, job: str, others=()) -> dict | None:
             out["no_room"] = True
         if s.startswith("rsync: ") or s.startswith("rsync:["):
             out["failed"] += 1                 # a file it couldn't copy (its name is not kept)
+            continue
+        # rsync's own words without its name in front (1.93.0): a folder on
+        # the copy's side where the source now has a link, or something else.
+        m = _RS_MAKE_WAY.match(s)
+        if m:
+            out["failed"] += 1
+            out["why"] = out["why"] or (_RS_WAY_WORDS.get(m.group(1), "something else") if m.group(1) else None)
             continue
         if s.startswith("rsync error:"):
             m = re.search(r"\(code (\d+)\)", s)
@@ -375,6 +391,8 @@ def judge_rsync(r: dict) -> tuple[bool, str | None]:
     if r["no_room"]:
         return False, "no room left where it copies to"
     rc = r["rc"]
+    if r.get("why"):
+        return False, f"a folder on the copy's side where the source now has {r['why']} (rsync won't delete it)"
     if rc == 23 or (rc in (0, 24) and r["failed"]):
         n = r["failed"]
         return False, f"{n} {'file' if n == 1 else 'files'} not copied" if n else "some files not copied"
