@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ageWords, leftWords, placeName, sharedPlaces, summary } from './labCleanup.js'
+import { ageWords, deviceWords, hasCopy, leftWords, placeName, placeTable, sharedPlaces, summary } from './labCleanup.js'
 
 const D = {
   days: 365,
@@ -32,28 +32,57 @@ test('the shared places with old data, largest first; the lab\'s own left out', 
   assert.deepEqual(sharedPlaces(null), [])
 })
 
-test('the sentences at the top', () => {
+test('the sentences at the top, short: no list of places', () => {
   const s = summary(D)
-  assert.equal(s.lead, "11.5 TB of your lab's data on shared storage hasn't changed in a year: 11.0 TB on hpc1:/scratch, 500.0 GB on hpc1:/home.")
+  assert.equal(s.lead, "11.5 TB of your lab's data in shared places hasn't changed in a year.")
   assert.equal(s.left, '1 of the 2 people holding it has left the lab.')
-  assert.equal(s.backup, 'NØMAÐ knows of no backup of it.')
-  assert.equal(s.room, "Your lab's own storage (nas1) has 1.5 TB free: not room for all of it.")
-  const one = summary({ ...D, places: [D.places[0]], rows: [D.rows[0]], fits: true, own_available_bytes: 20e12 })
-  assert.equal(one.lead, "11.0 TB of your lab's data on shared storage hasn't changed in a year, on hpc1:/scratch.")
+  assert.equal(s.copy, 'NØMAÐ knows of no copy of it.')
+  assert.equal(s.room, undefined)
+  const one = summary({ ...D, places: [D.places[0]], rows: [D.rows[0]] })
+  assert.equal(one.lead, "11.0 TB of your lab's data in shared places hasn't changed in a year.")
   assert.equal(one.left, 'The person holding it has left the lab.')
-  assert.equal(one.room, "Your lab's own storage (nas1) has 20.0 TB free: room for all of it.")
-  const known = summary({ ...D, backups: { known: 2 } })
-  assert.equal(known.backup, null)
-  const noRoom = summary({ ...D, own: [], own_available_bytes: null, fits: null })
-  assert.equal(noRoom.room, undefined)
+  const some = summary({ ...D, rows: [{ ...D.rows[0], backup: { system: 'nas1' } }, D.rows[1]] })
+  assert.equal(some.copy, 'NØMAÐ knows of a copy of 9.0 TB of it.')
+  const all = summary({ ...D, rows: [{ ...D.rows[0], also_in: [{ place: 'nas1:/mnt/lab' }] }, { ...D.rows[1], backup: {} }] })
+  assert.equal(all.copy, 'NØMAÐ knows of a copy of all of it.')
 })
 
-test('nothing old, or nothing on shared storage', () => {
+test('nothing old, or nothing in shared places', () => {
   assert.equal(summary({ days: 365, places: [{ server: 'h', path: '/s', own: false, unchanged_bytes: 0 }] }).none,
-    "Nothing of your lab's on shared storage is unchanged in a year.")
-  assert.equal(summary({ days: 365, places: [] }).none, "NØMAÐ's storage scans find none of your lab's data on shared storage.")
+    "Nothing of your lab's in shared places is unchanged in a year.")
+  assert.equal(summary({ days: 365, places: [] }).none, "NØMAÐ's storage scans find none of your lab's data in shared places.")
   assert.equal(summary({ error: 'busy' }), null)
   assert.equal(summary(null), null)
+})
+
+test('the places table: shared places only, largest unchanged first, with their lines and copies', () => {
+  const rows = [
+    { person: 'ann', server: 'hpc1', path: '/scratch', own: false, bytes: 9e12, unchanged_bytes: 9e12, backup: { system: 'nas1' } },
+    { person: 'bo', server: 'hpc1', path: '/scratch', own: false, bytes: 3e12, unchanged_bytes: 2e12 },
+    { person: 'bo', server: 'hpc1', path: '/home', own: false, bytes: 2e12, unchanged_bytes: 0.5e12 },
+    { person: 'cy', server: 'nas1', path: '/mnt/lab', own: true, bytes: 8e12, unchanged_bytes: 6e12 },
+  ]
+  const t = placeTable({ ...D, rows })
+  assert.deepEqual(t.map((p) => p.key), ['hpc1:/scratch', 'hpc1:/home'])
+  assert.deepEqual(t[0].rows.map((r) => r.person), ['ann', 'bo'])
+  assert.equal(t[0].copy, 'some')
+  assert.equal(t[0].copied, 9e12)
+  assert.equal(t[1].copy, 'none')
+  assert.equal(placeTable(null).length, 0)
+  assert.equal(hasCopy({ also_in: [] }), false)
+  assert.equal(hasCopy({ also_in: [{ place: 'x' }] }), true)
+})
+
+test('a lab storage device in words', () => {
+  const w = deviceWords({ server: 'nas1', available_bytes: 12e12, total_bytes: 50e12, lab_bytes: 4.5e12, people: 3,
+                          copies: [{ name: 'nas1', from: 'hpc1:/scratch', at: '2026-12-30', ok: true, late: false },
+                                   { name: 'nas1: shared home', from: 'nas0:/home', at: '2026-12-30', ok: false }] })
+  assert.equal(w.room, '12.0 TB free of 50.0 TB')
+  assert.equal(w.held, "Your lab's people hold 4.5 TB here (3 people).")
+  assert.deepEqual(w.copies, ['nas1: copies from hpc1:/scratch every night; last copied 2026-12-30.',
+                              'nas1: shared home: copies from nas0:/home every night; last night had a problem (2026-12-30).'])
+  assert.deepEqual(deviceWords({ server: 'x' }), { copies: [] })
+  assert.equal(deviceWords({ available_bytes: 1e12 }).room, '1.0 TB free')
 })
 
 test('someone the lab check says has left, still in the group, counts as having left', () => {

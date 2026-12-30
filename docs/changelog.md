@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.94.0 (December 2026)
+
+- **My lab > Storage in two parts.** *Data in shared places*: one sentence
+  on the lab's data on clusters and other shared storage, then a short
+  table by place; open a place for whose it is. *Your lab's storage*: one
+  card per server of the lab's own, with its room, what the lab's people
+  hold there, and the copies landing on it each night. The lab's own
+  storage is never offered for cleaning.
+- **Move to….** The PI, or a research assistant, puts a person's folders
+  on a cluster onto the lab's nightly NAS copy from that line: it shows how
+  much will go and the room left after, and tonight's copy takes them.
+  Nothing leaves the cluster.
+- **Research assistants pick what the NAS copies**, as the lab's PI: the
+  PI's own folders aren't listed to them, and stay as the PI chose.
+
 ## v1.93.0 (December 2026)
 
 - **Check it yourself.** Each folder found in more than one place has, on

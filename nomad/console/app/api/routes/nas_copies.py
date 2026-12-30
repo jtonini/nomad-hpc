@@ -15,6 +15,13 @@ file there, and writes a new choice as them (nomad.submit.gate_backup).
 Staff get {"staff": true}: a copy's folders are its PI's to pick. Viewing
 as someone is read only, and it isn't them asking: nothing is asked then.
 In the demo, its made-up NAS copy, and a choice kept in this process alone.
+
+A lab's research assistants pick too (1.94.0, for "Move to..."): the
+gate is asked as the lab's PI, whose copy and choice it is; they see the
+lab's people's folders but not the PI's own (a PI's own work stays theirs),
+and a choice of theirs leaves the PI's own folders, and the files at the
+top of each copied folder, as the PI left them. Each copy says whose it is
+("lead") and as what the caller picks ("as": "pi" or "assistant").
 """
 from __future__ import annotations
 
@@ -141,19 +148,66 @@ def _demo_copies(user: str) -> dict:
 
 # ── the routes ──────────────────────────────────────────────────────────────
 
-async def _pi(caller: dict) -> dict | None:
-    """None when the caller may pick (a PI of a lab here); else the answer to give."""
+def _leaders(groups: list) -> dict:
+    """group -> the netids nomad.toml says lead it."""
+    from nomad.config.access import access_from
+    from nomad.console.app.services.access import _nomad_config
+    acc = access_from(_nomad_config(), log=False)
+    return {g: sorted(acc.leaders(g)) for g in groups}
+
+
+async def _leads(caller: dict) -> tuple[dict | None, list]:
+    """(the answer to give instead, None when the caller may pick; whose
+    copies they pick: [{"lead", "as"}]): a PI their own, a research
+    assistant their labs' PIs'."""
     from nomad.console.app.services.access import lab_scope
     if caller.get("role") in ("admin", "operator") and not caller.get("view_as_by"):
-        return {"staff": True, "copies": []}
+        return {"staff": True, "copies": []}, []
     if _read_only(caller):
-        return {"read_only": True, "copies": []}
+        return {"read_only": True, "copies": []}, []
     scope = await lab_scope(caller)
     if scope is None:
-        return {"staff": True, "copies": []}
-    if not any(lab.get("as") == "pi" for lab in scope.get("labs") or []):
-        return {"copies": []}
-    return None
+        return {"staff": True, "copies": []}, []
+    me = caller.get("username") or ""
+    leads = []
+    if any(lab.get("as") == "pi" for lab in scope.get("labs") or []):
+        leads.append({"lead": me, "as": "pi"})
+    assisted = [lab["group"] for lab in scope.get("labs") or [] if lab.get("as") == "assistant"]
+    if assisted:
+        for _g, names in (await asyncio.to_thread(_leaders, assisted)).items():
+            for n in names:
+                if n and n != me and not any(x["lead"] == n for x in leads):
+                    leads.append({"lead": n, "as": "assistant"})
+    if not leads:
+        return {"copies": []}, []
+    return None, leads
+
+
+def _for_assistant(copy: dict, lead: str) -> dict:
+    """A copy as a research assistant sees it: the PI's own folders left out."""
+    roots = []
+    for r in copy.get("roots") or []:
+        roots.append({**r, "folders": [f for f in r.get("folders") or [] if f.get("owner") != lead]})
+    return {**copy, "roots": roots}
+
+
+def _merge(theirs: dict, now: dict, lead: str, owners: dict) -> dict:
+    """A research assistant's choice merged into the PI's: the PI's own
+    folders and each copied folder's top files stay as they are now; the rest
+    as the assistant picked. ``now``: {root: {"files", "folders": [ids]}} as
+    chosen now; ``owners``: {root: {id: owner}}."""
+    out = {}
+    for root in set(now) | set(theirs):
+        cur = now.get(root) or {"files": False, "folders": []}
+        own_ids = {i for i, o in (owners.get(root) or {}).items() if o == lead}
+        pick = theirs.get(root)
+        if pick is None:
+            out[root] = {"files": bool(cur["files"]), "folders": sorted(set(cur["folders"]))}
+            continue
+        keep = {i for i in cur["folders"] if i in own_ids}
+        mine = {i for i in pick["folders"] if i not in own_ids}
+        out[root] = {"files": bool(cur["files"]), "folders": sorted(keep | mine)}
+    return out
 
 
 def _gate_sites():
@@ -168,12 +222,30 @@ def _gate_sites():
 
 @router.get("")
 async def nas_copies(caller: dict = Depends(require_user)):
-    said = await _pi(caller)
+    said, leads = await _leads(caller)
     if said is not None:
         return said
-    user = caller.get("username") or ""
     if _demo():
-        return await asyncio.to_thread(_demo_copies, user)
+        copies = []
+        for who in leads:
+            got = await asyncio.to_thread(_demo_copies, who["lead"])
+            for c in got.get("copies") or []:
+                c = {**c, "lead": who["lead"], "as": who["as"]}
+                copies.append(_for_assistant(c, who["lead"]) if who["as"] == "assistant" else c)
+        return {"copies": copies}
+    found, problems = [], []
+    for who in leads:
+        got = await _copies_of(who["lead"])
+        problems += got.get("problems") or []
+        for c in got.get("copies") or []:
+            c = {**c, "lead": who["lead"], "as": who["as"]}
+            found.append(_for_assistant(c, who["lead"]) if who["as"] == "assistant" else c)
+    return {"copies": found, **({"problems": problems} if problems else {})}
+
+
+async def _copies_of(user: str) -> dict:
+    """The NAS copies USER leads, on every gate this hub asks, with each
+    copied folder's folders listed as them."""
     from nomad.console.app.api.routes import files as FR
     try:
         remote, sites, hub = await asyncio.to_thread(_gate_sites)
@@ -209,31 +281,68 @@ async def nas_copies(caller: dict = Depends(require_user)):
     return {"copies": copies, **({"problems": problems} if problems else {})}
 
 
+async def _merged(lead: str, site_name: str, nas: str, theirs: dict) -> dict:
+    """A research assistant's choice merged into the PI's current one (read
+    as the PI, now): refused (502) when the PI's choice can't be read whole,
+    so that nothing of theirs is lost."""
+    if _demo():
+        got = await asyncio.to_thread(_demo_copies, lead)
+    else:
+        got = await _copies_of(lead)
+    copy = next((c for c in got.get("copies") or [] if c.get("site") == site_name and c.get("nas") == nas), None)
+    if copy is None:
+        raise HTTPException(status_code=404, detail=f"{nas} on {site_name}: not a copy your lab's PI leads.")
+    if any(r.get("error") for r in copy.get("roots") or []):
+        raise HTTPException(status_code=502, detail="The PI's choice couldn't be read whole: nothing changed.")
+    if any(r.get("more") for r in copy.get("roots") or []):
+        # A list cut short hides some of the PI's choice: saving would drop it.
+        raise HTTPException(status_code=409, detail="The copied folder holds too many entries to list whole here, "
+                                                    "so the PI's choice can't be changed safely from this page: "
+                                                    "nothing changed.")
+    now, owners = {}, {}
+    for r in copy.get("roots") or []:
+        now[r["root"]] = {"files": bool(r.get("files")),
+                          "folders": [f["id"] for f in r.get("folders") or [] if f.get("chosen")]}
+        owners[r["root"]] = {f["id"]: f.get("owner") or "" for f in r.get("folders") or []}
+    unknown = set(theirs) - set(now)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"{sorted(unknown)[0]}: not a folder this copy takes.")
+    return _merge(theirs, now, lead, owners)
+
+
 @router.post("/choose")
 async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user)):
-    said = await _pi(caller)
+    said, leads = await _leads(caller)
     if said is not None:
-        raise HTTPException(status_code=403, detail="Only a lab's PI picks what its NAS copies, as themselves.")
+        raise HTTPException(status_code=403,
+                            detail="Only a lab's PI, or its research assistants, pick what its NAS copies.")
     site_name, nas, roots = body.get("site"), body.get("nas"), body.get("roots")
     if not isinstance(site_name, str) or not isinstance(nas, str) or not isinstance(roots, dict):
-        raise HTTPException(status_code=422, detail="{site, nas, roots: {FOLDER: {files, folders: [ids]}}}")
+        raise HTTPException(status_code=422, detail="{site, nas, roots: {FOLDER: {files, folders: [ids]}}, lead}")
+    me = caller.get("username") or ""
+    lead = body.get("lead") or me
+    who = next((x for x in leads if x["lead"] == lead), None)
+    if who is None:
+        raise HTTPException(status_code=403, detail="Not a copy you pick for: your own, or your labs' PIs'.")
     from nomad.storage import nas_backups
     try:
         clean = nas_backups.clean_choice({"roots": roots})
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
-    user = caller.get("username") or ""
+    from nomad.console.app.api.routes import files as FR
+    if who["as"] == "assistant":
+        clean = await _merged(lead, site_name, nas, clean)
     count = sum(len(p["folders"]) + (1 if p["files"] else 0) for p in clean.values())
     if _demo():
         with _demo_lock:
-            _demo_choice[(user, nas)] = clean
+            _demo_choice[(lead, nas)] = clean
         return {"ok": True, "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "demo": True, "chosen": count}
-    from nomad.console.app.api.routes import files as FR
     remote, sites, hub = await asyncio.to_thread(_gate_sites)
     site = remote.site_named(sites, site_name)
     if site is None:
         raise HTTPException(status_code=404, detail=f"{site_name}: not a machine this hub asks.")
     text = json.dumps({"roots": clean}, sort_keys=True)
+    user = lead
 
     def go():
         try:
@@ -241,8 +350,9 @@ async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user
         except Exception as exc:               # noqa: BLE001
             return {"ok": False, "error": f"the request could not be made ({type(exc).__name__})"}
     doc = await asyncio.to_thread(go)
-    await FR._audit(user, "nas_copy_choose", f"{site_name}:{nas}",
-                    {"chosen": count, "ok": bool(doc.get("ok")), "folders": len(clean)}, must=False)
+    await FR._audit(me, "nas_copy_choose", f"{site_name}:{nas}",
+                    {"chosen": count, "ok": bool(doc.get("ok")), "folders": len(clean),
+                     **({"for": lead} if lead != me else {})}, must=False)
     if not doc.get("ok"):
         raise HTTPException(status_code=502, detail=str(doc.get("error") or "the gate didn't take it")[:300])
     return {"ok": True, "saved": doc.get("saved"), "chosen": count}

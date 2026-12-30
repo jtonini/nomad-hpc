@@ -20,8 +20,9 @@ import { nextSort, sortRows } from '@/lib/sort'
 import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
-import { leftWords, summary } from '@/lib/labCleanup'
-import { backupSentence, cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
+import { deviceWords, leftWords, placeTable, summary } from '@/lib/labCleanup'
+import { destinationsFor, entrySize, roomWords, withAdded } from '@/lib/moves'
+import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
 import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
@@ -735,118 +736,309 @@ export function LabStorage() {
 // data on shared storage unchanged for a year, whose it is (with those who
 // have left, as the lab check says), whether NØMAÐ knows of a backup of it,
 // and the room on the lab's own storage. Read only.
-function CleanupRows({ rows, binary }) {
-  return rows.map((r) => {
-    const left = leftWords(r)
+// My lab > Storage (nomad 1.94.0): the lab's data in shared places (the
+// clusters, shared homes), place by place, with "Move to…" for the PI and
+// research assistants; and the lab's own storage devices, with their room and
+// the copies landing on them: never offered for cleaning.
+const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known' }
+
+function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
+  const dests = destinationsFor(row, copies?.copies, devices)
+  const [pick, setPick] = useState(0)
+  const [ids, setIds] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState(null)
+  const [failed, setFailed] = useState(null)
+  // Folders inside one of the line's folders (a copy set up deeper): their sizes from the scans
+  const q = new URLSearchParams({ user_name: row.person, server: row.server, path: row.path }).toString()
+  const { data: inside } = useApi(dests.some((x) => x.top) ? `/storage/lab/folders?${q}` : null)
+  const sizeOf = (e) => entrySize(e, row, inside)
+  if (copies == null) return <p className="py-2 text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />Asking where it can go…</p>
+  if (!dests.length) {
     return (
-      <tr key={`${r.person}:${r.server}:${r.path}`} className="border-t border-border/50 align-top">
-        <td className="py-1 pr-3 whitespace-nowrap">
-          <span className="font-mono">{r.person}</span>
-          {left && (
-            <span className="ml-2 text-[12px] text-amber-700 dark:text-amber-300"
-                  title={r.lab_check ? `The lab check, ${fmtDay(r.lab_check.at)}: ${r.lab_check.said}${r.lab_check.note ? ` (“${r.lab_check.note}”)` : ''}` : undefined}>
-              {left}
-            </span>
-          )}
-          {r.lab_check?.data && (
-            <div className="text-[12px] text-muted-foreground">you said: {r.lab_check.said.split('; ').slice(1).join('; ')}</div>
-          )}
-        </td>
-        <td className="py-1 pr-3">
-          <span className="font-mono whitespace-nowrap"><MachineName name={r.server} />:{r.path}</span>
-          {r.folders?.length > 0 && (
-            <div className="text-[12px] text-muted-foreground font-mono break-all">
-              {r.folders.slice(0, 3).join(', ')}{r.folders.length > 3 ? ` and ${r.folders.length - 3} more` : ''}
-            </div>
-          )}
-        </td>
-        <td className={NUM}>
-          {fmtSize(r.bytes, binary)}
-          {!r.complete && <div className="text-[12px] text-muted-foreground" title="The scan hasn't finished all of it: at least this much.">at least</div>}
-        </td>
-        <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
-        <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{fmtDay(r.last_change)}</td>
-        <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap">{r.last_job ? fmtDay(r.last_job) : 'none'}</td>
-        <td className={cn('py-1 text-right',
-                          r.backup && (r.backup.late || !r.backup.ok) ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}
-            title={r.backup?.problem || undefined}>
-          {cellParts(r.backup, r.also_in, r.copied_folders, r.folders?.length || 0)[0]}
-          {cellParts(r.backup)[1] && <div className="text-[12px] whitespace-nowrap">{cellParts(r.backup)[1]}</div>}
-        </td>
-      </tr>
+      <p className="py-2 text-xs text-muted-foreground">
+        No copy is set up from <MachineName name={row.server} />:{row.path} to your lab's storage yet. Research computing staff can set one up.
+        <button type="button" className="ml-2 text-brand-400 hover:underline" onClick={onClose}>Close</button>
+      </p>
     )
-  })
+  }
+  const d = dests[Math.min(pick, dests.length - 1)]
+  const dev = (devices || []).find((x) => x.server === d.copy.nas)
+  const fresh = d.entries.filter((e) => !e.chosen)
+  if (!fresh.length && dests.length === 1 && !said) {
+    return (
+      <p className="py-2 text-xs text-muted-foreground">
+        {d.entries.length === 1 ? 'It is' : 'All of it is'} already on the nightly copy to <MachineName name={d.copy.nas} />{d.copy.at ? `, at ${d.copy.at}` : ''}.
+        <button type="button" className="ml-2 text-brand-400 hover:underline" onClick={onClose}>Close</button>
+      </p>
+    )
+  }
+  const chosen = ids ?? fresh.map((e) => e.id)
+  const bytes = d.entries.filter((e) => chosen.includes(e.id)).reduce((n, e) => n + (sizeOf(e) || 0), 0)
+  const room = roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary))
+  const go = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      const got = await choose({ site: d.copy.site, nas: d.copy.nas, lead: d.copy.lead, roots: withAdded(d.copy, d.root, chosen) })
+      setSaid(`Saved. ${d.copy.at ? `Tonight's copy, at ${d.copy.at},` : 'The next copy'} takes ${chosen.length === 1 ? 'it' : 'them'} to ${d.copy.nas}; ${chosen.length === 1 ? 'it stays' : 'they stay'} on ${row.server} too.${got.demo ? ' (The demo keeps it until you leave.)' : ''}`)
+      onSaved?.()
+      window.dispatchEvent(new Event('nomad:nas-copies'))
+    } catch (e) {
+      setFailed(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
+      {dests.length > 1 && (
+        <fieldset className="flex flex-wrap gap-3">
+          <legend className="sr-only">Where to copy it</legend>
+          {dests.map((x, i) => (
+            <label key={`${x.copy.site}|${x.copy.nas}|${x.root}`} className="flex items-center gap-1">
+              <input type="radio" name={`dest-${row.person}-${row.path}`} checked={i === pick} onChange={() => { setPick(i); setIds(null) }} />
+              <MachineName name={x.copy.nas} />{x.top ? <span className="font-mono text-xs">&nbsp;({x.top})</span> : null}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <p>To <MachineName name={d.copy.nas} /> (copied from {row.server}{d.copy.at ? ` each night at ${d.copy.at}` : ''}{d.copy.as === 'assistant' ? `, your PI's copy` : ''}):</p>
+      <ul className="max-h-72 space-y-1 overflow-y-auto">
+        {d.entries.map((e) => (
+          <li key={e.id}>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" disabled={e.chosen} checked={e.chosen || chosen.includes(e.id)}
+                     onChange={(ev) => setIds(ev.target.checked ? [...new Set([...chosen, e.id])] : chosen.filter((x) => x !== e.id))} />
+              <span className="font-mono text-xs">{e.name}</span>
+              {sizeOf(e) > 0 && <span className="text-xs text-muted-foreground">{fmtSize(sizeOf(e), binary)}</span>}
+              {e.chosen && <span className="text-xs text-muted-foreground">on the nightly copy</span>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {chosen.length > 0 && <p className={cn('text-xs', room.fits === false ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>{room.words}</p>}
+      {!said && (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" disabled={busy || !chosen.length || room.fits === false} onClick={go}
+                  className="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+            {busy ? 'Saving…' : `Copy to ${d.copy.nas} tonight`}
+          </button>
+          <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={onClose}>Cancel</button>
+        </div>
+      )}
+      {said && (
+        <p className="text-sm text-emerald-600 dark:text-emerald-400" role="status">
+          {said}
+          <button type="button" className="ml-2 text-brand-400 hover:underline" onClick={onClose}>Close</button>
+        </p>
+      )}
+      {failed && <p className="text-sm text-destructive" role="alert">Not saved: {failed}</p>}
+    </div>
+  )
 }
 
-function CleanupTable({ rows, binary, ageHelp, label }) {
-  // Many lines: a box about 12 rows tall that scrolls inside (the page rules).
+function PersonLines({ rows, binary, canMove, devices, copies, askCopies, onSaved }) {
+  const [moving, setMoving] = useState(null)
   return (
-    <ScrollBox label={label} rowRem={2.4}>
-      <table className="w-full text-xs">
-        <thead className="text-muted-foreground">
-          <tr>
-            <Head>Whose</Head>
-            <Head help="The folders at the top of the place that are theirs.">Where</Head>
-            <Head right>Size</Head>
-            <Head right help={ageHelp}>Unchanged a year</Head>
-            <Head right help="The latest change to any file in those folders.">Last change</Head>
-            <Head right help="Their latest job on any cluster NØMAÐ collects.">Last job</Head>
-            <Head right help="Backups you turn on in NØMAÐ show here: where it is copied, and when it last was.">Backed up</Head>
-          </tr>
-        </thead>
-        <tbody>
-          <CleanupRows rows={rows} binary={binary} />
-        </tbody>
-      </table>
-    </ScrollBox>
+    <table className="w-full text-xs">
+      <thead className="text-muted-foreground">
+        <tr>
+          <Head>Whose</Head>
+          <Head right>Size</Head>
+          <Head right help="Bytes in their folders whose last change is a year old or more, as the nightly scans see it: a file read but not changed still counts.">Unchanged a year</Head>
+          <Head right help="The latest change to any file in their folders here.">Last change</Head>
+          <Head right help="Their latest job on any cluster NØMAÐ collects.">Last job</Head>
+          <Head right help="A backup NØMAÐ knows of, or the same files somewhere else.">Copy</Head>
+          {canMove && <th className="py-1"><span className="sr-only">Move</span></th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const key = `${r.person}:${r.server}:${r.path}`
+          const left = leftWords(r)
+          const copyWord = cellParts(r.backup, r.also_in, r.copied_folders, r.folders?.length || 0)[0]
+          return (
+            <Fragment key={key}>
+              <tr className="border-t border-border/50 align-top">
+                <td className="py-1 pr-3 whitespace-nowrap">
+                  <span className="font-mono">{r.person}</span>
+                  {left && <span className="ml-2 text-[12px] text-amber-700 dark:text-amber-300">{left}</span>}
+                </td>
+                <td className={NUM}>{fmtSize(r.bytes, binary)}{!r.complete && <span className="text-muted-foreground" title="The scan hasn't finished all of it: at least this much."> +</span>}</td>
+                <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
+                <td className={NUM}>{fmtDay(r.last_change)}</td>
+                <td className={NUM}>{r.last_job ? fmtDay(r.last_job) : 'none'}</td>
+                <td className={cn('py-1 pr-3 text-right', r.backup && (r.backup.late || !r.backup.ok) ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}
+                    title={r.backup?.problem || undefined}>{copyWord}</td>
+                {canMove && (
+                  <td className="py-1 text-right">
+                    <button type="button" className="whitespace-nowrap text-brand-400 hover:underline"
+                            aria-expanded={moving === key} onClick={() => { setMoving(moving === key ? null : key); askCopies() }}>
+                      Move to…
+                    </button>
+                  </td>
+                )}
+              </tr>
+              {moving === key && (
+                <tr>
+                  <td colSpan={canMove ? 7 : 6} className="pb-2">
+                    <MoveTo row={r} devices={devices} copies={copies} binary={binary} onSaved={onSaved} onClose={() => setMoving(null)} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function DeviceCard({ dev, rows, binary }) {
+  const [open, setOpen] = useState(false)
+  const w = deviceWords(dev, binary, fmtDay)
+  const used = dev.total_bytes && dev.available_bytes != null ? Math.max(0, Math.min(1, 1 - dev.available_bytes / dev.total_bytes)) : null
+  return (
+    <div className="space-y-1 rounded-md border border-border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold"><MachineName name={dev.server} /></h3>
+        {w.room && <span className="text-xs text-muted-foreground">{w.room}</span>}
+      </div>
+      {used != null && (
+        <div className="h-1.5 w-full overflow-hidden rounded bg-muted" role="img" aria-label={`${Math.round(used * 100)}% used`}>
+          <div className="h-full bg-brand-500" style={{ width: `${used * 100}%` }} />
+        </div>
+      )}
+      {w.held && <p className="text-xs">{w.held}</p>}
+      {w.copies.map((c) => <p key={c} className="text-xs text-muted-foreground">{c}</p>)}
+      {rows.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight className={cn('h-3 w-3 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+            What's on it: {rows.length} {rows.length === 1 ? 'line' : 'lines'}
+          </button>
+          {open && (
+            <table className="mt-1 w-full text-xs">
+              <thead className="text-muted-foreground"><tr><Head>Whose</Head><Head>Where</Head><Head right>Size</Head><Head right>Last change</Head></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={`${r.person}:${r.path}`} className="border-t border-border/50">
+                    <td className="py-1 pr-3 font-mono">{r.person}</td>
+                    <td className="py-1 pr-3 font-mono">{r.path}</td>
+                    <td className={NUM}>{fmtSize(r.bytes, binary)}</td>
+                    <td className={NUM}>{fmtDay(r.last_change)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 
 export function LabCleanup() {
   const [binary, setBinary] = useBinary()
-  const [showOwn, setShowOwn] = useState(false)
-  const { data, loading, error } = useApi('/storage/lab/cleanup')
+  const [openPlace, setOpenPlace] = useState(null)
+  const [copies, setCopies] = useState(null)
+  const [asked, setAsked] = useState(false)
+  const { data, loading, error, refetch } = useApi('/storage/lab/cleanup')
+  const askCopies = (again = false) => {
+    if (asked && !again) return
+    setAsked(true)
+    fetch('/api/storage/lab/nas-copies').then((r) => r.json()).then(setCopies).catch(() => setCopies({ copies: [] }))
+  }
+  useEffect(() => {
+    const again = () => { if (asked) askCopies(true) }
+    window.addEventListener('nomad:nas-copies-picked', again)
+    return () => window.removeEventListener('nomad:nas-copies-picked', again)
+  })
   if (data?.staff || data?.available === false || (data && !data.error && !(data.labs || []).length)) return null
   const s = summary(data, binary)
-  const rows = data?.rows || []
-  const shared = rows.filter((r) => !r.own)
-  const own = rows.filter((r) => r.own)
-  const ageHelp = "Bytes in their folders whose last change is a year old or more, as the nightly scans see it: a file read but not changed still counts as unchanged."
+  const places = placeTable(data)
+  const devices = data?.devices || []
+  const canMove = Boolean(data?.can_move)
+  const ownRows = (data?.rows || []).filter((r) => r.own)
   return (
-    <Section title="What could be cleaned up" extra={<Units binary={binary} setBinary={setBinary} />}
-             help="Your lab's data on shared storage (the clusters' scratch and home), whose it is, and how much of it hasn't changed in a year, with the people the lab check says have left. Then whether NØMAÐ knows of a backup of it, and the room on your lab's own storage. Nothing here changes a file.">
-      {loading && !data && <Loading />}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {data?.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
-      {s && (
-        <div className="space-y-1 text-sm">
-          {s.none && <p className="text-muted-foreground">{s.none}</p>}
-          {s.lead && <p className="font-medium">{s.lead}</p>}
-          {s.left && <p>{s.left}</p>}
-          {s.lead && <p>{backupSentence(data?.backups)}</p>}
-          {s.room && <p>{s.room}</p>}
-        </div>
+    <>
+      <Section title="Data in shared places" extra={<Units binary={binary} setBinary={setBinary} />}
+               help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Move to… copies someone's folders to your lab's own storage (it stays here too). Nothing here removes a file.">
+        {loading && !data && <Loading />}
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {data?.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
+        {s && (
+          <div className="space-y-1 text-sm">
+            {s.none && <p className="text-muted-foreground">{s.none}</p>}
+            {s.lead && <p><span className="font-medium">{s.lead}</span> {s.copy}{s.left ? ` ${s.left}` : ''}</p>}
+          </div>
+        )}
+        {places.length > 0 && (
+          <table className="w-full text-xs">
+            <thead className="text-muted-foreground">
+              <tr>
+                <Head>Place</Head>
+                <Head right>Your lab's data</Head>
+                <Head right>Unchanged a year</Head>
+                <Head right>People</Head>
+                <Head right help="Whether NØMAÐ knows of a copy: a backup, or the same files somewhere else.">Copy</Head>
+              </tr>
+            </thead>
+            <tbody>
+              {places.map((p) => (
+                <Fragment key={p.key}>
+                  <tr className="cursor-pointer border-t border-border/50 hover:bg-muted/40" onClick={() => setOpenPlace(openPlace === p.key ? null : p.key)}>
+                    <td className="py-1.5 pr-3">
+                      <button type="button" aria-expanded={openPlace === p.key} className="inline-flex items-center gap-1 font-mono"
+                              onClick={(e) => { e.stopPropagation(); setOpenPlace(openPlace === p.key ? null : p.key) }}>
+                        <ChevronRight className={cn('h-3 w-3 transition-transform', openPlace === p.key && 'rotate-90')} aria-hidden="true" />
+                        <MachineName name={p.server} />:{p.path}
+                      </button>
+                    </td>
+                    <td className={NUM}>{fmtSize(p.bytes, binary)}</td>
+                    <td className={NUM}>{p.unchanged_bytes > 0 ? fmtSize(p.unchanged_bytes, binary) : '—'}</td>
+                    <td className={NUM}>{p.people}</td>
+                    <td className={cn(NUM, p.copy === 'none' ? 'text-muted-foreground' : '')}>
+                      {p.copy === 'some' ? `${fmtSize(p.copied, binary)} of it` : COPY_PLACE[p.copy]}
+                    </td>
+                  </tr>
+                  {openPlace === p.key && (
+                    <tr>
+                      <td colSpan={5} className="pb-3 pl-5">
+                        <PersonLines rows={p.rows} binary={binary} canMove={canMove} devices={devices} copies={copies}
+                                     askCopies={() => askCopies()} onSaved={() => askCopies(true)} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {((data?.not_measured || []).length > 0 || data?.as_of) && (
+          <details className="text-[12px] text-muted-foreground">
+            <summary className="cursor-pointer">About these figures</summary>
+            {data?.as_of && <p>From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.</p>}
+            {(data?.not_measured || []).length > 0 && <p>Not measured: {data.not_measured.join('; ')}.</p>}
+          </details>
+        )}
+      </Section>
+      {data && !data.error && (
+        <Section title="Your lab's storage"
+                 help="The storage your lab keeps its data on for the long term: its room, what your lab's people hold there, and the copies that land on it each night. Never offered for cleaning.">
+          {!devices.length && (
+            <p className="text-sm text-muted-foreground">No storage of your lab's own is listed in NØMAÐ yet. Research computing staff can add your lab's NAS.</p>
+          )}
+          <div className="grid gap-3 md:grid-cols-2">
+            {devices.map((dev) => (
+              <DeviceCard key={dev.server} dev={dev} rows={ownRows.filter((r) => r.server === dev.server)} binary={binary} />
+            ))}
+          </div>
+        </Section>
       )}
-      {shared.length > 0 && <CleanupTable rows={shared} binary={binary} ageHelp={ageHelp} label="The lab's data on shared storage" />}
-      {own.length > 0 && (
-        <div>
-          <button type="button" onClick={() => setShowOwn(!showOwn)} aria-expanded={showOwn}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-            <ChevronRight className={cn('h-3 w-3 transition-transform', showOwn && 'rotate-90')} aria-hidden="true" />
-            On your lab's own storage: {own.length} {own.length === 1 ? 'line' : 'lines'}
-          </button>
-          {showOwn && <div className="mt-2"><CleanupTable rows={own} binary={binary} ageHelp={ageHelp} label="The lab's own storage" /></div>}
-        </div>
-      )}
-      {(data?.not_measured || []).length > 0 && (
-        <p className="text-[12px] text-muted-foreground">Not measured: {data.not_measured.join('; ')}.</p>
-      )}
-      {data?.as_of && (
-        <p className="text-[12px] text-muted-foreground">
-          From the storage scans, as of {fmtWhen(data.as_of)}. A file's age is its last change, not when it was last read.
-        </p>
-      )}
-    </Section>
+    </>
   )
 }
 
@@ -872,7 +1064,7 @@ function NasCopy({ copy, onSaved }) {
     setBusy(true)
     setFailed(null)
     try {
-      const got = await choose({ site: copy.site, nas: copy.nas, roots: picks })
+      const got = await choose({ site: copy.site, nas: copy.nas, lead: copy.lead, roots: picks })
       setSaid(savedWords(picks, copy.at, got.demo))
       onSaved?.()
     } catch (e) {
@@ -892,6 +1084,9 @@ function NasCopy({ copy, onSaved }) {
         </p>
         {copy.people && (
           <p className="text-xs text-muted-foreground">Only your lab's people's folders are listed here: the others on {copy.site} are not yours to copy.</p>
+        )}
+        {copy.as === 'assistant' && (
+          <p className="text-xs text-muted-foreground">You choose for your PI here. Your PI's own folders aren't listed, and stay as your PI chose.</p>
         )}
       </div>
       {(copy.roots || []).map((r) => {
@@ -968,6 +1163,11 @@ function NasCopy({ copy, onSaved }) {
 
 export function LabNasCopies() {
   const { data, loading, error, refetch } = useApi('/storage/lab/nas-copies')
+  useEffect(() => {
+    const again = () => refetch()
+    window.addEventListener('nomad:nas-copies', again)
+    return () => window.removeEventListener('nomad:nas-copies', again)
+  }, [refetch])
   if (data?.staff || data?.read_only || (data && !error && !(data.copies || []).length && !(data.problems || []).length)) return null
   return (
     <Section title="Copied to your NAS"
@@ -975,7 +1175,8 @@ export function LabNasCopies() {
       {loading && !data && <Loading />}
       {error && <p className="text-sm text-destructive">{error}</p>}
       {(data?.copies || []).map((c) => (
-        <NasCopy key={`${c.site}|${c.nas}`} copy={c} onSaved={refetch} />
+        // keyed by what is chosen too: a choice saved elsewhere (Move to...) shows here as saved
+        <NasCopy key={`${c.site}|${c.nas}|${JSON.stringify(picksOf(c))}`} copy={c} onSaved={() => { refetch(); window.dispatchEvent(new Event('nomad:nas-copies-picked')) }} />
       ))}
       {(data?.problems || []).length > 0 && (
         <p className="text-[12px] text-muted-foreground">Not reached just now: {data.problems.join('; ')}.</p>

@@ -80,7 +80,7 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     own = {o for o in own_servers if o}
     answers = _lab_answers(rec, labs)
     people, former = people_of(members, answers)
-    out = {"as_of": now.isoformat(timespec="seconds"), "days": days, "places": [], "rows": [], "own": [],
+    out = {"as_of": now.isoformat(timespec="seconds"), "days": days, "places": [], "rows": [], "own": [], "devices": [],
            "not_measured": [], "people": len(people), "former": len(former),
            "backups": {"known": 0, "systems": []}}
     if conn is None or not views.available(conn):
@@ -88,13 +88,15 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
         return out
     jobs = views.last_jobs(conn)
     for p in views.paths(conn):
-        if p.get("copy_of"):
-            continue
         mine = p["server"] in own
         if mine:
+            # A place on the lab's own storage that is a copy of another
+            # (1.94.0) still takes its room, and shows on its card.
             out["own"].append({"server": p["server"], "path": p["path"], "total_bytes": p.get("total_bytes"),
                                "used_bytes": p.get("used_bytes"), "available_bytes": p.get("available_bytes"),
-                               "read_at": p.get("read_at")})
+                               "read_at": p.get("read_at"), "copy_of": p.get("copy_of")})
+        if p.get("copy_of"):
+            continue
         scanned = views.folders_by_owner(conn, p["server"], p["path"])
         if not scanned:
             if mine or not out["not_measured"]:
@@ -113,7 +115,7 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
                 # Has left, as the lab check says (still in the group until taken out of it).
                 "left": bool(said and said["answer"] == "left"),
                 "server": p["server"], "path": p["path"], "own": mine, "folders": list(r["tops"]),
-                "bytes": r["bytes"], "files": r["files"], "unchanged_bytes": size, "unchanged_days": age,
+                "folder_bytes": dict(r.get("top_bytes") or {}), "bytes": r["bytes"], "files": r["files"], "unchanged_bytes": size, "unchanged_days": age,
                 "last_change": r["newest"], "last_job": jobs.get(person), "scanned_at": r["scanned_at"],
                 "complete": r["complete"], "backup": None})
             place["bytes"] += r["bytes"] or 0
@@ -138,12 +140,57 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     out["shared_bytes"] = sum(p["bytes"] for p in shared)
     out["left"] = len({r["person"] for r in out["rows"] if r["left"]})
     out["shared_unchanged_bytes"] = sum(p["unchanged_bytes"] for p in shared)
+    out["devices"] = _devices(conn, out, now, people)
     room = [o["available_bytes"] for o in out["own"] if o.get("available_bytes") is not None]
     # Paths on one pool share its free space: the most free on any of them is the room.
     out["own_available_bytes"] = max(room) if room else None
     out["fits"] = (None if out["own_available_bytes"] is None or not out["shared_unchanged_bytes"]
                    else out["shared_unchanged_bytes"] <= out["own_available_bytes"])
     return out
+
+
+def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
+    """The lab's own storage, one entry per server (1.94.0): its room (the
+    most free on any of its paths: paths on one pool share it), how much the
+    lab's people hold there, and the copies that land on it (a NAS copy is
+    named by its NAS; a nightly rsync copy "NAS: what"), each with its last
+    night. Never offered for cleaning: the lab keeps data there."""
+    from nomad.storage import views
+    devices: dict[str, dict] = {}
+    for o in out["own"]:
+        d = devices.setdefault(o["server"], {"server": o["server"], "paths": [], "total_bytes": None,
+                                             "available_bytes": None, "lab_bytes": 0, "people": 0, "copies": []})
+        d["paths"].append(o["path"])
+        for k in ("total_bytes", "available_bytes"):
+            if o.get(k) is not None and (d[k] is None or o[k] > d[k]):
+                d[k] = o[k]
+    seen: dict[str, set] = {}
+    for r in out["rows"]:
+        if r["own"] and r["server"] in devices:
+            devices[r["server"]]["lab_bytes"] += r["bytes"] or 0
+            seen.setdefault(r["server"], set()).add(r["person"])
+    for o in out["own"]:
+        if o.get("copy_of"):                       # the copy's folders: no line of their own
+            for name, r in views.folders_by_owner(conn, o["server"], o["path"]).items():
+                if name in people:
+                    devices[o["server"]]["lab_bytes"] += r["bytes"] or 0
+                    seen.setdefault(o["server"], set()).add(name)
+    for server, names in seen.items():
+        devices[server]["people"] = len(names)
+    try:
+        from nomad.storage import backups
+        if devices and backups.available(conn):
+            for name, s in sorted(backups.systems(conn).items()):
+                target = str(name).split(":", 1)[0].strip()
+                if target in devices:
+                    night = backups.last_night(conn, name, now=now)
+                    devices[target]["copies"].append({
+                        "name": name, "from": s.get("place"), "format": s.get("format"),
+                        "at": night["finished_at"] if night else None, "ok": night["ok"] if night else None,
+                        "late": night["late"] if night else None})
+    except Exception:                              # noqa: BLE001 -- a mark, never the page
+        pass
+    return sorted(devices.values(), key=lambda d: d["server"])
 
 
 def _mark_copies(conn, out: dict, config: dict | None) -> None:

@@ -65,7 +65,7 @@ def test_the_command_takes_the_same_fingerprint_as_the_scan(tmp_path, flavour):
     assert _run(S.fingerprint_command(str(ann / "other"))).split()[0] == prints["other"]
 
 
-@pytest.mark.skipif(not GNU, reason="GNU find, diff and md5sum")
+@pytest.mark.skipif(not (GNU and shutil.which("diff")), reason="GNU find, diff and md5sum (a bare container may have no diff)")
 def test_two_places_on_one_machine(tmp_path):
     _tree(tmp_path / "a")
     shutil.copytree(tmp_path / "a", tmp_path / "b", symlinks=True)

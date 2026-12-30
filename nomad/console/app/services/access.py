@@ -226,6 +226,11 @@ def _lab_scope_sync(netid: str, db_path) -> dict:
         # lab's, a research assistant sees its members' folders, not every
         # holder's.
         "storage_whole": sorted(_whole_servers(acc, whole_from)),
+        # The servers that are any of the caller's labs' own, whole (1.94.0),
+        # assisted labs' too: their lines marked the lab's own storage (a card
+        # of "Your lab's storage", never something to clean up). Who holds
+        # the space there still follows storage_whole.
+        "storage_own": sorted(_whole_servers(acc, list(resources.get("storage", ())))),
         "people": sorted(people),
     }
 

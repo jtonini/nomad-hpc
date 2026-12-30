@@ -286,7 +286,9 @@ async def storage_lab_folders(user_name: str, server: str, path: str, caller: di
 async def storage_lab_cleanup(caller: dict = Depends(require_user)):
     """My lab's storage in one list (1.78.0, nomad.storage.lab_view): every
     place the lab's people hold data, how much of it hasn't changed in a
-    year, the room on the lab's own servers, and the backups nomad knows of.
+    year, the room on the lab's own servers, and the backups nomad knows of;
+    1.94.0: the lab's own storage devices, and whether the caller may move
+    a line to one (can_move).
     The people of the labs the caller leads or assists; those the lab check
     says have left, for the labs the caller leads. Staff: {"staff": true}."""
     scope = await lab_scope(caller)
@@ -298,7 +300,10 @@ async def storage_lab_cleanup(caller: dict = Depends(require_user)):
         return dict(NOT_YET, rows=[], places=[], own=[])
     led = sorted(lab["group"] for lab in scope["labs"] if lab.get("as") == "pi")
     members = sorted(scope.get("people") or ())
-    own = sorted(scope.get("storage_whole") or ())
+    # The lab's own storage (1.94.0: a research assistant's labs' too, whole
+    # servers only): never offered for cleaning. The lines stay the lab's
+    # people's alone either way.
+    own = sorted(set(scope.get("storage_whole") or ()) | set(scope.get("storage_own") or ()))
     names = [lab["name"] for lab in scope["labs"]]
     from nomad.console.app.api.routes import storage_cold
 
@@ -331,7 +336,9 @@ async def storage_lab_cleanup(caller: dict = Depends(require_user)):
         log.warning("storage_use lab cleanup: %s", e)
         return {"error": "The storage readings couldn't be read just now (the database is busy or being "
                          "rebuilt). Try again in a minute.", "rows": [], "places": []}
-    return dict(got, labs=names)
+    # Move to... (1.94.0): the PI or a research assistant, as themselves (not
+    # someone viewing as them): the NAS copy's own route says where it can go.
+    return dict(got, labs=names, can_move=not (caller.get("view_as_by") or caller.get("read_only")))
 
 
 # -- The same folders in more than one place (1.90.0) ----------------------------------

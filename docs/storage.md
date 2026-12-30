@@ -427,24 +427,35 @@ by the scan.
 
 ## A lab's storage, for its PI (1.78.0)
 
-In the Console, **My lab > Storage** begins with **What could be cleaned
-up**: the lab's data on shared storage (a cluster's scratch and home: every
-path that isn't a server of the lab's own, and isn't a copy), whose it is,
-and how much of it hasn't changed in a year. For instance:
+In the Console, **My lab > Storage** comes in two parts (1.94.0).
+
+**Data in shared places** is the lab's data on shared storage (a cluster's
+scratch and home: every path that isn't a server of the lab's own, and
+isn't a copy): one sentence, then one line per place. For instance:
 
 ```
-11.2 TB of your lab's data on shared storage hasn't changed in a year, on hpc1:/scratch.
+11.2 TB of your lab's data in shared places hasn't changed in a year. NØMAÐ knows of a copy of 4.1 TB of it.
 2 of the 5 people holding it have left the lab.
-NØMAÐ knows of no backup of it.
-Your lab's own storage (nas1) has 14.0 TB free: room for all of it.
+
+Place            Your lab's data   Unchanged a year   People   Copy
+hpc1:/scratch    14.0 TB           11.2 TB            5        4.1 TB of it
+hpc1:/home        0.8 TB            0.1 TB            5        no copy known
 ```
 
-Then one line for each person and place: the folders at the top of the
-place that are theirs, their size, what hasn't changed in a year, the last
-change, their last job, and whether nomad knows of a backup. The lab's own
-storage (the servers its `[console.labs.resources]` lists as a whole,
-`nomad lab add-nas`) has its lines apart, below, and its free space is the
-room said at the top.
+Open a place for one line per person: the folders at the top of the place
+that are theirs, their size, what hasn't changed in a year, the last
+change, their last job, and whether nomad knows of a copy. **Move to…**
+on a line (for the PI and the lab's research assistants) puts that
+person's folders on a nightly NAS copy to the lab's own storage: see
+[Move to…](#move-to-1940).
+
+**Your lab's storage** is the servers its `[console.labs.resources]` lists
+as a whole (`nomad lab add-nas`), one card each: its room ("2.0 TB free of
+12.0 TB"), how much the lab's people hold there, and the copies that land
+on it each night (a NAS copy, a nightly rsync copy named "NAS: what"), with
+the last night. These are where the lab keeps its data for the long term:
+they are never offered for cleaning. A place there that is a copy of
+another (`copies` in its scan) still counts on its card.
 
 The people are the lab's members now, and anyone the lab check says was in
 the lab: still there, or has left (their data stays where they left it,
@@ -678,6 +689,34 @@ at its top. They tick, and Save. Tonight's copy takes exactly that.
 The machines the Console asks are the hub's clusters with editing on, and
 the machines with the gate alone (`nomad files machine NAME --host HOST
 --apply`, 1.88.0, writes `[[console.files.machines]]`).
+
+### Research assistants pick too (1.94.0)
+
+A lab's research assistants see **Copied to your NAS** as its PI does, and
+pick for the PI: the choice is still the PI's file, written as the PI
+through the gate. The PI's own folders aren't listed to them, and stay as
+the PI chose; so do the loose files at a copied folder's top. Each save is
+written down with who made it. Where the PI's choice can't be read whole
+(a machine didn't answer, or a copied folder holds too many entries to
+list), nothing is changed.
+
+### Move to… (1.94.0)
+
+On **Data in shared places**, **Move to…** on a person's line lists the
+NAS copies that read from that place and land on the lab's own storage,
+with that person's folders: those already on the nightly copy, and those
+not yet. Tick, see how much will go and the room left after, and **Copy
+to NAS tonight**: the folders join that copy's choice, and tonight's copy
+takes them. They stay on the cluster too; nothing is removed. Where no
+copy is set up from that place to the lab's storage, it says so: staff set
+one up (`nomad storage nas-backup`).
+
+A copy picks the folders at the top of each copied folder: a person's
+folder under `/scratch/lab1` is picked whole. For a folder bigger than the
+room on any of the lab's NAS, staff copy that folder itself (`copies = {
+"/scratch/lab1/ann" = "/mnt/pool/ann" }`, `on` still the place the scans
+name): Move to… then offers the folders inside it, one by one, with their
+sizes.
 
 ### A cluster's /home and /scratch: only the lab's people's folders (1.89.0)
 
