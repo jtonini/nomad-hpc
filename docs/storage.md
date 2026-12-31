@@ -784,7 +784,9 @@ python3 nomad-repeats.py scan --place /scratch --out /var/lib/nomad-storage \
   group a line: the labs with storage of their own (`pi1$`), say. Without
   it, every folder of each `--place`; an empty file, none.
 - `--sharing` says the filesystem can share the blocks of identical files
-  (XFS made with `reflink=1`, Btrfs).
+  (XFS made with `reflink=1`, Btrfs): alone, of every `--place`;
+  `--sharing PLACE`, once for each, of those places only (1.97.2: a
+  cluster's /scratch and /home may be different filesystems).
 
 It writes `repeats.json` in `--out`, beside `scan.txt` (or `repeats_dir`
 in the source's `[[collectors.storage_use.sources]]`): counts for each top
@@ -1143,12 +1145,15 @@ Three kinds of step, from the checks above:
    in a new dataset with compression on, check it, set the older copy
    aside read-only for a while (`set_aside_days`), then retire it. Only the
    last step can't be undone, and it comes after the copy says CHECK OK.
-3. **Where the lab's biggest folders on shared storage could go**: each
-   device's room, and how much the lab's data there shrinks (ZFS's data
-   before compression over the space it takes: the storage scan reads
-   `logicalreferenced` and `usedbysnapshots` too). The steps share the
-   room: what one would take is gone for the next. Move to… does the
-   copying; the space on the cluster is freed only when someone removes it.
+3. **Where the lab's big folders could go**: one step for each shared
+   place where its people have folders of `big_folder_tb` or more (a
+   cluster's /scratch or /home, a shared home server; 1.97.2), each folder
+   placed on the device it would fit on, biggest first, from each device's
+   room and how much the lab's data there shrinks (ZFS's data before
+   compression over the space it takes: the storage scan reads
+   `logicalreferenced` and `usedbysnapshots` too). The folders share the
+   room: what one would take is gone for the next, across steps. Move to…
+   does the copying; the space there is freed only when someone removes it.
 
 A check older than `stale_days` is said to be, and the step's first
 by-hand command makes it fresh. Settings, all optional:
@@ -1158,8 +1163,8 @@ by-hand command makes it fresh. Settings, all optional:
 set_aside_days = 30        # an older copy stays read-only this long before it goes
 stale_days = 14
 repeats_min_gb = 50        # a place's repeats worth a step
-big_folder_tb = 1.0        # a line this big or bigger gets a "where it could go" step
-big_folders = 3
+big_folder_tb = 1.0        # a folder this big or bigger is placed in its place's step
+big_folders = 8            # at most this many placed in each place's step
 ```
 
 ## Tables

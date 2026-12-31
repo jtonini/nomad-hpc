@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.97.2 (December 2026)
+
+- **A lab's storage plan looks at every shared place** where its people
+  have big folders: a cluster's /scratch and /home, a shared home server.
+  One step a place, each big folder placed on the device it would fit on
+  (biggest first, the room shared between them), or said to have no room
+  now; before, only the three biggest folders anywhere.
+- **The repeats scan says, place by place, whether its filesystem can share
+  blocks** (`--sharing PLACE`, once for each; `--sharing` alone still means
+  every place), so a cluster's /home and /scratch can be read in one run.
+
 ## v1.97.1 (December 2026)
 
 - **A lab's storage plan is a short list.** Each step is one line: what it

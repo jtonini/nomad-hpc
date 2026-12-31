@@ -24,14 +24,15 @@ It writes, in --out:
 
     nomad storage repeats-script > nomad-repeats.py
     python3 nomad-repeats.py scan --place /scratch --out /var/lib/nomad-storage \\
-        [--people 'lab1$,ann'] [--people-file labs.txt] [--min-size 1M] [--sharing] [--max-hours 20]
+        [--people 'lab1$,ann'] [--people-file labs.txt] [--min-size 1M] [--sharing [PLACE]] [--max-hours 20]
 
 --people (and --people-file, one name or group a line) limits it to those
 people's folders: names, or groups (a lab's, lab1$: every member's, past
 members' too while they are in it);
 --sharing says the filesystem can share the blocks of identical files
 (XFS made with reflink=1, Btrfs): the page then says what sharing them
-would free.
+would free. Alone it says it of every --place; --sharing PLACE (1.97.2),
+given once for each, of those places only.
 
     python3 nomad-repeats.py share --place /scratch --top FOLDER --out DIR [--do]
 
@@ -459,6 +460,13 @@ def _have(tool):
     return any(os.access(os.path.join(d, tool), os.X_OK) for d in os.environ.get("PATH", "/usr/bin:/bin").split(":"))
 
 
+def _shares(sharing, place):
+    """Whether --sharing says PLACE's filesystem can share blocks: --sharing
+    alone, every place's; --sharing PLACE, that place's (1.97.2)."""
+    given = sharing or []
+    return "*" in given or os.path.abspath(place) in {os.path.abspath(x) for x in given if x != "*"}
+
+
 def scan(args):
     started = time.strftime("%Y-%m-%dT%H:%M:%S")
     store = _private(os.path.join(args.out, ".repeats"))
@@ -482,10 +490,11 @@ def scan(args):
                              "why": "not reached in --max-hours: the next run goes on"})
                 continue
             tops.append(run_top(place, top, uid, args.min_size, store, os.geteuid() != 0))
-        places.append({"path": place, "tops": tops})
+        places.append({"path": place, "tops": tops, "sharing": _shares(args.sharing, place)})
     _write(os.path.join(store, "progress"), f"{started} {done} {total} done\n")
     doc = {"nomad_repeats": VERSION, "server": args.server or os.uname()[1].split(".")[0], "started": started,
-           "finished": time.strftime("%Y-%m-%dT%H:%M:%S"), "min_size": args.min_size, "sharing": bool(args.sharing),
+           "finished": time.strftime("%Y-%m-%dT%H:%M:%S"), "min_size": args.min_size,
+           "sharing": any(p["sharing"] for p in places),
            "people": bool(spec), "places": places,
            # 1.97.0: where it ran from, for the steps a lab's storage plan gives
            "script": os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else None,
@@ -507,7 +516,9 @@ def main(argv=None):
     s.add_argument("--people-file", help="and/or a file of names and groups, one per line (# notes): "
                                          "the labs with storage of their own, say")
     s.add_argument("--min-size", type=size_of, default=1 << 20, help="files this big or bigger (default 1M)")
-    s.add_argument("--sharing", action="store_true", help="the filesystem can share identical files' blocks")
+    s.add_argument("--sharing", action="append", nargs="?", const="*", metavar="PLACE",
+                   help="the filesystem can share identical files' blocks: alone, every --place's; "
+                        "with a place (once for each), that place's")
     s.add_argument("--max-hours", type=float, default=0, help="start no new folder after this long")
     s.add_argument("--server", help="the server's name as nomad's scans give it (default: this host's)")
     s.add_argument("--min-uid", type=int, default=1000, help="people's accounts start here (default 1000)")

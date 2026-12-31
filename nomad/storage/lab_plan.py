@@ -13,17 +13,18 @@ Three kinds of step, each from checks NØMAÐ runs on its own (read only):
 - **older-copy**: a backup copy on the lab's own storage that is no longer
   kept up to date, next to one that is (nomad-copycheck.py's lists, compared
   file by file): keep what is only in it, then retire it.
-- **room**: where the lab's biggest folders on shared storage could go on
-  its own storage: each device's room, and how much the lab's data there
-  shrinks (ZFS compression).
+- **room**: where the lab's big folders on each shared place (a cluster's
+  /scratch or /home, a shared home server) could go on its own storage:
+  each device's room, and how much the lab's data there shrinks (ZFS
+  compression). One step a place (1.97.2).
 
 Settings (all optional), under ``[storage.plan]``::
 
     set_aside_days = 30        # an older copy is set aside (read only) this long before it goes
     stale_days = 14            # a check older than this is said to be
     repeats_min_gb = 50        # a place's repeats worth a step
-    big_folder_tb = 1.0        # a line this big or bigger gets a "room" step
-    big_folders = 3            # at most this many
+    big_folder_tb = 1.0        # a folder line this big or bigger is placed in its place's "room" step
+    big_folders = 8            # at most this many placed in each place's step (1.97.2)
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ def settings(config: dict | None) -> dict:
         return v if v >= 0 else d
     return {"set_aside_days": int(num("set_aside_days", 30)), "stale_days": int(num("stale_days", 14)),
             "repeats_min_bytes": num("repeats_min_gb", 50) * GB, "big_bytes": num("big_folder_tb", 1.0) * TB,
-            "big_folders": int(num("big_folders", 3))}
+            "big_folders": int(num("big_folders", 8))}
 
 
 def size(b) -> str:
@@ -329,9 +330,12 @@ def _older_copy_steps(conn, out: dict, s: dict, now: datetime) -> list[dict]:
 # -- where a big folder can go -----------------------------------------------------------
 
 def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
-    """The lab's biggest lines on shared storage, each with where it could
-    go. The room is shared: what one step would take is gone for the next
-    (in order), so together they never promise more than there is."""
+    """Where the lab's big folders on shared storage could go (1.97.2: one
+    step for each shared place -- a cluster's /scratch or /home, a shared
+    home server -- listing its folders of big_folder_tb or more). Each
+    folder gets the device it would fit on, in order of size; the room is
+    shared: what one folder would take is gone for the next, across steps,
+    so together they never promise more than there is."""
     devices = [d for d in out.get("devices") or [] if d.get("available_bytes") is not None]
     if not devices:
         return []
@@ -342,80 +346,125 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
     ratios = {d["server"]: _ratio(conn, d["server"], lab_paths.get(d["server"], [])) for d in devices}
     left = {d["server"]: d["available_bytes"] for d in devices}
     later_room = {d["server"]: d["available_bytes"] + frees.get(d["server"], 0) for d in devices}
-    big = sorted((r for r in out.get("rows") or [] if not r.get("own") and (r.get("bytes") or 0) >= s["big_bytes"]),
-                 key=lambda r: -(r["bytes"] or 0))[:s["big_folders"]]
+    by_place: dict[tuple, list[dict]] = {}
+    for r in out.get("rows") or []:
+        if not r.get("own") and (r.get("bytes") or 0) >= s["big_bytes"]:
+            by_place.setdefault((r["server"], r["path"]), []).append(r)
+    places = sorted(by_place.items(), key=lambda kv: -sum(r["bytes"] or 0 for r in kv[1]))
+
+    def fit(b):
+        """(device, what it would take there, how) for b bytes, or None."""
+        order = sorted(devices, key=lambda d: -left[d["server"]])
+        for d in order:
+            if b <= left[d["server"]]:
+                return d["server"], b, "whole"
+        for d in order:
+            ratio = ratios.get(d["server"])
+            if ratio and ratio > 1.01 and b / ratio <= left[d["server"]]:
+                return d["server"], b / ratio, "compressed"
+        for d in order:
+            ratio = ratios.get(d["server"])
+            est = b / ratio if ratio and ratio > 1.01 else b
+            if est <= later_room[d["server"]]:
+                return d["server"], est, "later"
+        return None
+
     steps = []
-    for r in big:
-        b = r["bytes"]
-        found = [f"{r['person']}'s folders on {r['server']}:{r['path']} take {size(b)}"
-                 + (f", {size(r['unchanged_bytes'])} of it unchanged for {r.get('unchanged_days') or out.get('days')} days."
-                    if r.get("unchanged_bytes") else ".")]
-        est = {}
+    for (server, path), rows in places:
+        rows.sort(key=lambda r: -(r["bytes"] or 0))
+        total = sum(r["bytes"] or 0 for r in rows)
+        reduced = any(left[d["server"]] < d["available_bytes"] for d in devices)
+        found = [f"{len(rows)} of your lab's people {'has' if len(rows) == 1 else 'have'} {size(s['big_bytes'])} or "
+                 f"more on {server}:{path}, {size(total)} in all."]
+        placed, placed_bytes, hows, last = 0, 0, [], None
+        for r in rows[:s["big_folders"]]:
+            b = r["bytes"]
+            got = fit(b)
+            line = f"{r['person']}: {size(b)}"
+            if r.get("unchanged_bytes"):
+                line += f" ({size(r['unchanged_bytes'])} unchanged for {r.get('unchanged_days') or out.get('days')} days)"
+            x = r.get("repeats") or {}
+            if x.get("extra_bytes"):
+                line += f", {size(x['extra_bytes'])} of it extra copies"
+            if got:
+                dev, takes, how = got
+                left[dev] = max(0, left[dev] - takes)
+                later_room[dev] = max(0, later_room[dev] - takes)
+                placed += 1
+                placed_bytes += b
+                hows.append(how)
+                last = {"whole": f"It fits on {dev}.",
+                        "compressed": f"It may fit on {dev} once compressed (about {size(takes)}).",
+                        "later": f"It fits on {dev} once the older copy there is retired (about {size(takes)})."}[how]
+                line += {"whole": f"; it fits on {dev}.",
+                         "compressed": f"; it may fit on {dev} once compressed (about {size(takes)}).",
+                         "later": f"; it fits on {dev} once the older copy there is retired (about {size(takes)})."}[how]
+            else:
+                line += "; no room for it on your lab's storage now."
+            found.append(line)
+        more = rows[s["big_folders"]:]
+        if more:
+            found.append(f"And {len(more)} more, {size(sum(r['bytes'] or 0 for r in more))}: not placed here.")
         for d in devices:
             n, ratio = d["server"], ratios.get(d["server"])
-            est[n] = b / ratio if ratio and ratio > 1.01 else b
-            line = f"{n}: {size(left[n])} of room" + (" left after the steps above" if left[n] < d["available_bytes"]
-                                                      else "")
+            line = f"{n}: {size(d['available_bytes'])} of room"
             if ratio and ratio > 1.01:
-                line += (f"; your lab's data there takes {ratio:.2f} times less space than its size (compression), "
-                         f"so this might take about {size(est[n])}")
+                line += (f"; your lab's data there takes {ratio:.2f} times less space than its size (compression)")
             found.append(line + ".")
-        order = sorted(devices, key=lambda d: -left[d["server"]])
-        whole = [d["server"] for d in order if b <= left[d["server"]]]
-        maybe = [d["server"] for d in order if est[d["server"]] <= left[d["server"]]]
-        later = [d["server"] for d in order if est[d["server"]] <= later_room[d["server"]]]
-        x = r.get("repeats") or {}
-        if x.get("extra_bytes"):
-            found.append(f"{size(x['extra_bytes'])} of it is extra copies of the same files: sharing them on "
-                         f"{r['server']} frees room there, but a copy to a NAS takes their full size again.")
-        took = None
-        if whole:
-            summary, took = f"It fits whole on {whole[0]}.", (whole[0], b)
-        elif maybe:
-            summary, took = (f"It may fit on {maybe[0]} once compressed, as your lab's data there is (about "
-                             f"{size(est[maybe[0]])}); if not, split it folder by folder."), (maybe[0], est[maybe[0]])
-        elif later:
-            summary, took = (f"It fits on {later[0]} once the older copy there is retired (the step above), "
-                             f"compressed as your lab's data there is."), (later[0], est[later[0]])
+        listed = len(rows[:s["big_folders"]])
+        iffy = sum(1 for h in hows if h != "whole")
+        if listed == 1 and placed:
+            summary = last
+        elif placed:
+            who = f"{'All' if placed == listed else placed} of the {listed}"
+            if iffy == placed:
+                head = f"{who} could go on your lab's storage only once compressed or once an older copy is retired"
+            elif iffy:
+                head = (f"{who} could go on your lab's storage, {iffy} of them only once compressed or once an "
+                        "older copy is retired")
+            else:
+                head = f"{who} could go on your lab's storage"
+            summary = (f"{head} ({size(placed_bytes)})"
+                       + ("." if placed == listed else "; for the others, make room first or split them folder by folder."))
         else:
-            total = sum(left.values())
-            after = " after the steps above" if any(left[d["server"]] < d["available_bytes"] for d in devices) else ""
-            summary = ("It fits on no single device now; split it folder by folder between them "
-                       f"({size(total)} of room in all{after})." if total >= b else
-                       f"Your lab's storage has {size(total)} of room in all{after}: not enough for it now.")
-        if took:
-            left[took[0]] = max(0, left[took[0]] - took[1])
-            later_room[took[0]] = max(0, later_room[took[0]] - took[1])
+            summary = ("None of them fits on your lab's storage now" + (" after the steps above" if reduced else "")
+                       + ": make room first, or split them folder by folder.")
+        x_all = sum((r.get("repeats") or {}).get("extra_bytes", 0) for r in rows)
+        if x_all:
+            found.append(f"{size(x_all)} of these are extra copies of the same files: sharing them on {server} frees "
+                         "room there, but a copy to a NAS takes their full size again.")
         todo = [
             {"title": "Pick where each folder goes", "where": "This page: Data in shared places, open "
-             f"{r['server']}:{r['path']}, then Move to… on {r['person']}'s line.", "commands": [],
+             f"{server}:{path}, then Move to… on each person's line.", "commands": [],
              "changes": "adds a nightly copy",
              "note": "Goes to sets each folder's NAS. Move to… lists the nightly NAS copies set up for your lab: "
                      "if the one you want isn't there, research computing sets it up first."},
-            {"title": "Let the nightly copy bring it over", "where": "This page shows each night's copy.",
+            {"title": "Let the nightly copy bring them over", "where": "This page shows each night's copy.",
              "commands": [], "changes": "adds files on the NAS",
              "note": "Many terabytes take several nights the first time; after that, only what changed."},
-            {"title": f"Then free its space on {r['server']}", "where": f"On {r['server']}, once a night has copied "
-             "it whole and this page says the copy matches.", "commands": [],
-             "changes": f"can't be undone on {r['server']}",
+            {"title": f"Then free their space on {server}", "where": f"On {server}, once a night has copied a "
+             "folder whole and this page says the copy matches.", "commands": [],
+             "changes": f"can't be undone on {server}",
              "note": "The NAS copy keeps everything (a copy never removes on the NAS); its snapshots keep earlier "
                      "versions. The folder's owner removes it, or research computing does."},
         ]
+        when = min((r.get("scanned_at") for r in rows if r.get("scanned_at")), default=None)
         reached = [
-            f"The folder sizes are from the storage scan of {day(r.get('scanned_at'))}.",
+            f"The folder sizes are from the storage scans of {server}:{path} (the oldest of them {day(when)}).",
             "Each device's room and compression are ZFS's own figures from its latest storage reading: its "
             "datasets' data before compression over the space it takes, for your lab's own data there (not "
             "its copies of other servers).",
-            "The steps share the room: what an earlier step would take is counted as gone for the later ones.",
+            "Folders are placed biggest first, and share the room: what one would take is gone for the next, here "
+            "and in the steps after.",
         ]
-        steps.append({"kind": "room", "id": f"room:{r['server']}:{r['path']}:{r['person']}",
-                      "title": f"Where {r['person']}'s {size(b)} on {r['server']}:{r['path']} could go",
-                      "short": f"Find room for {r['person']}'s folders on {r['server']}:{r['path']}",
-                      "gain": f"{size(b)} on {r['server']}, once copied",
-                      "frees": b, "frees_where": f"{r['server']}:{r['path']}",
-                      "risk": f"Adds a copy first; the space on {r['server']} is freed only when you remove it.",
+        steps.append({"kind": "room", "id": f"room:{server}:{path}",
+                      "title": f"Where your lab's big folders on {server}:{path} could go",
+                      "short": f"Find room for your lab's big folders on {server}:{path}",
+                      "gain": f"{size(total)} on {server}, once copied",
+                      "frees": total, "frees_where": f"{server}:{path}",
+                      "risk": f"Adds a copy first; the space on {server} is freed only when you remove it.",
                       "summary": summary, "found": found, "todo": todo, "reached": reached,
-                      "as_of": r.get("scanned_at"), "stale": None})
+                      "as_of": when, "stale": None})
     return steps
 
 

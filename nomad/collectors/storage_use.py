@@ -288,7 +288,9 @@ def parse_repeats(text: str) -> dict:
                 v = t.get(k)
                 row[k] = int(v) if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
             tops.append(row)
-        places.append({"path": p["path"], "tops": tops})
+        places.append({"path": p["path"], "tops": tops,
+                       # 1.97.2: each place says whether its filesystem shares blocks
+                       "sharing": bool(p["sharing"]) if isinstance(p.get("sharing"), bool) else None})
     def where(k):                          # 1.97.0: an absolute path of plain characters, or nothing
         v = doc.get(k)
         return v if isinstance(v, str) and v.startswith("/") and not any(c in v for c in _PATH_BAD) else None
@@ -828,12 +830,13 @@ class StorageUseCollector(BaseCollector):
         doc = d["doc"]
         rows = []
         for place in doc["places"]:
+            shares = place["sharing"] if place.get("sharing") is not None else doc.get("sharing")
             for t in place["tops"]:
                 owner = self._uid_name(t.get("uid"), naming, floor) if t.get("uid") is not None else None
                 rows.append((doc["finished"] or doc["started"], d["server"], place["path"], t["top"], t.get("uid"),
                              owner, t.get("groups"), t.get("extra_files"), t.get("extra_bytes"), t.get("files"),
                              t.get("bytes"), t.get("read_bytes"), int(bool(t.get("complete"))), t.get("why"),
-                             int(bool(doc.get("sharing"))), doc.get("min_size"), doc.get("script"), doc.get("out"),
+                             int(bool(shares)), doc.get("min_size"), doc.get("script"), doc.get("out"),
                              doc.get("python")))
         conn.executemany(
             "INSERT INTO storage_repeats (measured_at, server, path, top, top_uid, top_owner, groups, extra_files, "

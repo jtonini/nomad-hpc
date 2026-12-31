@@ -233,9 +233,10 @@ def test_the_demo_gives_its_pi_a_plan_with_each_kind_of_step(tmp_path):
     assert cmds[-1] == "zfs destroy vault/old-backup" and old["todo"][-1]["changes"] == "can't be undone"
     assert old["todo"][-2]["changes"] == "can be undone"
     assert any("file names never leave the NAS" in x for x in old["reached"])
-    # the room is shared: the second big folder doesn't count what the first would take
+    # 1.97.2: one room step a shared place, each big folder placed; the room is shared between them
     room = [s for s in plan["steps"] if s["kind"] == "room"]
     assert "nas-03" in room[0]["summary"] and "3.7 TB" in room[0]["summary"]
-    assert any("left after the steps above" in f for f in room[1]["found"])
+    assert len({s["frees_where"] for s in room}) == len(room) >= 2
+    assert any("no room for it on your lab's storage now" in f for s in room for f in s["found"])
     # the cards: the archive's older copy counted apart from the lab's own
     assert devices["nas-03"]["in_copies"] == [{"of": "demo-cluster", "bytes": 1100 * 10**9}]
