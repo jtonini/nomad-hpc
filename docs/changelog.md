@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.97.0 (December 2026)
+
+- **A plan for a lab's storage.** My lab > Storage opens with what
+  NØMAÐ's own checks found and what the lab's PI or research assistant can
+  do about it by hand: each step with its findings, numbered instructions
+  (where each runs, which login, the exact commands), what each changes
+  (read only, changes no file, adds files, can be undone, can't be undone)
+  and how NØMAÐ reached it. Three kinds: repeated files on a cluster's
+  storage to share, an older backup copy to retire after keeping what only
+  it holds, and where the lab's biggest folders could go. Nothing runs by
+  itself.
+- **Comparing copies of one server.** `nomad-copycheck.py` (`nomad storage
+  script --copycheck`) lists each backup copy on a NAS file by file with no
+  names (a keyed fingerprint of each path, its size and date); the
+  `storage_use` collector compares copies of the same server and says, for
+  each, what would be lost with it (`storage_copy_checks`). Its `keep`
+  copies just what only one copy holds, then checks every file.
+- **Sharing repeated files' space.** `nomad-repeats.py share` (a dry run
+  without `--do`) has the kernel compare each extra copy with the one kept
+  and share their blocks, changing no file.
+- **ZFS figures**: the storage scan reads each dataset's data before
+  compression and what its snapshots keep (a ZFS without them gives the old
+  figures).
+- **A lab's storage card says its own data apart** from its people's files
+  inside copies of another server kept there.
+
 ## v1.96.0 (December 2026)
 
 - **Repeated files.** `nomad-repeats.py` (`nomad storage script

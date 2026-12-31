@@ -31,8 +31,17 @@ people's folders: names, or groups (a lab's, lab1$: every member's, past
 members' too while they are in it);
 --sharing says the filesystem can share the blocks of identical files
 (XFS made with reflink=1, Btrfs): the page then says what sharing them
-would free. Standard library only, Python 3.6 or later (a storage server's
-own Python).
+would free.
+
+    python3 nomad-repeats.py share --place /scratch --top FOLDER --out DIR [--do]
+
+share (1.97.0) makes the repeats a scan found in FOLDER share their blocks:
+each extra copy is handed to the kernel with the one kept (FIDEDUPERANGE),
+which compares them byte for byte and shares only what is the same. Nothing
+is deleted, moved or renamed; names, owners, permissions and times stay; a
+copy changed later gets its own blocks again. Without --do it only counts
+what it would share. It runs as the folder's owner, at the lowest priority.
+Standard library only, Python 3.6 or later (a storage server's own Python).
 """
 import argparse
 import grp
@@ -265,7 +274,7 @@ def run_top(place, top, uid, min_size, store, as_owner):
     # be able to read this account's files.
     me = [sys.executable, "-I", "-c", _SOURCE, "one", os.path.join(place, top), "--min-size", str(min_size)]
     if as_owner and uid != os.geteuid():
-        me = ["sudo", "-n", "-u", "#%d" % uid] + me
+        me = ["sudo", "-n", "-u", f"#{uid}"] + me
     nice = ["nice", "-n", "19"] + (["ionice", "-c", "3"] if _have("ionice") else [])
     p = subprocess.Popen(nice + me, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          universal_newlines=True, cwd="/")
@@ -306,11 +315,144 @@ def run_top(place, top, uid, min_size, store, as_owner):
     elif sums.get("error"):
         why = str(sums["error"])[:200]
     elif sums.get("unreadable"):
-        why = "%d file(s) or folder(s) couldn't be read" % sums["unreadable"]
+        why = f"{sums['unreadable']} file(s) or folder(s) couldn't be read"
     return {"top": top, "uid": uid, "owner": owner_name(uid), "groups": groups, "extra_files": extra_files,
             "extra_bytes": extra_bytes, "files": (sums or {}).get("files"), "bytes": (sums or {}).get("bytes"),
             "read_bytes": (sums or {}).get("read_bytes"), "atime_not_kept": (sums or {}).get("atime_not_kept"),
             "complete": bool(complete), "why": why}
+
+
+FIDEDUPERANGE = 0xC0189436          # _IOWR(0x94, 54, struct file_dedupe_range), 24 bytes
+DEDUPE_CHUNK = 128 << 20            # one request at a time (the kernel caps one at 1 GiB)
+
+
+def _share_pair(keep, copy, size):
+    """(bytes shared, how it went) for one extra copy and the one kept."""
+    import errno
+    import fcntl
+    import struct
+    head, info = struct.Struct("=QQHHI"), struct.Struct("=qQQiI")
+    fa = os.open(keep, os.O_RDONLY | os.O_NOFOLLOW | NOATIME)
+    try:
+        try:
+            fb = os.open(copy, os.O_RDWR | os.O_NOFOLLOW | NOATIME)
+        except OSError as e:
+            if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+            fb = os.open(copy, os.O_RDONLY | os.O_NOFOLLOW | NOATIME)
+        try:
+            off = done = 0
+            while off < size:
+                n = min(DEDUPE_CHUNK, size - off)
+                buf = bytearray(head.pack(off, n, 1, 0, 0) + info.pack(fb, off, 0, 0, 0))
+                fcntl.ioctl(fa, FIDEDUPERANGE, buf, True)
+                _fd, _off, got, status, _r = info.unpack_from(buf, head.size)
+                if status == 1:
+                    return done, "changed since the scan"
+                if status < 0:
+                    return done, "refused: " + os.strerror(-status)
+                if got <= 0:
+                    return done, "nothing shared"
+                done += got
+                off += got
+            return done, "shared"
+        finally:
+            os.close(fb)
+    finally:
+        os.close(fa)
+
+
+def share_one(top, do, lines, out):
+    """As the folder's owner: each group (JSON lines {s, files}) handed to
+    the kernel, or (without do) only checked to still be there; a line of
+    counts at the end, no names."""
+    tally = {}
+
+    def count(what, n, size):
+        c = tally.setdefault(what, [0, 0])
+        c[0] += n
+        c[1] += size
+
+    for line in lines:
+        try:
+            g = json.loads(line)
+            size, inodes = int(g["s"]), [x[0] for x in g["files"] if x]
+        except (ValueError, KeyError, TypeError, IndexError):
+            continue
+        keep, copies = os.path.join(top, inodes[0]), [os.path.join(top, x) for x in inodes[1:]]
+        try:
+            st = os.lstat(keep)
+        except OSError:
+            count("the one kept is gone or unreadable", len(copies), size * len(copies))
+            continue
+        if not stat.S_ISREG(st.st_mode) or st.st_size != size:
+            count("the one kept changed since the scan", len(copies), size * len(copies))
+            continue
+        for c in copies:
+            try:
+                cs = os.lstat(c)
+            except OSError:
+                count("gone since the scan", 1, size)
+                continue
+            if not stat.S_ISREG(cs.st_mode) or cs.st_size != size:
+                count("changed since the scan", 1, size)
+                continue
+            if cs.st_dev != st.st_dev:
+                count("on another filesystem", 1, size)
+                continue
+            if not do:
+                count("would be shared", 1, size)
+                continue
+            try:
+                got, how = _share_pair(keep, c, size)
+            except OSError as e:
+                got, how = 0, "refused: " + (e.strerror or str(e))
+            count(how, 1, got if how == "shared" else size)
+    out.write(json.dumps({"t": "share", "tally": tally}) + "\n")
+
+
+def share(args):
+    place, store = os.path.abspath(args.place), os.path.join(args.out, ".repeats")
+    total = {}
+    for top in args.top:
+        if "/" in top or top in (".", ".."):
+            print(f"nomad-repeats: {top!r} isn't a top folder's name")
+            return 2
+        path = os.path.join(place, top)
+        try:
+            uid = os.lstat(path).st_uid
+            with open(os.path.join(store, _key(place, top) + ".groups")) as f:
+                lines = f.read()
+        except OSError as e:
+            print(f"nomad-repeats: {top}: {e.strerror or e} (has a scan read it?)")
+            return 1
+        me = [sys.executable, "-I", "-c", _SOURCE, "share-one", path] + (["--do"] if args.do else [])
+        if uid != os.geteuid():
+            me = ["sudo", "-n", "-u", f"#{uid}"] + me
+        nice = ["nice", "-n", "19"] + (["ionice", "-c", "3"] if _have("ionice") else [])
+        # (spelled out: Python 3.6 has no shortcut for these)
+        r = subprocess.run(nice + me, input=lines, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # noqa: UP022
+                           universal_newlines=True, cwd="/")  # noqa: UP021
+        got = None
+        for line in r.stdout.splitlines():
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("t") == "share":
+                got = d["tally"]
+        if got is None:
+            print(f"nomad-repeats: {top}: " + ((r.stderr.strip().splitlines() or ["no answer"])[-1][:200]))
+            return 1
+        for k, (n, b) in got.items():
+            c = total.setdefault(k, [0, 0])
+            c[0] += n
+            c[1] += b
+    for k, (n, b) in sorted(total.items()):
+        print(f"  {k}: {n:,} files, {b / 1e9:,.1f} GB")
+    if not args.do:
+        print("A dry run: nothing shared. Run again with --do to share them.")
+    return 0
 
 
 def _have(tool):
@@ -333,7 +475,7 @@ def scan(args):
         tops = []
         for top, uid in found:
             # how far it has gone, without names (for a look while it runs)
-            _write(os.path.join(store, "progress"), "%s %d %d\n" % (started, done, total))
+            _write(os.path.join(store, "progress"), f"{started} {done} {total}\n")
             done += 1
             if deadline and time.time() > deadline:
                 tops.append({"top": top, "uid": uid, "owner": owner_name(uid), "complete": False,
@@ -341,15 +483,17 @@ def scan(args):
                 continue
             tops.append(run_top(place, top, uid, args.min_size, store, os.geteuid() != 0))
         places.append({"path": place, "tops": tops})
-    _write(os.path.join(store, "progress"), "%s %d %d done\n" % (started, done, total))
+    _write(os.path.join(store, "progress"), f"{started} {done} {total} done\n")
     doc = {"nomad_repeats": VERSION, "server": args.server or os.uname()[1].split(".")[0], "started": started,
            "finished": time.strftime("%Y-%m-%dT%H:%M:%S"), "min_size": args.min_size, "sharing": bool(args.sharing),
-           "people": bool(spec), "places": places}
+           "people": bool(spec), "places": places,
+           # 1.97.0: where it ran from, for the steps a lab's storage plan gives
+           "script": os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else None,
+           "python": sys.executable, "out": os.path.abspath(args.out)}
     _write(os.path.join(args.out, "repeats.json"), json.dumps(doc, indent=1, sort_keys=True) + "\n", 0o640)
     n = sum(1 for p in places for t in p["tops"])
     extra = sum(t.get("extra_bytes") or 0 for p in places for t in p["tops"])
-    print("nomad-repeats: %d folder(s), %.1f GB of extra copies; %s" % (n, extra / 1e9,
-                                                                       os.path.join(args.out, "repeats.json")))
+    print(f"nomad-repeats: {n} folder(s), {extra / 1e9:.1f} GB of extra copies; {os.path.join(args.out, 'repeats.json')}")
     return 0
 
 
@@ -367,6 +511,14 @@ def main(argv=None):
     s.add_argument("--max-hours", type=float, default=0, help="start no new folder after this long")
     s.add_argument("--server", help="the server's name as nomad's scans give it (default: this host's)")
     s.add_argument("--min-uid", type=int, default=1000, help="people's accounts start here (default 1000)")
+    h = sub.add_parser("share", help="make one folder's repeats share their blocks (a dry run without --do)")
+    h.add_argument("--place", required=True, help="the folder of people's folders the scan read (/scratch)")
+    h.add_argument("--top", action="append", required=True, help="a top folder (its name), the scan's")
+    h.add_argument("--out", required=True, help="the scan's --out (its .repeats folder)")
+    h.add_argument("--do", action="store_true", help="share them (without it: count only)")
+    so = sub.add_parser("share-one", help=argparse.SUPPRESS)
+    so.add_argument("top")
+    so.add_argument("--do", action="store_true")
     o = sub.add_parser("one", help=argparse.SUPPRESS)
     o.add_argument("top")
     o.add_argument("--min-size", type=int, default=1 << 20)
@@ -383,6 +535,11 @@ def main(argv=None):
         return 0
     if args.cmd == "scan":
         return scan(args)
+    if args.cmd == "share":
+        return share(args)
+    if args.cmd == "share-one":
+        share_one(args.top, args.do, sys.stdin, sys.stdout)
+        return 0
     ap.print_help()
     return 2
 

@@ -455,7 +455,11 @@ as a whole (`nomad lab add-nas`), one card each: its room ("2.0 TB free of
 on it each night (a NAS copy, a nightly rsync copy named "NAS: what"), with
 the last night. These are where the lab keeps its data for the long term:
 they are never offered for cleaning. A place there that is a copy of
-another (`copies` in its scan) still counts on its card.
+another (`copies` in its scan) still counts on its card, said apart from the
+lab's own (1.97.0): "Your lab's people hold 51.6 TB of their own here (12
+people), and 79.5 TB in the copies of nas0 kept here (backups of their files
+there)". Those files are the same people's files held twice (a backup of a
+shared home, say), not more of the lab's data.
 
 The people are the lab's members now, and anyone the lab check says was in
 the lab: still there, or has left (their data stays where they left it,
@@ -791,6 +795,25 @@ their space would free where `--sharing` was given: research computing
 staff can share it, when the folder's owner agrees. Nothing is changed by
 the scan.
 
+### Sharing their space (1.97.0)
+
+Where the filesystem can share blocks, `share` frees the extra copies'
+space without changing a file:
+
+```
+python3 nomad-repeats.py share --place /scratch --top ann --out /var/lib/nomad-storage
+python3 nomad-repeats.py share --place /scratch --top ann --out /var/lib/nomad-storage --do
+```
+
+Without `--do` it only counts what it would share. With it, each extra
+copy the scan found in the folder is handed to the kernel with the one kept
+(`FIDEDUPERANGE`), which compares them byte for byte and shares only what
+is the same: nothing is deleted, moved or renamed; names, owners,
+permissions and dates stay; a copy changed later gets its own blocks again.
+A copy changed or gone since the scan is skipped and counted. It runs as
+the folder's owner (as root, or through `sudo -u`), at the lowest priority,
+and reads each pair of files again, so it takes about as long as the scan.
+
 ### Copying from a lab's workstation, too (1.88.0)
 
 A lab's data isn't always on a cluster: a lab's own workstation, with its
@@ -1058,6 +1081,84 @@ storage_link = "https://nomad.example.edu/storage"           # a person's storag
 The cases are kept in lab_check.db, beside combined.db (the nomad account's),
 each change in its log.
 
+## Comparing copies of one server (1.97.0)
+
+A lab's NAS may hold two copies of the same server: one kept up to date,
+and an older one nobody updates any more. To know whether the older one
+can go, NØMAÐ compares them file by file with `nomad-copycheck.py`, run as
+root on each NAS from its cron (weekly):
+
+```
+nomad storage script --copycheck > nomad-copycheck.py
+python3 nomad-copycheck.py key > copycheck.key        # once; the same key on every NAS compared
+python3 nomad-copycheck.py manifest --place /mnt/pool/home-copy --out /mnt/pool/nomad-storage/out \
+    --key-file copycheck.key
+```
+
+- It reads only names, sizes and dates (no file is opened), at the lowest
+  priority, and writes **no file names**: each file is a fingerprint of
+  its path (BLAKE2b keyed with the shared key), one of its top folder, its
+  size and its last change.
+- It writes `copies.json` in `--out`, beside `scan.txt`, and each place's
+  list in `copies/`. The `storage_use` collector reads `copies.json` with
+  the other files, fetches a list only when it is new, and compares the
+  places that hold copies of the same thing (`copies` or `copy_of` in
+  their sources) when one of them changed: for each copy, how many of its
+  files the others have too (the same path and size), have with another
+  size, have older, or don't have at all. Counts only, in
+  `storage_copy_checks`.
+- `keep` works out again, on the NAS, what only one copy holds, and with
+  `--do` copies just that into another folder (rsync: owners, permissions,
+  dates and hard links kept), then checks every file. It never changes or
+  removes anything in `--place`:
+
+```
+python3 nomad-copycheck.py keep --place /mnt/pool/home-copy --against from-other.list \
+    --to /mnt/pool/kept-from-home-copy --key-file copycheck.key
+```
+
+## A plan for a lab's storage (1.97.0)
+
+My lab > Storage opens with **A plan for your lab's storage**, for the
+lab's PI and research assistants: what NØMAÐ's own checks found, and what
+they can do about it by hand, step by step. Nothing in it runs by itself.
+Each step has:
+
+- **What NØMAÐ found**: the counts, sizes and dates behind it;
+- **What to do, by hand**: numbered, each with where it runs and which
+  login it needs, the exact commands (with that server's own paths, ready
+  to copy), and a tag for what it changes: read only, changes no file,
+  adds files, can be undone, can't be undone;
+- **How NØMAÐ reached this**: which checks, when, and how they count.
+
+Three kinds of step, from the checks above:
+
+1. **Repeated files on a cluster's storage**, where its filesystem can
+   share blocks: `nomad-repeats.py share`, first counting, then sharing.
+2. **An older copy on the lab's own storage** (its newest change more than
+   30 days before another copy of the same thing): keep what only it holds
+   in a new dataset with compression on, check it, set the older copy
+   aside read-only for a while (`set_aside_days`), then retire it. Only the
+   last step can't be undone, and it comes after the copy says CHECK OK.
+3. **Where the lab's biggest folders on shared storage could go**: each
+   device's room, and how much the lab's data there shrinks (ZFS's data
+   before compression over the space it takes: the storage scan reads
+   `logicalreferenced` and `usedbysnapshots` too). The steps share the
+   room: what one would take is gone for the next. Move to… does the
+   copying; the space on the cluster is freed only when someone removes it.
+
+A check older than `stale_days` is said to be, and the step's first
+by-hand command makes it fresh. Settings, all optional:
+
+```
+[storage.plan]
+set_aside_days = 30        # an older copy stays read-only this long before it goes
+stale_days = 14
+repeats_min_gb = 50        # a place's repeats worth a step
+big_folder_tb = 1.0        # a line this big or bigger gets a "where it could go" step
+big_folders = 3
+```
+
 ## Tables
 
 | Table | Holds |
@@ -1065,7 +1166,9 @@ each change in its log.
 | `storage_reports` | each file read: server, usage or scan, when its run started and finished, who ran it, `copy_of`, `copies` (per path), how numbered owners were named (`naming`: local, same or none); for a scan, the folders left out as other paths (`nested`), those holding another path (`contains`), how many were measured short (`short_tops`), and with `-O` (`scan_as` owner) those kept from earlier nights (`carried`) and those not measured |
 | `storage_paths` | each path's filesystem, size and use, what the counts cover, at each reading |
 | `storage_owners` | each owner's space on each path (and ZFS dataset), quotas, at each reading |
-| `storage_datasets` | ZFS filesystems under each path: use, quota, refquota |
+| `storage_datasets` | ZFS filesystems under each path: use, quota, refquota; 1.97.0: data before compression (`logical_bytes`), what snapshots keep (`snapshot_bytes`) |
+| `storage_repeats` | each top folder's repeated files (1.96.0): groups, extra copies and their bytes, whether its filesystem can share blocks; 1.97.0: where the scan ran from |
+| `storage_copy_checks` | each copy compared file by file with the other copies of the same server (1.97.0): files the others have too, with another size, older, or not at all; counts only |
 | `storage_tops` | each scan of a top folder: owner, size, files, older than the two ages, whether it finished (and if not, why: `why_short`, time or unreadable), what it couldn't read, when |
 | `storage_folders` | the latest scan of each top folder's folders |
 | `storage_reads` | each read, and what it found (working state, not copied to the hub) |

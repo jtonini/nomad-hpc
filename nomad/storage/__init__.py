@@ -115,6 +115,8 @@ class Dataset:
     quota_bytes: int | None
     refquota_bytes: int | None
     referenced_bytes: int | None
+    logical_bytes: int | None = None     # 1.97.0: its data before compression (logicalreferenced)
+    snapshot_bytes: int | None = None    # 1.97.0: what its snapshots keep beyond it (usedbysnapshots)
 
 
 @dataclass
@@ -354,7 +356,9 @@ def parse(text: str) -> Report:
                                         mountpoint=None if f[1] in ("-", "none", "legacy") else f[1],
                                         used_bytes=_size(f[2]), available_bytes=_size(f[3]),
                                         quota_bytes=_quota(f[4]), refquota_bytes=_quota(f[5]),
-                                        referenced_bytes=_size(f[6])))
+                                        referenced_bytes=_size(f[6]),
+                                        logical_bytes=_size(f[7]) if len(f) > 7 else None,
+                                        snapshot_bytes=_size(f[8]) if len(f) > 8 else None))
         elif section in ("#zfs-users", "#zfs-groups") and len(f) >= 3 and cur_path is not None:
             used = _size(f[2])
             if used is None:

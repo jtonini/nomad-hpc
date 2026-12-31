@@ -20,7 +20,7 @@ import { nextSort, sortRows } from '@/lib/sort'
 import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
-import { deviceWords, leftWords, notReached, placeTable, repeatWords, summary } from '@/lib/labCleanup'
+import { changeTone, deviceWords, leftWords, notReached, placeTable, repeatWords, summary } from '@/lib/labCleanup'
 import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
@@ -1017,6 +1017,7 @@ export function LabCleanup() {
   const ownRows = (data?.rows || []).filter((r) => r.own)
   return (
     <>
+      {data?.plan && <StoragePlan plan={data.plan} />}
       <Section title="Data in shared places" extra={<Units binary={binary} setBinary={setBinary} />}
                help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Move to… copies someone's folders to your lab's own storage (it stays here too). Nothing here removes a file.">
         {loading && !data && <Loading />}
@@ -1092,6 +1093,85 @@ export function LabCleanup() {
         </Section>
       )}
     </>
+  )
+}
+
+// My lab > Storage (1.97.0): what NØMAÐ suggests for the lab's storage,
+// step by step: what it found, what to do by hand (with the commands, and
+// where each runs), what each step changes, and how NØMAÐ reached it.
+// Nothing here runs by itself.
+const TONE = {
+  safe: 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300',
+  adds: 'border-border text-muted-foreground',
+  undo: 'border-sky-500/40 text-sky-700 dark:text-sky-300',
+  final: 'border-destructive/60 text-destructive font-semibold',
+}
+
+function ChangeTag({ changes }) {
+  if (!changes) return null
+  return <span className={cn('ml-1 inline-block rounded border px-1.5 text-[11px]', TONE[changeTone(changes)])}>{changes}</span>
+}
+
+function StoragePlan({ plan }) {
+  const steps = plan.steps || []
+  if (!steps.length && !plan.none && !plan.error) return null
+  return (
+    <Section title="A plan for your lab's storage"
+             help="What NØMAÐ's own checks found, and what you or your research assistant can do about it, step by step, with how NØMAÐ reached it. Nothing here runs by itself: each step says what it changes.">
+      {plan.error && <p className="text-sm text-muted-foreground">{plan.error}</p>}
+      {plan.none && <p className="text-sm text-muted-foreground">{plan.none}</p>}
+      {steps.length > 0 && (
+        <div className="space-y-2">
+          {steps.map((st) => <PlanStep key={st.id} step={st} />)}
+        </div>
+      )}
+    </Section>
+  )
+}
+
+function PlanStep({ step }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="rounded-md border border-border p-3">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2 text-left">
+        <ChevronRight className={cn('mt-0.5 h-4 w-4 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+        <span className="flex-1 space-y-0.5">
+          <span className="block text-sm font-semibold">{step.n}. {step.title}</span>
+          <span className="block text-xs text-muted-foreground">{step.summary}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-3 pl-6 text-xs">
+          <p className="font-medium">{step.risk}</p>
+          {step.stale && (
+            <p className="flex items-start gap-1 text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{step.stale}
+            </p>
+          )}
+          <div className="space-y-1">
+            <h4 className="font-semibold">What NØMAÐ found</h4>
+            <ul className="list-disc space-y-0.5 pl-4">{step.found.map((f) => <li key={f}>{f}</li>)}</ul>
+          </div>
+          <div className="space-y-1">
+            <h4 className="font-semibold">What to do, by hand</h4>
+            <ol className="list-decimal space-y-2 pl-4">
+              {step.todo.map((t) => (
+                <li key={t.title} className="space-y-1">
+                  <p><span className="font-medium">{t.title}</span><ChangeTag changes={t.changes} /></p>
+                  {t.where && <p className="text-muted-foreground">{t.where}</p>}
+                  {(t.commands || []).map((c) => <CommandLine key={c} text={c} />)}
+                  {t.note && <p className="text-muted-foreground">{t.note}</p>}
+                </li>
+              ))}
+            </ol>
+          </div>
+          <details>
+            <summary className="cursor-pointer font-semibold">How NØMAÐ reached this</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">{step.reached.map((r) => <li key={r}>{r}</li>)}</ul>
+          </details>
+        </div>
+      )}
+    </div>
   )
 }
 

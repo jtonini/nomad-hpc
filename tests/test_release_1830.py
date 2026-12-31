@@ -149,8 +149,11 @@ def test_one_paths_copies_dont_make_its_servers_other_paths_copies(made):
     assert by[("nas-02", "/data")]["copy_of"] is None
     assert (by[("nas-02", "/backup")]["copy_of"], by[("nas-02", "/backup")]["copy_of_path"]) == \
         ("demo-cluster", "/scratch/grace-lab")
-    assert grace["copies_bytes"] == by[("nas-02", "/backup")]["used_bytes"]
-    assert grace["total_bytes"] == sum(p["used_bytes"] for k, p in by.items() if k != ("nas-02", "/backup"))
+    # 1.97.0: the archive's older copy of the same folder is a copy too
+    copies = {k for k, p in by.items() if p["copy_of"]}
+    assert copies == {("nas-02", "/backup"), ("nas-03", "/old-backup")}
+    assert grace["copies_bytes"] == sum(by[k]["used_bytes"] for k in copies)
+    assert grace["total_bytes"] == sum(p["used_bytes"] for k, p in by.items() if k not in copies)
 
 
 def test_a_backup_of_a_lines_whole_path_covers_it(made):

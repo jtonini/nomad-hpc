@@ -233,7 +233,7 @@ FPF=
 FPOUT=
 STATE=scan.state
 cleanup() {
-    [ -n "$TMP" ] && rm -f "$TMP" "$TMP.ds"
+    [ -n "$TMP" ] && rm -f "$TMP" "$TMP.ds" "$TMP.zl"
     [ -n "$ERRF" ] && rm -f "$ERRF"
     [ -n "$CAND" ] && rm -f "$CAND" "$LIST" "$STATE.n"
     [ -n "$STATS" ] && rm -f "$STATS" "$DUE" "$OWN" "$AGG" "$WHO"
@@ -313,11 +313,16 @@ usage_of() {
             dsmnt=$("$ZFS" get -H -o value mountpoint "$ds" 2>/dev/null)
             [ "$dsmnt" = "$p" ] || emit "#covers	$(clean "$dsmnt")"
             emit "#datasets"
-            "$ZFS" list -H -p -o name,mountpoint,used,available,quota,refquota,referenced \
-                -r -t filesystem "$ds" 2>/dev/null \
-                | NOMAD_P="$p" NOMAD_DS="$ds" awk -F '\t' '
-                    $1 == ENVIRON["NOMAD_DS"] || $2 == ENVIRON["NOMAD_P"] ||
-                    index($2, ENVIRON["NOMAD_P"] "/") == 1' > "$TMP.ds"
+            # 1.97.0: with its data before compression and what its snapshots
+            # keep; a ZFS that knows neither gives the first seven as before.
+            "$ZFS" list -H -p -o name,mountpoint,used,available,quota,refquota,referenced,logicalreferenced,usedbysnapshots \
+                -r -t filesystem "$ds" > "$TMP.zl" 2>/dev/null \
+                || "$ZFS" list -H -p -o name,mountpoint,used,available,quota,refquota,referenced \
+                    -r -t filesystem "$ds" > "$TMP.zl" 2>/dev/null
+            NOMAD_P="$p" NOMAD_DS="$ds" awk -F '\t' '
+                $1 == ENVIRON["NOMAD_DS"] || $2 == ENVIRON["NOMAD_P"] ||
+                index($2, ENVIRON["NOMAD_P"] "/") == 1' < "$TMP.zl" > "$TMP.ds"
+            rm -f "$TMP.zl"
             cat "$TMP.ds" >> "$TMP"
             cut -f 1 "$TMP.ds" | while IFS= read -r d; do
                 emit "#zfs-users	$d"

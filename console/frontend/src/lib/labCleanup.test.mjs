@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ageWords, deviceWords, hasCopy, leftWords, placeName, placeTable, sharedPlaces, summary } from './labCleanup.js'
+import { ageWords, changeTone, deviceWords, hasCopy, leftWords, placeName, placeTable, sharedPlaces, summary } from './labCleanup.js'
 
 const D = {
   days: 365,
@@ -82,6 +82,12 @@ test('a lab storage device in words', () => {
   assert.deepEqual(w.copies, ['nas1: copies from hpc1:/scratch every night; last copied 2026-12-30.',
                               'nas1: shared home: copies from nas0:/home every night; last night had a problem (2026-12-30).'])
   assert.deepEqual(deviceWords({ server: 'x' }), { copies: [] })
+  // 1.97.0: files inside copies of another server (a shared home's backup) said apart
+  assert.equal(deviceWords({ lab_bytes: 131.1e12, own_bytes: 51.6e12, people: 40, in_copies: [{ of: 'nas0', bytes: 79.5e12 }] }).held,
+               "Your lab's people hold 51.6 TB of their own here (40 people), and 79.5 TB in the copies of nas0 kept here (backups of their files there).")
+  assert.equal(deviceWords({ lab_bytes: 3e12, own_bytes: 0, people: 1, in_copies: [{ of: 'nas0', bytes: 1e12 }, { of: 'nas9', bytes: 2e12 }] }).held,
+               "Your lab's people (1 person) have 1.0 TB in the copies of nas0 kept here (backups of their files there) and 2.0 TB in the copies of nas9 kept here (backups of their files there).")
+  assert.equal(deviceWords({ lab_bytes: 2e12, in_copies: [{ of: 'nas0', bytes: 0 }] }).held, "Your lab's people hold 2.0 TB here.")
   assert.equal(deviceWords({ available_bytes: 1e12 }).room, '1.0 TB free')
 })
 
@@ -114,4 +120,14 @@ test('repeated files: the summary, a line, and machines that did not answer', as
   assert.equal(summary({ ...d, rows: [{ ...d.rows[0], repeats: null }] }).repeats, undefined)
   assert.equal(notReached(["ws2: didn't answer in time"]), "A machine didn't answer just now: ws2 (didn't answer in time). A copy it has, if any, isn't listed here.")
   assert.equal(notReached([]), null)
+})
+
+test("a plan step's tag says how much it changes", () => {
+  assert.equal(changeTone('read only'), 'safe')
+  assert.equal(changeTone('changes no file'), 'safe')
+  assert.equal(changeTone('adds files'), 'adds')
+  assert.equal(changeTone('can be undone'), 'undo')
+  assert.equal(changeTone("can't be undone"), 'final')
+  assert.equal(changeTone("can't be undone on nas-01"), 'final')
+  assert.equal(changeTone(undefined), 'adds')
 })

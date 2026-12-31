@@ -148,6 +148,12 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     out["own_available_bytes"] = max(room) if room else None
     out["fits"] = (None if out["own_available_bytes"] is None or not out["shared_unchanged_bytes"]
                    else out["shared_unchanged_bytes"] <= out["own_available_bytes"])
+    # 1.97.0: what NØMAÐ suggests, step by step, and how it reached it.
+    try:
+        from nomad.storage import lab_plan
+        out["plan"] = lab_plan.plan(conn, out, config, now)
+    except Exception as e:                         # noqa: BLE001 -- the plan never takes the page down
+        out["plan"] = {"steps": [], "error": f"the plan couldn't be made: {type(e).__name__}"}
     return out
 
 
@@ -172,7 +178,9 @@ def _repeats_of(rep: dict, tops: list) -> dict | None:
             "groups": sum(x["groups"] for x in got), "measured_at": min(x["measured_at"] for x in got),
             "complete": all(x["complete"] for x in got) and len(got) == len(tops),
             "sharing": all(x["sharing"] for x in got),
-            "folders": {x["top"]: x["extra_bytes"] for x in got}}
+            "folders": {x["top"]: x["extra_bytes"] for x in got},
+            # 1.97.0: where the scan ran from, for the plan's by-hand steps
+            "where": {k: got[0].get(k) for k in ("script", "out_dir", "python")}}
 
 
 def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
@@ -180,12 +188,18 @@ def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
     most free on any of its paths: paths on one pool share it), how much the
     lab's people hold there, and the copies that land on it (a NAS copy is
     named by its NAS; a nightly rsync copy "NAS: what"), each with its last
-    night. Never offered for cleaning: the lab keeps data there."""
+    night. Never offered for cleaning: the lab keeps data there.
+
+    ``lab_bytes`` is all of it; ``own_bytes`` what is on its own places, and
+    ``in_copies`` what is inside its places that hold copies of another
+    server (a backup of a shared home, say), per server copied (1.97.0):
+    the same people's files, held twice, so the card says them apart."""
     from nomad.storage import views
     devices: dict[str, dict] = {}
     for o in out["own"]:
         d = devices.setdefault(o["server"], {"server": o["server"], "paths": [], "total_bytes": None,
-                                             "available_bytes": None, "lab_bytes": 0, "people": 0, "copies": []})
+                                             "available_bytes": None, "lab_bytes": 0, "own_bytes": 0,
+                                             "in_copies": [], "people": 0, "copies": []})
         d["paths"].append(o["path"])
         for k in ("total_bytes", "available_bytes"):
             if o.get(k) is not None and (d[k] is None or o[k] > d[k]):
@@ -194,13 +208,19 @@ def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
     for r in out["rows"]:
         if r["own"] and r["server"] in devices:
             devices[r["server"]]["lab_bytes"] += r["bytes"] or 0
+            devices[r["server"]]["own_bytes"] += r["bytes"] or 0
             seen.setdefault(r["server"], set()).add(r["person"])
+    copied: dict[str, dict[str, int]] = {}
     for o in out["own"]:
         if o.get("copy_of"):                       # the copy's folders: no line of their own
             for name, r in views.folders_by_owner(conn, o["server"], o["path"]).items():
                 if name in people:
                     devices[o["server"]]["lab_bytes"] += r["bytes"] or 0
+                    of = copied.setdefault(o["server"], {})
+                    of[o["copy_of"]] = of.get(o["copy_of"], 0) + (r["bytes"] or 0)
                     seen.setdefault(o["server"], set()).add(name)
+    for server, of in copied.items():
+        devices[server]["in_copies"] = [{"of": k, "bytes": v} for k, v in sorted(of.items()) if v > 0]
     for server, names in seen.items():
         devices[server]["people"] = len(names)
     try:

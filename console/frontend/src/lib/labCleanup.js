@@ -88,7 +88,19 @@ export function deviceWords(dev, binary = false, fmtDay = (t) => t) {
       : `${fmtSize(dev.available_bytes, binary)} free`
   }
   if (dev?.lab_bytes > 0) {
-    out.held = `Your lab's people hold ${fmtSize(dev.lab_bytes, binary)} here` + (dev.people ? ` (${dev.people} ${dev.people === 1 ? 'person' : 'people'}).` : '.')
+    // Files inside copies of another server (a backup of the shared home)
+    // are the same people's files held twice: said apart (1.97.0).
+    const inCopies = (dev.in_copies || []).filter((c) => c.bytes > 0)
+    const who = dev.people ? ` (${dev.people} ${dev.people === 1 ? 'person' : 'people'})` : ''
+    if (!inCopies.length) {
+      out.held = `Your lab's people hold ${fmtSize(dev.lab_bytes, binary)} here${who}.`
+    } else {
+      const copies = inCopies.map((c) => `${fmtSize(c.bytes, binary)} in the copies of ${c.of} kept here (backups of their files there)`)
+      const list = copies.length > 1 ? `${copies.slice(0, -1).join(', ')} and ${copies[copies.length - 1]}` : copies[0]
+      const own = dev.own_bytes ?? Math.max(0, dev.lab_bytes - inCopies.reduce((n, c) => n + c.bytes, 0))
+      out.held = own > 0 ? `Your lab's people hold ${fmtSize(own, binary)} of their own here${who}, and ${list}.`
+        : `Your lab's people${who} have ${list}.`
+    }
   }
   for (const c of dev?.copies || []) {
     const from = c.from ? ` from ${c.from}` : ''
@@ -128,4 +140,15 @@ export function notReached(problems) {
   })
   if (!out.length) return null
   return `${out.length === 1 ? 'A machine' : `${out.length} machines`} didn't answer just now: ${out.join('; ')}. A copy ${out.length === 1 ? 'it has' : 'they have'}, if any, isn't listed here.`
+}
+
+// A step of a lab's storage plan (1.97.0): how much what it does changes,
+// as a tone for its tag: "safe" (read only, changes no file), "adds" (adds
+// files or a copy), "undo" (can be undone), "final" (can't be undone).
+export function changeTone(changes) {
+  const c = String(changes || '').toLowerCase()
+  if (c.includes("can't be undone")) return 'final'
+  if (c.includes('can be undone')) return 'undo'
+  if (c === 'read only' || c.includes('changes no file')) return 'safe'
+  return 'adds'
 }

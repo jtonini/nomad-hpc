@@ -50,7 +50,9 @@ try:
     import grp
 except ImportError:                 # Windows: no Unix groups (1.86.0)
     grp = None
+import hashlib
 import json
+import os
 import logging
 try:
     import pwd
@@ -59,6 +61,7 @@ except ImportError:                 # Windows: no Unix accounts (1.86.0)
 import re
 import socket
 import shlex
+import shutil
 import sqlite3
 import subprocess
 from datetime import datetime, timedelta
@@ -155,7 +158,9 @@ CREATE TABLE IF NOT EXISTS storage_datasets (
     available_bytes INTEGER,
     quota_bytes INTEGER,
     refquota_bytes INTEGER,
-    referenced_bytes INTEGER
+    referenced_bytes INTEGER,
+    logical_bytes INTEGER,
+    snapshot_bytes INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_storage_datasets ON storage_datasets(server, path, timestamp);
 CREATE TABLE IF NOT EXISTS storage_tops (
@@ -220,9 +225,42 @@ CREATE TABLE IF NOT EXISTS storage_repeats (
     complete INTEGER,
     why TEXT,
     sharing INTEGER,
-    min_size INTEGER
+    min_size INTEGER,
+    script TEXT,
+    out_dir TEXT,
+    python TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_repeats ON storage_repeats(server, path, top, measured_at);
+-- Copies of one server compared file by file (1.97.0, nomad-copycheck.py's
+-- lists: no names): for each copy, how many of its files the other copies
+-- have too (same path and size), have with another size, have older, or
+-- don't have at all (only_*: what would be lost with it). Counts only.
+CREATE TABLE IF NOT EXISTS storage_copy_checks (
+    checked_at TEXT NOT NULL,
+    server TEXT NOT NULL,
+    path TEXT NOT NULL,
+    copy_of TEXT,
+    listed_at TEXT,
+    compared_with TEXT,
+    files INTEGER,
+    bytes INTEGER,
+    tops INTEGER,
+    same_files INTEGER,
+    same_bytes INTEGER,
+    other_size_files INTEGER,
+    other_size_bytes INTEGER,
+    newer_files INTEGER,
+    newer_bytes INTEGER,
+    only_files INTEGER,
+    only_bytes INTEGER,
+    only_tops INTEGER,
+    unreadable INTEGER,
+    script TEXT,
+    python TEXT,
+    key_file TEXT,
+    list_file TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_storage_copy_checks ON storage_copy_checks(server, path, checked_at);
 """
 
 
@@ -251,9 +289,12 @@ def parse_repeats(text: str) -> dict:
                 row[k] = int(v) if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
             tops.append(row)
         places.append({"path": p["path"], "tops": tops})
+    def where(k):                          # 1.97.0: an absolute path of plain characters, or nothing
+        v = doc.get(k)
+        return v if isinstance(v, str) and v.startswith("/") and not any(c in v for c in _PATH_BAD) else None
     return {"started": doc["started"], "finished": doc.get("finished") if isinstance(doc.get("finished"), str) else None,
             "sharing": bool(doc.get("sharing")), "min_size": doc.get("min_size") if isinstance(doc.get("min_size"), int)
-            else None, "places": places}
+            else None, "places": places, "script": where("script"), "out": where("out"), "python": where("python")}
 
 
 def _iso(epoch: int | None) -> str | None:
@@ -364,7 +405,7 @@ def sources_from(config: dict) -> tuple[list[dict], list[str]]:
 
 # Each file the collector reads, by its kind (1.96.0: repeats.json, from
 # nomad-repeats.py, beside scan.txt unless repeats_dir says otherwise).
-REPORT_FILES = {"usage": "usage.txt", "scan": "scan.txt", "repeats": "repeats.json"}
+REPORT_FILES = {"usage": "usage.txt", "scan": "scan.txt", "repeats": "repeats.json", "copies": "copies.json"}
 
 
 def split_files(output: str) -> dict[str, str]:
@@ -389,8 +430,8 @@ def fetch_command(d: str | dict) -> str:
     group) says so, rather than looking like one not written yet."""
     dirs = d if isinstance(d, dict) else {"usage": d, "scan": d}
     parts = []
-    for m in ("usage", "scan", "repeats"):
-        if m not in dirs and m != "repeats":
+    for m in ("usage", "scan", "repeats", "copies"):
+        if m not in dirs and m not in ("repeats", "copies"):
             continue
         f = shlex.quote((dirs.get(m) or dirs["scan"]) + "/" + REPORT_FILES[m])
         parts.append(f"echo '{MARK} {m}'; if [ -e {f} ]; then cat {f} 2>/dev/null || echo '{UNREADABLE}'; fi")
@@ -436,6 +477,16 @@ class StorageUseCollector(BaseCollector):
         # 1.91.0: each folder's file-list fingerprint.
         if "fingerprint" not in {r[1] for r in conn.execute("PRAGMA table_info(storage_folders)")}:
             conn.execute("ALTER TABLE storage_folders ADD COLUMN fingerprint TEXT")
+        # 1.97.0: where the repeats scan ran from (the plan's by-hand steps).
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(storage_repeats)")}
+        for col in ("script", "out_dir", "python"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE storage_repeats ADD COLUMN {col} TEXT")
+        # 1.97.0: a ZFS dataset's data before compression, and what its snapshots keep.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(storage_datasets)")}
+        for col in ("logical_bytes", "snapshot_bytes"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE storage_datasets ADD COLUMN {col} INTEGER")
 
     def _read_recently(self, conn, server: str) -> bool:
         # A read that found no file at all (the script not run there yet)
@@ -453,7 +504,7 @@ class StorageUseCollector(BaseCollector):
     def _fetch(self, src: dict) -> dict[str, str]:
         if not src["host"]:
             out = {}
-            for mode in ("usage", "scan", "repeats"):
+            for mode in ("usage", "scan", "repeats", "copies"):
                 p = Path(src["dirs"].get(mode) or src["dirs"]["scan"]) / REPORT_FILES[mode]
                 try:
                     out[mode] = p.read_text(encoding="utf-8", errors="replace")
@@ -540,6 +591,7 @@ class StorageUseCollector(BaseCollector):
             self.note = f"read within the last {self.every.total_seconds() / 60:.0f} minutes"
             return []
         now = datetime.now().isoformat(timespec="seconds")
+        changed_lists = False
         for src in due:
             server = src["server"]
             try:
@@ -564,6 +616,16 @@ class StorageUseCollector(BaseCollector):
                                         "names": src.get("names"), "same_accounts": src.get("same_accounts", False),
                                         "account_floor": src.get("account_floor")})
                         said.append(f"repeats of {doc['started'][:16].replace('T', ' ')}")
+            cc = files.get("copies")
+            if cc and cc.strip() and cc.strip() != UNREADABLE:
+                try:
+                    got = self._copy_lists(src, cc)
+                except (ValueError, CollectionError, OSError) as e:
+                    said.append(f"copies.json: {e}")
+                else:
+                    if got:
+                        changed_lists = True
+                        said.append(f"{got} new copy list(s)")
             for mode in ("usage", "scan"):
                 text = files.get(mode)
                 if not text or not text.strip():
@@ -595,10 +657,130 @@ class StorageUseCollector(BaseCollector):
                             "note": "; ".join(said) or None, "found": found})
             if said:
                 notes.append(f"{server}: " + ", ".join(said))
+        if changed_lists:
+            try:
+                checks = self._compare_copies(now)
+            except (OSError, ValueError) as e:
+                notes.append(f"copies not compared: {e}")
+            else:
+                records += checks
+                if checks:
+                    notes.append(f"{len(checks)} copies compared file by file")
         if failed and failed == len(due):
             raise CollectionError("; ".join(notes))
         self.note = "; ".join(notes) or None
         return records
+
+    # -- copies compared (1.97.0) -------------------------------------------------
+
+    def _lists_dir(self) -> Path:
+        d = Path(self.db_path).parent / "copy-lists"
+        d.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return d
+
+    @staticmethod
+    def _copy_what(src: dict, place: str) -> str | None:
+        """What a place of this source holds copies of ("SERVER" or
+        "SERVER:/path"), as its settings say; None when it holds none."""
+        what = (src.get("copies") or {}).get(place)
+        return str(what) if what else (str(src["copy_of"]) if src.get("copy_of") else None)
+
+    def _copy_lists(self, src: dict, text: str) -> int:
+        """copies.json read: each list of a place that holds copies fetched
+        when it is new (its sha256 says), kept here with what it is. How
+        many were new."""
+        from nomad.storage import copy_compare as CC
+        doc = CC.parse_index(text)
+        d = self._lists_dir()
+        new = 0
+        for p in doc["places"]:
+            what = self._copy_what(src, p["place"])
+            if not what:
+                continue                 # not a copy: nothing to compare it with
+            stem = hashlib.sha256(f"{src['server']}\0{p['place']}".encode()).hexdigest()[:24]
+            meta_path, list_path = d / f"{stem}.json", d / f"{stem}.list"
+            try:
+                old = json.loads(meta_path.read_text())
+            except (OSError, ValueError):
+                old = {}
+            if old.get("sha256") == p["sha256"] and list_path.exists():
+                continue
+            tmp = d / f"{stem}.list.part"
+            self._fetch_file(src, (src["dirs"].get("copies") or src["dirs"]["scan"]) + "/" + p["file"], tmp)
+            if CC.sha256_of(tmp) != p["sha256"]:
+                tmp.unlink(missing_ok=True)
+                raise ValueError(f"{p['file']} changed while it was read; next time")
+            os.replace(tmp, list_path)
+            meta = {"server": src["server"], "place": p["place"], "copy_of": what, "key_id": doc["key_id"],
+                    **{k: p.get(k) for k in ("sha256", "files", "bytes", "tops", "unreadable", "started", "finished")},
+                    "script": doc.get("script"), "python": doc.get("python"), "key_file": doc.get("key_file"),
+                    "list_file": ((doc.get("out") or src["dirs"]["scan"]).rstrip("/") + "/" + p["file"]),
+                    "compared": False}
+            meta_path.write_text(json.dumps(meta))
+            new += 1
+        return new
+
+    def _fetch_file(self, src: dict, remote: str, to: Path) -> None:
+        """One of the server's files, byte for byte, into to (mode 600)."""
+        if not src["host"]:
+            with open(remote, "rb") as a, open(to, "wb") as b:
+                shutil.copyfileobj(a, b, 1 << 20)
+            os.chmod(to, 0o600)
+            return
+        ssh = find_tool("ssh")
+        if not ssh:
+            raise CollectionError("ssh not found")
+        argv = [ssh, "-n", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.timeout}"]
+        if src["ssh_user"]:
+            argv += ["-l", src["ssh_user"]]
+        argv += ["--", src["host"], "cat " + shlex.quote(remote)]
+        fd = os.open(to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                r = subprocess.run(argv, stdout=out, stderr=subprocess.PIPE, timeout=3600)
+        except subprocess.TimeoutExpired:
+            to.unlink(missing_ok=True)
+            raise CollectionError(f"{src['host']}: a copy list took over an hour") from None
+        if r.returncode != 0:
+            to.unlink(missing_ok=True)
+            why = (r.stderr.decode(errors="replace").strip().splitlines() or ["no answer"])[-1][:160]
+            raise CollectionError(f"{src['host']}: {why}")
+
+    def _compare_copies(self, now: str) -> list[dict]:
+        """Copies of the same thing (one server, or one of its paths), with
+        lists made with the same key, compared file by file, when one of
+        them is new. One record per copy."""
+        from nomad.storage import copy_compare as CC
+        d = self._lists_dir()
+        groups: dict[tuple, list[dict]] = {}
+        for meta_path in sorted(d.glob("*.json")):
+            try:
+                m = json.loads(meta_path.read_text())
+            except (OSError, ValueError):
+                continue
+            lst = meta_path.with_suffix(".list")
+            if not lst.exists() or not m.get("copy_of"):
+                continue
+            m["_list"], m["_meta"] = lst, meta_path
+            groups.setdefault((m["copy_of"], m.get("key_id")), []).append(m)
+        out = []
+        for (_what, _key), members in sorted(groups.items()):
+            if len(members) < 2 or all(m.get("compared") for m in members):
+                continue
+            counts = CC.compare([m["_list"] for m in members])
+            for m, c in zip(members, counts):
+                others = [{"server": o["server"], "path": o["place"], "listed_at": o.get("finished")}
+                          for o in members if o is not m]
+                out.append({"type": "storage_copy_check", "checked_at": now, "server": m["server"],
+                            "path": m["place"], "copy_of": m["copy_of"], "listed_at": m.get("finished"),
+                            "compared_with": others, "unreadable": m.get("unreadable"),
+                            "script": m.get("script"), "python": m.get("python"), "key_file": m.get("key_file"),
+                            "list_file": m.get("list_file"), **c})
+            for m in members:
+                meta = {k: v for k, v in m.items() if not k.startswith("_")}
+                meta["compared"] = True
+                m["_meta"].write_text(json.dumps(meta))
+        return out
 
     # -- storing ------------------------------------------------------------------
 
@@ -612,6 +794,9 @@ class StorageUseCollector(BaseCollector):
             for d in data:
                 if d.get("type") == "storage_repeats":
                     self._store_repeats(conn, d)
+                    continue
+                if d.get("type") == "storage_copy_check":
+                    self._store_copy_check(conn, d)
                     continue
                 if d.get("type") != "storage_report":
                     continue
@@ -648,11 +833,12 @@ class StorageUseCollector(BaseCollector):
                 rows.append((doc["finished"] or doc["started"], d["server"], place["path"], t["top"], t.get("uid"),
                              owner, t.get("groups"), t.get("extra_files"), t.get("extra_bytes"), t.get("files"),
                              t.get("bytes"), t.get("read_bytes"), int(bool(t.get("complete"))), t.get("why"),
-                             int(bool(doc.get("sharing"))), doc.get("min_size")))
+                             int(bool(doc.get("sharing"))), doc.get("min_size"), doc.get("script"), doc.get("out"),
+                             doc.get("python")))
         conn.executemany(
             "INSERT INTO storage_repeats (measured_at, server, path, top, top_uid, top_owner, groups, extra_files, "
-            "extra_bytes, files, bytes, read_bytes, complete, why, sharing, min_size) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            "extra_bytes, files, bytes, read_bytes, complete, why, sharing, min_size, script, out_dir, python) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         # (not a storage_reports row: the views take a server's latest report
         # for its copies, and this file says nothing of them)
         # Each folder's last few measures are enough
@@ -660,6 +846,17 @@ class StorageUseCollector(BaseCollector):
                      "SELECT 1 FROM storage_repeats n WHERE n.server = storage_repeats.server AND "
                      "n.path = storage_repeats.path AND n.top = storage_repeats.top AND n.measured_at > "
                      "storage_repeats.measured_at)", (d["server"], (datetime.now() - timedelta(days=90)).isoformat()))
+
+    @staticmethod
+    def _store_copy_check(conn, d: dict) -> None:
+        cols = ("checked_at", "server", "path", "copy_of", "listed_at", "compared_with", "files", "bytes", "tops",
+                "same_files", "same_bytes", "other_size_files", "other_size_bytes", "newer_files", "newer_bytes",
+                "only_files", "only_bytes", "only_tops", "unreadable", "script", "python", "key_file", "list_file")
+        row = dict(d, compared_with=json.dumps(d.get("compared_with") or []))
+        conn.execute(f"INSERT INTO storage_copy_checks ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                     tuple(row.get(c) for c in cols))
+        conn.execute("DELETE FROM storage_copy_checks WHERE checked_at < ?",
+                     ((datetime.now() - timedelta(days=400)).isoformat(),))
 
     @staticmethod
     def _short(host: str | None) -> str:
@@ -712,10 +909,11 @@ class StorageUseCollector(BaseCollector):
                   o.soft_bytes, o.hard_bytes) for o in rep.owners])
             conn.executemany(
                 "INSERT INTO storage_datasets (timestamp, server, path, dataset, mountpoint, used_bytes, "
-                "available_bytes, quota_bytes, refquota_bytes, referenced_bytes) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "available_bytes, quota_bytes, refquota_bytes, referenced_bytes, logical_bytes, snapshot_bytes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(started, server, x.path, x.name, x.mountpoint, x.used_bytes, x.available_bytes,
-                  x.quota_bytes, x.refquota_bytes, x.referenced_bytes) for x in rep.datasets])
+                  x.quota_bytes, x.refquota_bytes, x.referenced_bytes, x.logical_bytes, x.snapshot_bytes)
+                 for x in rep.datasets])
             return
         # Top folders gone from a path (a departed account's home, removed):
         # their figures go too. Not when the path listed nothing at all (not

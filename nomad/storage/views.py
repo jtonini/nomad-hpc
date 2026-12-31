@@ -305,17 +305,41 @@ def repeats(conn, server: str, path: str) -> dict[str, dict]:
     """top -> the latest count of its repeated files (1.96.0, storage_repeats):
     groups, the extra copies and the bytes they take, when, whether every
     file was read, and whether the filesystem can share their blocks."""
-    if "extra_bytes" not in _cols(conn, "storage_repeats"):
+    rc = _cols(conn, "storage_repeats")
+    if "extra_bytes" not in rc:
         return {}
+    where = ", r.script, r.out_dir, r.python" if {"script", "out_dir", "python"} <= rc else ", NULL, NULL, NULL"
     out = {}
-    for (top, owner, groups, files, extra, when, complete, why, sharing) in conn.execute(
+    for (top, owner, groups, files, extra, when, complete, why, sharing, script, out_dir, python) in conn.execute(
             "SELECT r.top, r.top_owner, r.groups, r.extra_files, r.extra_bytes, r.measured_at, r.complete, r.why, "
-            "r.sharing FROM storage_repeats r JOIN (SELECT top, MAX(measured_at) AS t FROM storage_repeats "
+            f"r.sharing{where} FROM storage_repeats r JOIN (SELECT top, MAX(measured_at) AS t FROM storage_repeats "
             "WHERE server = ? AND path = ? GROUP BY top) l ON r.top = l.top AND r.measured_at = l.t "
             "WHERE r.server = ? AND r.path = ?", (server, path, server, path)):
         out[top] = {"top": top, "owner": owner, "groups": groups or 0, "extra_files": files or 0,
                     "extra_bytes": extra or 0, "measured_at": when, "complete": bool(complete), "why": why,
-                    "sharing": bool(sharing)}
+                    "sharing": bool(sharing), "script": script, "out_dir": out_dir, "python": python}
+    return out
+
+
+def copy_checks(conn) -> dict[tuple[str, str], dict]:
+    """(server, path) -> the latest file-by-file comparison of that copy
+    with the other copies of the same server (1.97.0, storage_copy_checks):
+    counts only."""
+    cc = _cols(conn, "storage_copy_checks")
+    if "only_files" not in cc:
+        return {}
+    scope = _Scope(conn)
+    out: dict[tuple[str, str], dict] = {}
+    rows = conn.execute("SELECT c.* FROM storage_copy_checks c JOIN (SELECT server, path, MAX(checked_at) AS t "
+                        "FROM storage_copy_checks GROUP BY server, path) l ON c.server = l.server AND "
+                        "c.path = l.path AND c.checked_at = l.t")
+    names = [d[0] for d in rows.description]
+    for r in rows:
+        d = dict(zip(names, r))
+        if scope.sites and "source_site" in d and d["source_site"] != scope.sites.get(d["server"], d["source_site"]):
+            continue
+        d["compared_with"] = _json(d.get("compared_with"), [])
+        out[(d["server"], d["path"])] = d
     return out
 
 
@@ -345,11 +369,12 @@ def datasets(conn, server: str, path: str) -> list[dict]:
                           (server, path, *args)).fetchone()[0]
     if not latest:
         return []
+    more = ", logical_bytes, snapshot_bytes" if {"logical_bytes", "snapshot_bytes"} <= dc else ", NULL, NULL"
     return [{"dataset": d, "mountpoint": m, "used_bytes": u, "available_bytes": a, "quota_bytes": q,
-             "refquota_bytes": rq, "referenced_bytes": ref}
-            for d, m, u, a, q, rq, ref in conn.execute(
+             "refquota_bytes": rq, "referenced_bytes": ref, "logical_bytes": lg, "snapshot_bytes": sn}
+            for d, m, u, a, q, rq, ref, lg, sn in conn.execute(
                 "SELECT dataset, mountpoint, used_bytes, available_bytes, quota_bytes, refquota_bytes, "
-                f"referenced_bytes FROM storage_datasets WHERE server = ? AND path = ? AND timestamp = ?{sql} "
+                f"referenced_bytes{more} FROM storage_datasets WHERE server = ? AND path = ? AND timestamp = ?{sql} "
                 "ORDER BY dataset", (server, path, latest, *args))]
 
 

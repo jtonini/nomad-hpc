@@ -626,6 +626,21 @@ _PI_INSIDE_GB = (("runs-2023", 2100, 400), ("runs-2024", 1500, 120), ("frames", 
 _REPEATS = ((STORAGE_SCRATCH_ALL, "grace", 3_900, 21_400, 2_300), (STORAGE_SCRATCH, "alice", 260, 1_150, 140))
 # (user, GB on nas-03's /archive: old projects)
 _ARCHIVE_GB = (("grace", 1800), ("alice", 600))
+# A lab's storage plan (1.97.0): an older copy of the lab's scratch folder on
+# the archive, from before nas-02's nightly copy (nothing in it changed for
+# 14 months), compared file by file with nas-02's: most of it is there, some
+# only here. (user, GB) in it; and the copy check's counts.
+STORAGE_OLD_COPY = ("nas-03", "/old-backup")
+_OLD_COPY_GB = (("alice", 700), ("grace", 400))
+_OLD_COPY_CHECK = {"files": 1_210_000, "same_files": 1_002_400, "same_gb": 830, "other_size_files": 2_100,
+                   "other_size_gb": 25, "newer_files": 900, "newer_gb": 4, "only_files": 204_600, "only_gb": 241,
+                   "only_tops": 2}
+# ZFS's own figures for the lab's NAS datasets (1.97.0): (server, path, dataset, its data before compression
+# over the space it takes, GB its snapshots keep)
+_DATASETS = ((STORAGE_LAB, "tank/data", 1.6, 310), (STORAGE_COPY, "tank/backup", 1.05, 120),
+             (STORAGE_ARCHIVE, "vault/archive", 1.4, 0), (STORAGE_OLD_COPY, "vault/old-backup", 1.0, 0))
+# Where the NAS's scripts are, as their files say (the plan's by-hand steps)
+_NAS_TOOLS = {"nas-02": "/mnt/tank/nomad-storage", "nas-03": "/mnt/vault/nomad-storage"}
 # How each of the demo's NAS copies starts before the PI picks (until_chosen).
 NAS_COPY_UNTIL = {STORAGE_LAB[0]: "everything", STORAGE_ARCHIVE[0]: "nothing",
                   "nas-02-scratch": "nothing", "nas-03-scratch": "nothing"}
@@ -708,6 +723,7 @@ def _storage_use(conn, now: datetime) -> int:
                           scratch * 2200, scratch * gb // 5, scratch * gb // 12,
                           (now - timedelta(hours=3 + 7 * len(user))).isoformat()))
     _storage_copies(conn, now, lab)
+    _plan_figures(conn, now, used)
     for user, size in _ARCHIVE_GB:
         for when, k in ((stamp, 1.0), (before, 1.0), (month, 0.97)):
             conn.execute("INSERT INTO storage_owners (timestamp, server, path, kind, name, used_bytes) "
@@ -778,6 +794,58 @@ def _storage_copies(conn, now: datetime, lab) -> None:
                          ((now - timedelta(minutes=3)).isoformat(), host, path, f"{server}:{path}"))
 
 
+def _plan_figures(conn, now: datetime, used: dict) -> None:
+    """What a lab's storage plan reads (1.97.0): the archive's older copy of
+    the lab's scratch folder, its comparison with nas-02's, and ZFS's
+    figures for the lab's NAS datasets."""
+    gb = 10 ** 9
+    stamp = now.isoformat()
+    old_gb = sum(g for _u, g in _OLD_COPY_GB)
+    archive_free = SIZES_GB[STORAGE_ARCHIVE] - used[STORAGE_ARCHIVE]
+    conn.execute("INSERT INTO storage_paths (timestamp, server, path, fs, total_bytes, used_bytes, available_bytes, "
+                 "accounting) VALUES (?, ?, ?, 'zfs', ?, ?, ?, 1)",
+                 (stamp, *STORAGE_OLD_COPY, SIZES_GB[STORAGE_ARCHIVE] * gb, old_gb * gb, archive_free * gb))
+    conn.execute("UPDATE storage_reports SET copies = ? WHERE server = ?",
+                 (json.dumps({STORAGE_OLD_COPY[1]: f"{STORAGE_SCRATCH[0]}:{STORAGE_SCRATCH[1]}"}), STORAGE_OLD_COPY[0]))
+    for user, size in _OLD_COPY_GB:
+        conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                     "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
+                     ((now - timedelta(hours=6)).isoformat(), *STORAGE_OLD_COPY, user, user, size * gb, size * 1100,
+                      size * gb, size * gb, (now - timedelta(days=430 + len(user))).isoformat()))
+    for (server, path), name, ratio, snap in _DATASETS:
+        ref = (old_gb if (server, path) == STORAGE_OLD_COPY else used[(server, path)]) * gb
+        conn.execute("INSERT INTO storage_datasets (timestamp, server, path, dataset, mountpoint, used_bytes, "
+                     "available_bytes, quota_bytes, refquota_bytes, referenced_bytes, logical_bytes, snapshot_bytes) "
+                     "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)",
+                     (stamp, server, path, name, path, ref + snap * gb, ref, round(ref * ratio), snap * gb))
+    when = (now - timedelta(days=3, hours=2)).isoformat(timespec="seconds")
+    listed = (now - timedelta(days=3, hours=5)).isoformat(timespec="seconds")
+    copy_gb = round(sum(h[6] for h in _HELD if h[4] or h[6]) * _COPY_EXTRA)
+    c = _OLD_COPY_CHECK
+    rows = []
+    for (server, path), other, files, size_gb, k in (
+            (STORAGE_OLD_COPY, STORAGE_COPY, c["files"], old_gb, c),
+            (STORAGE_COPY, STORAGE_OLD_COPY, 5_610_000, copy_gb,
+             {"same_files": c["same_files"] + c["newer_files"], "same_gb": c["same_gb"] + c["newer_gb"],
+              "other_size_files": c["other_size_files"], "other_size_gb": 27, "newer_files": 0, "newer_gb": 0,
+              "only_files": 5_610_000 - c["same_files"] - c["newer_files"] - c["other_size_files"],
+              "only_gb": copy_gb - c["same_gb"] - c["newer_gb"] - 27, "only_tops": 4})):
+        tools = _NAS_TOOLS[server]
+        rows.append((when, server, path, f"{STORAGE_SCRATCH[0]}:{STORAGE_SCRATCH[1]}", listed,
+                     json.dumps([{"server": other[0], "path": other[1], "listed_at": listed}]), files, size_gb * gb,
+                     len(_OLD_COPY_GB) if server == STORAGE_OLD_COPY[0] else 4, k["same_files"], k["same_gb"] * gb,
+                     k["other_size_files"], k["other_size_gb"] * gb, k["newer_files"], k["newer_gb"] * gb,
+                     k["only_files"], k["only_gb"] * gb, k["only_tops"], 0, f"{tools}/nomad-copycheck.py",
+                     "/usr/local/bin/python3", f"{tools}/copycheck.key",
+                     f"{tools}/out/copies/{'5e1f0a9c33d2b8a4c7e61f20' if server == 'nas-03' else '0b7d2e9f41a6c3d85f2e9a17'}.list"))
+    conn.executemany(
+        "INSERT INTO storage_copy_checks (checked_at, server, path, copy_of, listed_at, compared_with, files, bytes, "
+        "tops, same_files, same_bytes, other_size_files, other_size_bytes, newer_files, newer_bytes, only_files, "
+        "only_bytes, only_tops, unreadable, script, python, key_file, list_file) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+
+
 def _scratch_own(conn, now: datetime) -> None:
     """The whole scratch's own folders (1.96.0): each person's, the PI's
     insides, and the repeats nomad-repeats.py counted."""
@@ -805,9 +873,11 @@ def _scratch_own(conn, now: datetime) -> None:
                       size * gb if days >= 365 else 0))
     for (server, path), top, groups, files, extra in _REPEATS:
         conn.execute("INSERT INTO storage_repeats (measured_at, server, path, top, top_owner, groups, extra_files, "
-                     "extra_bytes, complete, sharing, min_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)",
+                     "extra_bytes, complete, sharing, min_size, script, out_dir, python) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)",
                      ((now - timedelta(days=2, hours=3)).isoformat(timespec="seconds"), server, path, top, top,
-                      groups, files, extra * gb, 1 << 20))
+                      groups, files, extra * gb, 1 << 20, "/opt/nomad-storage/nomad-repeats.py",
+                      "/var/lib/nomad-storage", "/usr/bin/python3"))
 
 
 def _storage_servers_agree(conn, now: datetime, used: dict, nas_free: int) -> None:

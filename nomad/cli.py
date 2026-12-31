@@ -1303,16 +1303,22 @@ def storage_group():
 @click.option('--repeats', 'repeats', is_flag=True,
               help="Print nomad-repeats.py instead (1.96.0): on a storage server, the repeated files in people's "
                    "folders (docs/storage.md, Repeated files).")
-def storage_script(find_wrapper, nas_backup, repeats):
+@click.option('--copycheck', 'copycheck', is_flag=True,
+              help="Print nomad-copycheck.py instead (1.97.0): on a NAS, each backup copy's list of files (no "
+                   "names), so copies of one server can be compared (docs/storage.md, Comparing copies).")
+def storage_script(find_wrapper, nas_backup, repeats, copycheck):
     """Print nomad-storage.sh, to install on a storage server."""
-    if sum(map(bool, (find_wrapper, nas_backup, repeats))) > 1:
-        raise click.UsageError("one of --find, --nas-backup and --repeats")
+    if sum(map(bool, (find_wrapper, nas_backup, repeats, copycheck))) > 1:
+        raise click.UsageError("one of --find, --nas-backup, --repeats and --copycheck")
     from nomad.storage import FIND_WRAPPER, script_text
     if nas_backup:
         click.echo(script_text("nas_pull.py"), nl=False)
         return
     if repeats:
         click.echo(script_text("repeats_scan.py"), nl=False)
+        return
+    if copycheck:
+        click.echo(script_text("copycheck.py"), nl=False)
         return
     click.echo(script_text(FIND_WRAPPER if find_wrapper else None), nl=False)
 
@@ -6167,6 +6173,8 @@ SYNC_INDEXES = [
         ("storage_tops", "source_site, server, path, top, scanned_at"),
         ("storage_folders", "source_site, server, path, top"),
         ("storage_folders", "top_owner"),
+        # Copies compared file by file (1.97.0).
+        ("storage_copy_checks", "server, path, checked_at"),
 ]
 
 
