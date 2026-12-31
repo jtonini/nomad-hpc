@@ -702,14 +702,22 @@ list), nothing is changed.
 
 ### Move to… (1.94.0)
 
-On **Data in shared places**, **Move to…** on a person's line lists the
-NAS copies that read from that place and land on the lab's own storage,
-with that person's folders: those already on the nightly copy, and those
-not yet. Tick, see how much will go and the room left after, and **Copy
-to NAS tonight**: the folders join that copy's choice, and tonight's copy
-takes them. They stay on the cluster too; nothing is removed. Where no
-copy is set up from that place to the lab's storage, it says so: staff set
-one up (`nomad storage nas-backup`).
+On **Data in shared places**, **Move to…** on a person's line lists that
+person's folders there, each with where it is copied each night and a
+**Goes to** choice (1.95.0): stays only here, or one of the lab's NAS that
+a copy reads that place onto. A lab with more than one NAS splits the
+folders between them; the room each NAS would have left shows as you
+choose. **Copy tonight** saves it, and tonight's copies take them. They
+stay on the cluster too; nothing is removed. Where no copy is set up from
+that place to the lab's storage, it says so: staff set one up (`nomad
+storage nas-backup`).
+
+A folder already copied to one NAS that is sent to another switches: it
+joins the new NAS's copy first, then leaves the old one's, which keeps the
+copy it has, no longer updated. If the new NAS can't take it, it stays
+where it was. Taking a folder off a copy that hasn't been picked yet
+(`until_chosen = "everything"`) saves that copy's choice: from then on,
+new folders don't go there by themselves.
 
 A copy picks the folders at the top of each copied folder: a person's
 folder under `/scratch/lab1` is picked whole. For a folder bigger than the

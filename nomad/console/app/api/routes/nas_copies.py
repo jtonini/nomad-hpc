@@ -103,9 +103,10 @@ def _folders(doc: dict, last: dict, nas: str) -> dict:
 # ── the demo's made-up copy ─────────────────────────────────────────────────
 
 def _demo_copies(user: str) -> dict:
-    """The demo's NAS copy (nas-02, of demo-cluster's lab folder), for its
-    PI: the folders the demo's scans hold there, everything chosen until
-    they pick (as a copy that was copying before the picker came)."""
+    """The demo's NAS copies (of demo-cluster's lab folder), for its PI: the
+    folders the demo's scans hold there; until they pick, everything chosen
+    on nas-02 (a copy that was copying before the picker came), nothing on
+    the archive (1.95.0: a copy set up for Move to...)."""
     from nomad.console.app.services.database import get_combined_db_path
     try:
         conn = sqlite3.connect(f"file:{get_combined_db_path()}?mode=ro", uri=True)
@@ -120,6 +121,9 @@ def _demo_copies(user: str) -> dict:
             roots = [r for r in json.loads(covers or "[]") if isinstance(r, str)]
             with _demo_lock:
                 choice = _demo_choice.get((user, nas))
+            from nomad.demo_cast import NAS_COPY_UNTIL
+            until = NAS_COPY_UNTIL.get(nas, "everything")       # how it copies before the PI picks
+            before = until == "everything"
             out_roots = []
             for root in roots:
                 at = conn.execute("SELECT MAX(scanned_at) FROM storage_tops WHERE server = ? AND path = ?",
@@ -133,11 +137,11 @@ def _demo_copies(user: str) -> dict:
                     name = top.rsplit("/", 1)[-1]
                     tid = token_of(name)
                     entries.append({"id": tid, "name": name, "owner": owner or "",
-                                    "chosen": True if choice is None else tid in (pick or {}).get("folders", [])})
-                entries.append({"id": "@files", "chosen": True if choice is None else bool((pick or {}).get("files"))})
-                doc = {"entries": entries, "files": True if choice is None else bool((pick or {}).get("files"))}
+                                    "chosen": before if choice is None else tid in (pick or {}).get("folders", [])})
+                entries.append({"id": "@files", "chosen": before if choice is None else bool((pick or {}).get("files"))})
+                doc = {"entries": entries, "files": before if choice is None else bool((pick or {}).get("files"))}
                 out_roots.append({"root": root, **_folders(doc, _last_copies([nas]), nas)})
-            copies.append({"site": server, "nas": nas, "at": "23:40", "until_chosen": "everything",
+            copies.append({"site": server, "nas": nas, "at": "23:40", "until_chosen": until,
                            "chose": choice is not None, "saved": None, "on": place, "roots": out_roots, "demo": True})
         return {"copies": copies}
     except (sqlite3.Error, ValueError):

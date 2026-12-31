@@ -41,7 +41,7 @@ def test_its_nomad_toml_makes_grace_a_pi_and_henry_an_instructor(made):
     assert acc.role("adam") == "admin" and acc.role("olive") == "operator" and acc.role("bob") is None
     assert acc.group_pattern == "{netid}$"
     assert cfg["console"]["courses"]["groups"]["cs101"]["instructors"] == ["henry"]
-    assert cfg["console"]["labs"]["resources"]["grace$"]["storage"] == ["nas-02"] and not acc.problems
+    assert cfg["console"]["labs"]["resources"]["grace$"]["storage"] == ["nas-02", "nas-03"] and not acc.problems
 
 
 def test_it_replaces_its_own_demo_but_never_another_database(tmp_path, made):

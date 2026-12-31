@@ -57,7 +57,7 @@ for who in ("grace", "eve", "bob"):
     out[who] = {"cleanup": c.get("/api/storage/lab/cleanup", headers=h).json(),
                 "copies": c.get("/api/storage/lab/nas-copies", headers=h).json()}
     if who == "eve":
-        (cp,) = out[who]["copies"]["copies"]
+        (cp,) = [x for x in out[who]["copies"]["copies"] if x["nas"] == "nas-02"]
         root = cp["roots"][0]
         pick = [f["id"] for f in root["folders"] if f["name"] == "alice"]
         r = c.post("/api/storage/lab/nas-copies/choose", headers=h,
@@ -67,7 +67,7 @@ for who in ("grace", "eve", "bob"):
     if who == "grace":
         out[who]["after"] = None
 hg = {"Authorization": "Bearer " + c.post("/api/auth/demo", json={"username": "grace"}).json()["token"]}
-(cp,) = c.get("/api/storage/lab/nas-copies", headers=hg).json()["copies"]
+(cp,) = [x for x in c.get("/api/storage/lab/nas-copies", headers=hg).json()["copies"] if x["nas"] == "nas-02"]
 out["grace"]["after"] = sorted(f["name"] for f in cp["roots"][0]["folders"] if f["chosen"])
 print(json.dumps(out))
 '''
@@ -88,11 +88,11 @@ def test_the_demo_moves_and_shows_the_labs_storage(tmp_path):
     for who in ("grace", "eve"):
         cl = out[who]["cleanup"]
         assert cl["can_move"] is True
-        assert [d["server"] for d in cl["devices"]] == ["nas-02"]
+        assert [d["server"] for d in cl["devices"]] == ["nas-02", "nas-03"]       # 1.95.0: two
         assert all(p["own"] for p in cl["places"] if p["server"] == "nas-02")
         assert cl["devices"][0]["copies"] and cl["devices"][0]["copies"][0]["name"] == "nas-02"
-    (gc,) = out["grace"]["copies"]["copies"]
-    (ec,) = out["eve"]["copies"]["copies"]
+    (gc,) = [x for x in out["grace"]["copies"]["copies"] if x["nas"] == "nas-02"]
+    (ec,) = [x for x in out["eve"]["copies"]["copies"] if x["nas"] == "nas-02"]
     assert (gc["lead"], gc["as"]) == ("grace", "pi") and (ec["lead"], ec["as"]) == ("grace", "assistant")
     assert "grace" in [f["name"] for f in gc["roots"][0]["folders"]]
     assert "grace" not in [f["name"] for f in ec["roots"][0]["folders"]]      # the PI's own: not the assistant's

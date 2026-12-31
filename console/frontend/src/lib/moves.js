@@ -66,3 +66,110 @@ export function roomWords(bytes, available, fmt) {
   return { bytes, fits, words: fits ? `${fmt(bytes)} to copy; ${fmt(available - bytes)} would be left free there.`
     : `${fmt(bytes)} to copy, but only ${fmt(available)} is free there: pick fewer folders.` }
 }
+
+// -- Each folder its own NAS (1.95.0) ------------------------------------------------------
+// A lab with more than one NAS splits a person's folders between them: each
+// folder gets its own "Goes to". A folder sent to a NAS leaves the others it
+// is on (it switches): the NAS it leaves keeps the copy it has, no longer
+// updated. Nothing here removes a file anywhere.
+
+export const destKey = (d) => `${d.copy.site}|${d.copy.nas}|${d.root}`
+
+// One row per folder any destination offers, by its name ("ann", or
+// "ann/runs" inside one): where it goes each night now, and where it may go.
+// [{ name, entry, now: [key], offers: [{ key, nas, id }] }]
+export function folderRows(dests) {
+  const rows = new Map()
+  for (const d of dests || []) {
+    const key = destKey(d)
+    for (const e of d.entries) {
+      const r = rows.get(e.name) || { name: e.name, entry: e, now: [], offers: [] }
+      r.offers.push({ key, nas: d.copy.nas, id: e.id })
+      if (e.chosen) r.now.push(key)
+      rows.set(e.name, r)
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+// Where a row's "Goes to" starts: '' (only here), a destination, or 'keep'
+// (two or more, as now).
+export function startValue(r) {
+  return r.now.length === 0 ? '' : r.now.length === 1 ? r.now[0] : 'keep'
+}
+
+// A folder inside another that goes somewhere goes with it: { name: key }
+// for the rows covered by their folder's choice.
+export function coveredBy(rows, values) {
+  const whole = {}
+  for (const r of rows) {
+    if (r.name.includes('/')) continue
+    const v = values[r.name] ?? startValue(r)
+    if (v) whole[r.name] = v
+  }
+  const out = {}
+  for (const r of rows) {
+    const top = r.name.includes('/') ? r.name.split('/')[0] : null
+    if (top && whole[top]) out[r.name] = whole[top]
+  }
+  return out
+}
+
+// What saving changes, by destination: { key: { add: [{ id, name }], drop: [{ id, name }] } },
+// for the rows whose "Goes to" moved from where it started.
+export function changesFor(rows, values) {
+  const out = {}
+  const at = (k) => (out[k] ||= { add: [], drop: [] })
+  for (const r of rows) {
+    const v = values[r.name] ?? startValue(r)
+    if (v === startValue(r) || v === 'keep' || v === '') continue
+    const o = r.offers.find((x) => x.key === v)
+    if (!o) continue
+    if (!r.now.includes(v)) at(v).add.push({ id: o.id, name: r.name })
+    for (const k of r.now) {
+      if (k !== v) at(k).drop.push({ id: r.offers.find((x) => x.key === k).id, name: r.name })
+    }
+  }
+  return out
+}
+
+// The saves those changes take, one per NAS copy (a copy may hold several
+// copied folders), the ones that add first: a folder leaves a NAS only once
+// its new one has it. [{ copy, roots: { root: { add, drop } }, adds }]
+export function planSaves(dests, changes) {
+  const by = new Map()
+  for (const d of dests || []) {
+    const c = changes[destKey(d)]
+    if (!c || (!c.add.length && !c.drop.length)) continue
+    const k = `${d.copy.site}|${d.copy.nas}`
+    const s = by.get(k) || { copy: d.copy, roots: {}, adds: 0 }
+    s.roots[d.root] = c
+    s.adds += c.add.length
+    by.set(k, s)
+  }
+  return [...by.values()].sort((a, b) => (b.adds > 0) - (a.adds > 0) || a.copy.nas.localeCompare(b.copy.nas))
+}
+
+// The copy's picks with those folders added and dropped, root by root; the
+// drops of folders named in skip (their new NAS didn't take them) kept.
+export function withChanges(copy, roots, skip = new Set()) {
+  const picks = picksOf(copy)
+  for (const [root, c] of Object.entries(roots)) {
+    const p = picks[root] || { files: false, folders: [] }
+    const gone = new Set(c.drop.filter((x) => !skip.has(x.name)).map((x) => x.id))
+    picks[root] = { ...p, folders: [...new Set([...p.folders, ...c.add.map((x) => x.id)])].filter((x) => !gone.has(x)).sort() }
+  }
+  return picks
+}
+
+// How much newly goes to each NAS: { nas: bytes }.
+export function goingTo(rows, values, sizeOf) {
+  const out = {}
+  for (const r of rows) {
+    const v = values[r.name] ?? startValue(r)
+    if (!v || v === 'keep' || r.now.includes(v)) continue
+    const o = r.offers.find((x) => x.key === v)
+    if (o) out[o.nas] = (out[o.nas] || 0) + (sizeOf(r.entry) || 0)
+  }
+  return out
+}

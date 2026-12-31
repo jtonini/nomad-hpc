@@ -21,7 +21,7 @@ import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { deviceWords, leftWords, placeTable, summary } from '@/lib/labCleanup'
-import { destinationsFor, entrySize, roomWords, withAdded } from '@/lib/moves'
+import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
@@ -744,8 +744,7 @@ const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known'
 
 function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
   const dests = destinationsFor(row, copies?.copies, devices)
-  const [pick, setPick] = useState(0)
-  const [ids, setIds] = useState(null)
+  const [values, setValues] = useState({})
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null)
   const [failed, setFailed] = useState(null)
@@ -762,67 +761,116 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
       </p>
     )
   }
-  const d = dests[Math.min(pick, dests.length - 1)]
-  const dev = (devices || []).find((x) => x.server === d.copy.nas)
-  const fresh = d.entries.filter((e) => !e.chosen)
-  if (!fresh.length && dests.length === 1 && !said) {
+  const rows = folderRows(dests)
+  const byKey = Object.fromEntries(dests.map((x) => [destKey(x), x]))
+  const label = (k) => {
+    const x = byKey[k]
+    return x ? `${x.copy.nas}${dests.filter((y) => y.copy.nas === x.copy.nas).length > 1 ? ` (${x.root})` : ''}` : k
+  }
+  if (!said && rows.every((r) => r.offers.length === 1 && r.now.length)) {
+    const nas = [...new Set(dests.map((x) => x.copy.nas))]
     return (
       <p className="py-2 text-xs text-muted-foreground">
-        {d.entries.length === 1 ? 'It is' : 'All of it is'} already on the nightly copy to <MachineName name={d.copy.nas} />{d.copy.at ? `, at ${d.copy.at}` : ''}.
+        {rows.length === 1 ? 'It is' : 'All of it is'} already on the nightly copy to {nas.join(' and ')}.
         <button type="button" className="ml-2 text-brand-400 hover:underline" onClick={onClose}>Close</button>
       </p>
     )
   }
-  const chosen = ids ?? fresh.map((e) => e.id)
-  const bytes = d.entries.filter((e) => chosen.includes(e.id)).reduce((n, e) => n + (sizeOf(e) || 0), 0)
-  const room = roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary))
+  const covered = coveredBy(rows, values)
+  const changes = changesFor(rows.filter((r) => !covered[r.name]), values)
+  const plan = planSaves(dests, changes)
+  const going = goingTo(rows.filter((r) => !covered[r.name]), values, sizeOf)
+  const rooms = Object.entries(going).map(([nas, bytes]) => {
+    const dev = (devices || []).find((x) => x.server === nas)
+    return { nas, ...roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary)) }
+  })
+  const switching = rows.some((r) => {
+    const v = values[r.name]
+    return v && v !== 'keep' && r.now.some((k) => k !== v)
+  })
+  const unpicked = plan.filter((p) => !p.copy.chose && Object.values(p.roots).some((c) => c.drop.length)).map((p) => p.copy.nas)
   const go = async () => {
     setBusy(true)
     setFailed(null)
-    try {
-      const got = await choose({ site: d.copy.site, nas: d.copy.nas, lead: d.copy.lead, roots: withAdded(d.copy, d.root, chosen) })
-      setSaid(`Saved. ${d.copy.at ? `Tonight's copy, at ${d.copy.at},` : 'The next copy'} takes ${chosen.length === 1 ? 'it' : 'them'} to ${d.copy.nas}; ${chosen.length === 1 ? 'it stays' : 'they stay'} on ${row.server} too.${got.demo ? ' (The demo keeps it until you leave.)' : ''}`)
+    const missed = new Set()
+    const done = []
+    const bad = []
+    let demo = false
+    for (const p of plan) {
+      try {
+        const got = await choose({ site: p.copy.site, nas: p.copy.nas, lead: p.copy.lead, roots: withChanges(p.copy, p.roots, missed) })
+        demo = demo || Boolean(got.demo)
+        const n = Object.values(p.roots).reduce((k, c) => k + c.add.length, 0)
+        if (n) done.push(`${n} folder${n === 1 ? '' : 's'} to ${p.copy.nas}`)
+      } catch (e) {
+        bad.push(`${p.copy.nas}: ${e.message}`)
+        for (const c of Object.values(p.roots)) for (const x of c.add) missed.add(x.name)   // they stay where they are
+      }
+    }
+    if (done.length || !bad.length) {
+      const at = [...new Set(plan.map((p) => p.copy.at).filter(Boolean))]
+      setSaid(`Saved. ${at.length === 1 ? `Tonight's copy, at ${at[0]},` : "Tonight's copies"} take${at.length === 1 ? 's' : ''} ${done.join(' and ') || 'the change'}; ${done.length ? 'they stay' : 'everything stays'} on ${row.server} too.`
+        + (switching ? ' A NAS a folder left keeps the copy it has, no longer updated.' : '')
+        + (demo ? ' (The demo keeps it until you leave.)' : ''))
       onSaved?.()
       window.dispatchEvent(new Event('nomad:nas-copies'))
-    } catch (e) {
-      setFailed(e.message)
-    } finally {
-      setBusy(false)
     }
+    if (bad.length) setFailed(`${bad.join('; ')}. A folder that couldn't go to its new NAS stays where it was.`)
+    setBusy(false)
   }
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
-      {dests.length > 1 && (
-        <fieldset className="flex flex-wrap gap-3">
-          <legend className="sr-only">Where to copy it</legend>
-          {dests.map((x, i) => (
-            <label key={`${x.copy.site}|${x.copy.nas}|${x.root}`} className="flex items-center gap-1">
-              <input type="radio" name={`dest-${row.person}-${row.path}`} checked={i === pick} onChange={() => { setPick(i); setIds(null) }} />
-              <MachineName name={x.copy.nas} />{x.top ? <span className="font-mono text-xs">&nbsp;({x.top})</span> : null}
-            </label>
-          ))}
-        </fieldset>
+      <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied each night. They stay here too.
+        {dests.some((x) => x.copy.as === 'assistant') ? " You choose for your PI." : ''}</p>
+      <div className="max-h-80 overflow-y-auto">
+        <table className="w-full text-xs">
+          <thead className="text-muted-foreground"><tr><Head>Folder</Head><Head right>Size</Head><Head>Goes to</Head></tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const start = startValue(r)
+              const v = values[r.name] ?? start
+              const size = sizeOf(r.entry)
+              return (
+                <tr key={r.name} className="border-t border-border/50">
+                  <td className="py-1 pr-3 font-mono">{r.name}</td>
+                  <td className={NUM}>{size > 0 ? fmtSize(size, binary) : ''}</td>
+                  <td className="py-1">
+                    {covered[r.name] ? (
+                      <span className="text-muted-foreground">with {r.name.split('/')[0]}, to {label(covered[r.name])}</span>
+                    ) : (
+                      <select aria-label={`Where ${r.name} goes`} value={v} disabled={busy || Boolean(said)}
+                              onChange={(ev) => setValues({ ...values, [r.name]: ev.target.value })}
+                              className="rounded border border-border bg-background px-1 py-0.5">
+                        {!r.now.length && <option value="">Stays only here</option>}
+                        {r.now.length > 1 && <option value="keep">{r.now.map(label).join(' and ')} (as now)</option>}
+                        {r.offers.map((o) => (
+                          <option key={o.key} value={o.key}>{label(o.key)}{r.now.includes(o.key) && r.now.length === 1 ? ' (as now)' : r.now.includes(o.key) ? ' only' : ''}</option>
+                        ))}
+                      </select>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rooms.map((x) => (
+        <p key={x.nas} className={cn('text-xs', x.fits === false ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>
+          <MachineName name={x.nas} />: {x.words}
+        </p>
+      ))}
+      {switching && !said && <p className="text-xs text-muted-foreground">A folder that switches NAS: the one it leaves keeps the copy it has, no longer updated.</p>}
+      {unpicked.length > 0 && !said && (
+        <p className="text-xs text-muted-foreground">
+          {unpicked.join(' and ')}'s copy hasn't been picked yet, so everything goes there. Taking a folder off it saves its choice: from then on, new folders don't go there by themselves.
+        </p>
       )}
-      <p>To <MachineName name={d.copy.nas} /> (copied from {row.server}{d.copy.at ? ` each night at ${d.copy.at}` : ''}{d.copy.as === 'assistant' ? `, your PI's copy` : ''}):</p>
-      <ul className="max-h-72 space-y-1 overflow-y-auto">
-        {d.entries.map((e) => (
-          <li key={e.id}>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" disabled={e.chosen} checked={e.chosen || chosen.includes(e.id)}
-                     onChange={(ev) => setIds(ev.target.checked ? [...new Set([...chosen, e.id])] : chosen.filter((x) => x !== e.id))} />
-              <span className="font-mono text-xs">{e.name}</span>
-              {sizeOf(e) > 0 && <span className="text-xs text-muted-foreground">{fmtSize(sizeOf(e), binary)}</span>}
-              {e.chosen && <span className="text-xs text-muted-foreground">on the nightly copy</span>}
-            </label>
-          </li>
-        ))}
-      </ul>
-      {chosen.length > 0 && <p className={cn('text-xs', room.fits === false ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>{room.words}</p>}
       {!said && (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy || !chosen.length || room.fits === false} onClick={go}
+          <button type="button" disabled={busy || !plan.length || rooms.some((x) => x.fits === false)} onClick={go}
                   className="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-            {busy ? 'Saving…' : `Copy to ${d.copy.nas} tonight`}
+            {busy ? 'Saving…' : 'Copy tonight'}
           </button>
           <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={onClose}>Cancel</button>
         </div>

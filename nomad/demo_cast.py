@@ -115,7 +115,7 @@ POLICIES = (
     ("storage-policy.md", "Data storage and retention", "what is kept where, and for how long",
      "# Data storage and retention\n\nA made-up policy for nomad's demo.\n\n"
      "- $HOME (nas-01): 100 GB each, backed up nightly.\n"
-     "- Lab storage (nas-02): the lab's own; its PI decides what stays.\n"
+     "- Lab storage (nas-02, and the archive nas-03): the lab's own; its PI decides what stays.\n"
      "- Scratch: not backed up; files not used in 60 days are removed.\n"),
 )
 
@@ -169,7 +169,7 @@ group_pattern = "{{netid}}$"           # grace leads grace$
 
 [console.labs.resources."{LAB_GROUP}"]
 name = "{LAB_NAME}"
-storage = ["{STORAGE_LAB[0]}"]                # the lab's own storage server
+storage = ["{STORAGE_LAB[0]}", "{STORAGE_ARCHIVE[0]}"]   # the lab's own storage servers (1.95.0: two)
 workstations = {json.dumps(list(LAB_WORKSTATIONS))}   # and its own workstations (1.73.0)
 
 # Each term the PI says who is still in the lab (the lab check, 1.73.0).
@@ -198,6 +198,9 @@ note = "the demo's cluster"
 
 [console.machines."{STORAGE_LAB[0]}"]
 note = "the Grace Lab's NAS"
+
+[console.machines."{STORAGE_ARCHIVE[0]}"]
+note = "the Grace Lab's archive NAS"
 
 [console.machines."login-node-01"]
 note = "a login node: for editing and submitting jobs, not for running them"
@@ -602,7 +605,16 @@ STORAGE_HOME = ("nas-01", "/home")
 STORAGE_LAB = ("nas-02", "/data")
 STORAGE_COPY = ("nas-02", "/backup")
 STORAGE_SCRATCH = (SITE, "/scratch/grace-lab")
-SIZES_GB = {STORAGE_HOME: 50_000, STORAGE_LAB: 12_000, STORAGE_COPY: 12_000, STORAGE_SCRATCH: 20_000}
+# And a second NAS of the lab's own (1.95.0), bigger and mostly empty: an
+# archive, with a nightly copy of the lab's scratch folder set up that copies
+# nothing until the PI picks (Move to... sends folders to one NAS or the other).
+STORAGE_ARCHIVE = ("nas-03", "/archive")
+SIZES_GB = {STORAGE_HOME: 50_000, STORAGE_LAB: 12_000, STORAGE_COPY: 12_000, STORAGE_SCRATCH: 20_000,
+            STORAGE_ARCHIVE: 40_000}
+# (user, GB on nas-03's /archive: old projects)
+_ARCHIVE_GB = (("grace", 1800), ("alice", 600))
+# How each of the demo's NAS copies starts before the PI picks (until_chosen).
+NAS_COPY_UNTIL = {STORAGE_LAB[0]: "everything", STORAGE_ARCHIVE[0]: "nothing"}
 # (user, $HOME now, a week ago, unchanged for a year; nas-02 /data now, a week
 # ago; scratch now, a week ago)
 _HELD = (("alice", 1800, 1350, 1100, 1400, 1380, 2600, 2100), ("charlie", 420, 410, 40, 600, 590, 900, 850),
@@ -625,7 +637,8 @@ def _storage_use(conn, now: datetime) -> int:
     used = {STORAGE_HOME: sum(h[1] for h in _HELD) + _OTHERS_HOME_GB,
             STORAGE_LAB: sum(h[4] for h in _HELD),
             STORAGE_COPY: round(sum(h[6] for h in lab) * _COPY_EXTRA),
-            STORAGE_SCRATCH: sum(h[6] for h in _HELD)}
+            STORAGE_SCRATCH: sum(h[6] for h in _HELD),
+            STORAGE_ARCHIVE: sum(gb_ for _u, gb_ in _ARCHIVE_GB)}
     # nas-02's two paths are one pool: its free space is theirs both.
     nas_free = SIZES_GB[STORAGE_LAB] - used[STORAGE_LAB] - used[STORAGE_COPY]
     for (server, path), total in SIZES_GB.items():
@@ -676,6 +689,16 @@ def _storage_use(conn, now: datetime) -> int:
                           scratch * 2200, scratch * gb // 5, scratch * gb // 12,
                           (now - timedelta(hours=3 + 7 * len(user))).isoformat()))
     _storage_copies(conn, now, lab)
+    for user, size in _ARCHIVE_GB:
+        for when, k in ((stamp, 1.0), (before, 1.0), (month, 0.97)):
+            conn.execute("INSERT INTO storage_owners (timestamp, server, path, kind, name, used_bytes) "
+                         "VALUES (?, ?, ?, 'user', ?, ?)", (when, *STORAGE_ARCHIVE, user, round(size * k) * gb))
+        conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                     "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
+                     ((now - timedelta(hours=6)).isoformat(), *STORAGE_ARCHIVE, user, user, size * gb,
+                      size * 300, size * gb, size * gb * 9 // 10, (now - timedelta(days=500)).isoformat()))
+        n += 1
     # Kim has left the Grace Lab (the lab check says so) and left her data in
     # her $HOME, untouched for over a year: the PI's to decide about (1.78.0).
     conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
@@ -804,6 +827,16 @@ def _backups(conn, now: datetime) -> None:
                  "VALUES ('nas-02', ?, ?, 30, ?, ?, 'nomad')",
                  (json.dumps([STORAGE_SCRATCH[1]]), scratch, SITE,
                   (now - timedelta(days=9)).isoformat(timespec="seconds")))
+    # The archive NAS's copy of the same folder (1.95.0): set up two days ago,
+    # it copies nothing until the PI picks; its nights so far copied nothing.
+    conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
+                 "VALUES (?, ?, ?, 30, ?, ?, 'nomad')",
+                 (STORAGE_ARCHIVE[0], json.dumps([STORAGE_SCRATCH[1]]), scratch, SITE,
+                  (now - timedelta(days=2)).isoformat(timespec="seconds")))
+    for back in range(2):
+        done = (today - timedelta(days=back) - timedelta(minutes=19)).isoformat(timespec="seconds")
+        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
+                     "VALUES (?, ?, 0, '[]', ?, '[]')", (STORAGE_ARCHIVE[0], done, SITE))
     members = [(h[0], h[6]) for h in _HELD if h[6]]
     for back in range(7):
         start = today - timedelta(days=back) - timedelta(minutes=20)

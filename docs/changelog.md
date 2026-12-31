@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.95.0 (December 2026)
+
+- **Move to… with more than one NAS.** Each of a person's folders gets its
+  own *Goes to*: stays only on the cluster, or one of the lab's NAS. A lab
+  with several NAS splits its data between them, and sees the room each
+  would have left. A folder sent to a new NAS switches: the new one takes
+  it first, and the one it leaves keeps the copy it has, no longer updated.
+- **The demo's lab has a second NAS**, an archive, whose nightly copy
+  takes nothing until the PI picks.
+
 ## v1.94.0 (December 2026)
 
 - **My lab > Storage in two parts.** *Data in shared places*: one sentence

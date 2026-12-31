@@ -56,3 +56,49 @@ test('a copy set up deeper offers the folders inside the line\'s folder', () => 
   assert.equal(entrySize({ name: 'ann', top: null }, row, null), 900)
   assert.equal(entrySize(d.entries[1], row, null), null)
 })
+
+test('each folder its own NAS: rows, switching, and the saves in order', async () => {
+  const { folderRows, startValue, changesFor, planSaves, withChanges, goingTo, coveredBy, destKey } = await import('./moves.js')
+  const row = { server: 'fs1', path: '/scratch', folders: ['ann', 'cy'], folder_bytes: { ann: 500, cy: 300 } }
+  const copies = [
+    { site: 'hpc1', nas: 'nas1', on: 'fs1:/scratch', lead: 'pi1', chose: true, roots: [
+      { root: '/scratch', folders: [{ id: '@ann', name: 'ann', chosen: true }, { id: '@cy', name: 'cy', chosen: false }] }] },
+    { site: 'hpc1', nas: 'nas2', on: 'fs1:/scratch', lead: 'pi1', chose: false, roots: [
+      { root: '/scratch', folders: [{ id: '@ann', name: 'ann', chosen: false }, { id: '@cy', name: 'cy', chosen: false }] }] },
+  ]
+  const dests = destinationsFor(row, copies, [{ server: 'nas1' }, { server: 'nas2' }])
+  const rows = folderRows(dests)
+  const [k1, k2] = dests.map(destKey)
+  assert.deepEqual(rows.map((r) => [r.name, startValue(r), r.offers.map((o) => o.nas)]),
+    [['ann', k1, ['nas1', 'nas2']], ['cy', '', ['nas1', 'nas2']]])
+  assert.deepEqual(changesFor(rows, {}), {})                       // nothing moved, nothing to save
+  // ann switches to nas2, cy goes to nas1
+  const values = { ann: k2, cy: k1 }
+  const ch = changesFor(rows, values)
+  assert.deepEqual(ch[k2], { add: [{ id: '@ann', name: 'ann' }], drop: [] })
+  assert.deepEqual(ch[k1], { add: [{ id: '@cy', name: 'cy' }], drop: [{ id: '@ann', name: 'ann' }] })
+  const plan = planSaves(dests, ch)
+  assert.deepEqual(plan.map((p) => p.copy.nas), ['nas1', 'nas2'])  // both add: by name
+  assert.deepEqual(withChanges(copies[0], plan[0].roots)['/scratch'].folders, ['@cy'])
+  assert.deepEqual(withChanges(copies[0], plan[0].roots, new Set(['ann']))['/scratch'].folders, ['@ann', '@cy'])  // nas2 didn't take ann: kept
+  assert.deepEqual(withChanges(copies[1], plan[1].roots)['/scratch'].folders, ['@ann'])
+  assert.deepEqual(goingTo(rows, values, (e) => row.folder_bytes[e.name]), { nas2: 500, nas1: 300 })
+  // a drop alone comes after the adds
+  const onlyDrop = planSaves(dests, { [k1]: { add: [], drop: [{ id: '@ann', name: 'ann' }] }, [k2]: { add: [{ id: '@ann', name: 'ann' }], drop: [] } })
+  assert.deepEqual(onlyDrop.map((p) => p.copy.nas), ['nas2', 'nas1'])
+  // a folder inside one that goes somewhere goes with it
+  assert.deepEqual(coveredBy([{ name: 'ann', now: [k1] }, { name: 'ann/runs', now: [] }, { name: 'cy', now: [] }], {}), { 'ann/runs': k1 })
+})
+
+test('a folder on two NAS: as now, or one of them only', async () => {
+  const { folderRows, startValue, changesFor, destKey } = await import('./moves.js')
+  const row = { server: 'fs1', path: '/scratch', folders: ['ann'] }
+  const copies = ['nas1', 'nas2'].map((nas) => ({ site: 'hpc1', nas, on: 'fs1:/scratch', lead: 'pi1', chose: false,
+    roots: [{ root: '/scratch', folders: [{ id: '@ann', name: 'ann', chosen: true }] }] }))
+  const dests = destinationsFor(row, copies, [])
+  const [r] = folderRows(dests)
+  const [k1, k2] = dests.map(destKey)
+  assert.equal(startValue(r), 'keep')
+  assert.deepEqual(changesFor([r], { ann: 'keep' }), {})
+  assert.deepEqual(changesFor([r], { ann: k2 }), { [k1]: { add: [], drop: [{ id: '@ann', name: 'ann' }] } })
+})
