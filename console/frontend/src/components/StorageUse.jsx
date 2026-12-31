@@ -20,11 +20,12 @@ import { nextSort, sortRows } from '@/lib/sort'
 import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
-import { changeTone, deviceWords, leftWords, notReached, placeTable, repeatWords, summary } from '@/lib/labCleanup'
+import { changeTone, deviceWords, leftWords, notReached, placeTable, planRow, repeatWords, summary } from '@/lib/labCleanup'
 import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
+import { InlineDetail } from '@/hooks/useWide'
 import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
 import { fingerprintWords, groupWords, kindWords, moreWords, placeWords, seenWords, summaryWords } from '@/lib/storageCopies'
 
@@ -1105,6 +1106,7 @@ const TONE = {
   adds: 'border-border text-muted-foreground',
   undo: 'border-sky-500/40 text-sky-700 dark:text-sky-300',
   final: 'border-destructive/60 text-destructive font-semibold',
+  later: 'border-amber-500/50 text-amber-700 dark:text-amber-300',
 }
 
 function ChangeTag({ changes }) {
@@ -1113,6 +1115,7 @@ function ChangeTag({ changes }) {
 }
 
 function StoragePlan({ plan }) {
+  const [open, setOpen] = useState(null)
   const steps = plan.steps || []
   if (!steps.length && !plan.none && !plan.error) return null
   return (
@@ -1121,57 +1124,103 @@ function StoragePlan({ plan }) {
       {plan.error && <p className="text-sm text-muted-foreground">{plan.error}</p>}
       {plan.none && <p className="text-sm text-muted-foreground">{plan.none}</p>}
       {steps.length > 0 && (
-        <div className="space-y-2">
-          {steps.map((st) => <PlanStep key={st.id} step={st} />)}
-        </div>
+        <>
+          <p className="text-sm text-muted-foreground">
+            {steps.length === 1 ? 'One step' : `${steps.length} steps`} NØMAÐ suggests from its own checks. Open one for what to do; nothing runs by itself.
+          </p>
+          {/* fixed columns: a step's details opening below don't move them */}
+          <table className="w-full table-fixed text-xs">
+            <colgroup><col /><col className="w-56" /><col className="w-64" /></colgroup>
+            <thead className="text-muted-foreground">
+              <tr>
+                <Head>Step</Head>
+                <Head right>Frees</Head>
+                <Head right help="The most any of its parts changes: each part is tagged in the step.">What it changes</Head>
+              </tr>
+            </thead>
+            <tbody>
+              {steps.map((st) => {
+                const row = planRow(st)
+                const isOpen = open === st.id
+                return (
+                  <Fragment key={st.id}>
+                    <tr className={cn('cursor-pointer border-t border-border/50 hover:bg-muted/40', isOpen && 'bg-muted/40')}
+                        onClick={() => setOpen(isOpen ? null : st.id)}>
+                      <td className="py-1.5 pr-3">
+                        <button type="button" aria-expanded={isOpen} className="inline-flex items-start gap-1 text-left"
+                                onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : st.id) }}>
+                          <ChevronRight className={cn('mt-0.5 h-3 w-3 shrink-0 transition-transform', isOpen && 'rotate-90')} aria-hidden="true" />
+                          <span><span className="text-muted-foreground">{row.n}.</span> {row.short}</span>
+                        </button>
+                      </td>
+                      <td className={NUM}>{row.gain}</td>
+                      <td className="py-1.5 pl-3 text-right"><span className={cn('inline-block rounded border px-1.5 text-[11px]', TONE[row.tone])}>{row.change}</span></td>
+                    </tr>
+                    {isOpen && (
+                      <tr>
+                        <td colSpan={3} className="p-0">
+                          <PlanDetail step={st} onClose={() => setOpen(null)} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </>
       )}
     </Section>
   )
 }
 
-function PlanStep({ step }) {
-  const [open, setOpen] = useState(false)
+const PLAN_TABS = [['todo', 'What to do'], ['found', 'What NØMAÐ found'], ['reached', 'How NØMAÐ reached this']]
+
+// One step's details, opened under its row (as a job opens under its own):
+// what it does in a sentence, then one part at a time.
+function PlanDetail({ step, onClose }) {
+  const [tab, setTab] = useState('todo')
   return (
-    <div className="rounded-md border border-border p-3">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-2 text-left">
-        <ChevronRight className={cn('mt-0.5 h-4 w-4 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
-        <span className="flex-1 space-y-0.5">
-          <span className="block text-sm font-semibold">{step.n}. {step.title}</span>
-          <span className="block text-xs text-muted-foreground">{step.summary}</span>
-        </span>
-      </button>
-      {open && (
-        <div className="mt-3 space-y-3 pl-6 text-xs">
-          <p className="font-medium">{step.risk}</p>
-          {step.stale && (
-            <p className="flex items-start gap-1 text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{step.stale}
-            </p>
-          )}
-          <div className="space-y-1">
-            <h4 className="font-semibold">What NØMAÐ found</h4>
-            <ul className="list-disc space-y-0.5 pl-4">{step.found.map((f) => <li key={f}>{f}</li>)}</ul>
-          </div>
-          <div className="space-y-1">
-            <h4 className="font-semibold">What to do, by hand</h4>
-            <ol className="list-decimal space-y-2 pl-4">
-              {step.todo.map((t) => (
-                <li key={t.title} className="space-y-1">
-                  <p><span className="font-medium">{t.title}</span><ChangeTag changes={t.changes} /></p>
-                  {t.where && <p className="text-muted-foreground">{t.where}</p>}
-                  {(t.commands || []).map((c) => <CommandLine key={c} text={c} />)}
-                  {t.note && <p className="text-muted-foreground">{t.note}</p>}
-                </li>
-              ))}
-            </ol>
-          </div>
-          <details>
-            <summary className="cursor-pointer font-semibold">How NØMAÐ reached this</summary>
-            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">{step.reached.map((r) => <li key={r}>{r}</li>)}</ul>
-          </details>
+    <InlineDetail className="text-xs">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <p className="text-sm font-semibold">{step.title}</p>
+          <p>{step.summary}</p>
+          <p className="text-muted-foreground">{step.risk}</p>
         </div>
+        <button type="button" onClick={onClose} className="shrink-0 text-[12px] text-muted-foreground hover:text-foreground">Close</button>
+      </div>
+      {step.stale && (
+        <p className="flex items-start gap-1 text-amber-700 dark:text-amber-300">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{step.stale}
+        </p>
       )}
-    </div>
+      <div role="tablist" aria-label="This step" className="flex flex-wrap gap-1 border-b border-border">
+        {PLAN_TABS.map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+                  className={cn('-mb-px border-b-2 px-2 py-1 text-[12px]',
+                                tab === key ? 'border-brand-500 font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+            {label}{key === 'todo' ? ` (${step.todo.length})` : ''}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {tab === 'todo' && (
+          <ol className="list-decimal space-y-3 pl-4">
+            {step.todo.map((t) => (
+              <li key={t.title} className="space-y-1">
+                <p><span className="font-medium">{t.title}</span><ChangeTag changes={t.changes} /></p>
+                {t.where && <p className="text-muted-foreground">{t.where}</p>}
+                {(t.commands || []).map((c) => <CommandLine key={c} text={c} />)}
+                {t.note && <p className="text-muted-foreground">{t.note}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+        {tab === 'found' && <ul className="list-disc space-y-1 pl-4">{step.found.map((f) => <li key={f}>{f}</li>)}</ul>}
+        {tab === 'reached' && <ul className="list-disc space-y-1 pl-4 text-muted-foreground">{step.reached.map((r) => <li key={r}>{r}</li>)}</ul>}
+      </div>
+    </InlineDetail>
   )
 }
 

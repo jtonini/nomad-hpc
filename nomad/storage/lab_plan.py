@@ -179,6 +179,7 @@ def _repeats_steps(out: dict, s: dict, now: datetime) -> list[dict]:
         ]
         steps.append({"kind": "repeats", "id": f"repeats:{server}:{path}",
                       "title": f"Free about {size(extra)} on {server}:{path} by sharing repeated files' space",
+                      "short": f"Share repeated files' space on {server}:{path}", "gain": f"{size(extra)} on {server}",
                       "frees": extra, "frees_where": f"{server}:{path}", "risk": "Changes no file.",
                       "summary": f"{size(extra)} of your lab's data there are extra copies of the same files. "
                                  "Sharing their space frees it without changing a file.",
@@ -316,6 +317,8 @@ def _older_copy_steps(conn, out: dict, s: dict, now: datetime) -> list[dict]:
         ]
         steps.append({"kind": "older-copy", "id": f"older-copy:{server}:{path}",
                       "title": f"{server}'s older copy of {src}: keep what's only there, then free the rest",
+                      "short": f"Retire {server}'s older copy of {src}, keeping what's only there",
+                      "gain": f"{size(frees)} on {server}",
                       "frees": frees, "frees_where": server,
                       "risk": "Adds files first; only the last step removes the older copy, and it can't be undone.",
                       "summary": summary, "found": found, "todo": todo, "reached": reached,
@@ -407,6 +410,8 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
         ]
         steps.append({"kind": "room", "id": f"room:{r['server']}:{r['path']}:{r['person']}",
                       "title": f"Where {r['person']}'s {size(b)} on {r['server']}:{r['path']} could go",
+                      "short": f"Find room for {r['person']}'s folders on {r['server']}:{r['path']}",
+                      "gain": f"{size(b)} on {r['server']}, once copied",
                       "frees": b, "frees_where": f"{r['server']}:{r['path']}",
                       "risk": f"Adds a copy first; the space on {r['server']} is freed only when you remove it.",
                       "summary": summary, "found": found, "todo": todo, "reached": reached,

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.97.1 (December 2026)
+
+- **A lab's storage plan is a short list.** Each step is one line: what it
+  is, what it frees, and the most it changes ("Changes no file", "Copies
+  first; removes only at the end"). A step opens below its line, as a job
+  does, into one sentence on what it does and three tabs: What to do, What
+  NØMAÐ found, How NØMAÐ reached this.
+
 ## v1.97.0 (December 2026)
 
 - **A plan for a lab's storage.** My lab > Storage opens with what

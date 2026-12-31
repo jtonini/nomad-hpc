@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ageWords, changeTone, deviceWords, hasCopy, leftWords, placeName, placeTable, sharedPlaces, summary } from './labCleanup.js'
+import { ageWords, changeTone, deviceWords, planRow, hasCopy, leftWords, placeName, placeTable, sharedPlaces, summary } from './labCleanup.js'
 
 const D = {
   days: 365,
@@ -130,4 +130,17 @@ test("a plan step's tag says how much it changes", () => {
   assert.equal(changeTone("can't be undone"), 'final')
   assert.equal(changeTone("can't be undone on nas-01"), 'final')
   assert.equal(changeTone(undefined), 'adds')
+})
+
+test('a plan step as one line: what, what it frees, how much it changes at most', () => {
+  const share = { n: 1, short: 'Share repeated files\' space on hpc1:/scratch', gain: '2.3 TB on hpc1',
+                  todo: [{ changes: 'read only' }, { changes: 'changes no file' }] }
+  assert.deepEqual(planRow(share), { n: 1, short: "Share repeated files' space on hpc1:/scratch", gain: '2.3 TB on hpc1',
+                                     tone: 'safe', change: 'Changes no file' })
+  const retire = { n: 2, title: 'nas1: older copy', todo: [{ changes: 'adds files' }, { changes: 'can be undone' },
+                                                          { changes: "can't be undone" }] }
+  assert.deepEqual([planRow(retire).change, planRow(retire).tone], ['Copies first; removes only at the end', 'later'])
+  assert.equal(planRow(retire).short, 'nas1: older copy')
+  assert.equal(planRow({ todo: [{ changes: 'read only' }, { changes: "can't be undone" }] }).change, "Its last part can't be undone")
+  assert.equal(planRow({ todo: [{ changes: 'adds files' }] }).change, 'Adds files; removes nothing')
 })

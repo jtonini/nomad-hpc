@@ -216,7 +216,9 @@ def test_the_demo_gives_its_pi_a_plan_with_each_kind_of_step(tmp_path):
     assert kinds[:3] == ["repeats", "repeats", "older-copy"] and set(kinds[3:]) == {"room"}
     assert [s["n"] for s in plan["steps"]] == list(range(1, len(kinds) + 1))
     for s in plan["steps"]:
-        assert s["found"] and s["todo"] and s["reached"] and s["risk"] and s["summary"]
+        assert s["found"] and s["todo"] and s["reached"] and s["risk"] and s["summary"] and s["short"] and s["gain"]
+    assert plan["steps"][2]["short"] == "Retire nas-03's older copy of demo-cluster, keeping what's only there"
+    assert plan["steps"][2]["gain"] == "830.0 GB on nas-03"
     rep = plan["steps"][0]
     assert rep["frees"] == 2300 * 10**9 and rep["risk"] == "Changes no file."
     assert rep["todo"][0]["commands"] == ["/usr/bin/python3 /opt/nomad-storage/nomad-repeats.py share --place /scratch "

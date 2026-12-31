@@ -152,3 +152,17 @@ export function changeTone(changes) {
   if (c === 'read only' || c.includes('changes no file')) return 'safe'
   return 'adds'
 }
+
+// A plan step as one line of the plan's list (1.97.0): what it is, what it
+// frees, and how much it changes at most (its by-hand parts' tags).
+// A step that copies first and removes only in its last part (an older
+// copy retired, a folder moved off the cluster) says so, calmly: "later".
+const RANK = { safe: 0, adds: 1, undo: 2, final: 3 }
+const SAYS = { safe: 'Changes no file', adds: 'Adds files; removes nothing', undo: 'Can be undone',
+               final: "Its last part can't be undone", later: 'Copies first; removes only at the end' }
+export function planRow(step) {
+  const tones = (step?.todo || []).map((t) => changeTone(t.changes))
+  let tone = tones.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'safe')
+  if (tone === 'final' && tones.indexOf('adds') > -1 && tones.indexOf('adds') < tones.indexOf('final')) tone = 'later'
+  return { n: step?.n, short: step?.short || step?.title || '', gain: step?.gain || '', tone, change: SAYS[tone] }
+}

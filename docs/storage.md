@@ -1122,13 +1122,16 @@ python3 nomad-copycheck.py keep --place /mnt/pool/home-copy --against from-other
 My lab > Storage opens with **A plan for your lab's storage**, for the
 lab's PI and research assistants: what NØMAÐ's own checks found, and what
 they can do about it by hand, step by step. Nothing in it runs by itself.
-Each step has:
+Each step is one line: what it is, what it frees, and the most it changes
+("Changes no file", "Copies first; removes only at the end"). Opened, its
+details show below it, as a job's do, with a sentence on what it does and
+three tabs:
 
+- **What to do**: numbered, each with where it runs and which login it
+  needs, the exact commands (with that server's own paths, ready to copy),
+  and a tag for what it changes: read only, changes no file, adds files,
+  can be undone, can't be undone;
 - **What NØMAÐ found**: the counts, sizes and dates behind it;
-- **What to do, by hand**: numbered, each with where it runs and which
-  login it needs, the exact commands (with that server's own paths, ready
-  to copy), and a tag for what it changes: read only, changes no file,
-  adds files, can be undone, can't be undone;
 - **How NØMAÐ reached this**: which checks, when, and how they count.
 
 Three kinds of step, from the checks above:
