@@ -53,6 +53,9 @@ export function summary(d, binary = false) {
   out.copy = copied <= 0 ? 'NØMAÐ knows of no copy of it.'
     : copied >= total ? 'NØMAÐ knows of a copy of all of it.'
     : `NØMAÐ knows of a copy of ${fmtSize(copied, binary)} of it.`
+  // Repeated files (1.96.0): extra copies of the same files, where NØMAÐ has counted them
+  const repeats = (d.rows || []).filter((r) => !r.own).reduce((n, r) => n + (r.repeats?.extra_bytes || 0), 0)
+  if (repeats > 0) out.repeats = `${fmtSize(repeats, binary)} of it is extra copies of the same files.`
   if (gone.size) {
     out.left = gone.size === holders.size
       ? `${gone.size === 1 ? 'The person holding it has' : `All ${gone.size} people holding it have`} left the lab.`
@@ -102,4 +105,27 @@ export function leftWords(r) {
   if (a === 'left') return 'has left the lab'
   if (a === 'here' || a === 'mine') return r.former ? 'in the lab, not in its group' : null
   return null
+}
+
+// A person's repeated files at a place (1.96.0), in words: what the extra
+// copies take, and what sharing their space would free where the place can.
+export function repeatWords(r, binary = false) {
+  const x = r?.repeats
+  if (!x || !(x.extra_bytes > 0)) return null
+  const size = fmtSize(x.extra_bytes, binary)
+  return {
+    short: `${size} extra copies`,
+    words: `${size} of this is extra copies of the same files (${x.extra_files.toLocaleString('en-US')} files repeating ${x.groups.toLocaleString('en-US')}).`,
+    share: x.sharing ? `Sharing their space here would free about ${size}, without changing a file: research computing staff can do it, when the folder's owner agrees.` : null,
+  }
+}
+
+// What a machine that didn't answer is said as (1.96.0): its name, and why.
+export function notReached(problems) {
+  const out = (problems || []).map((p) => {
+    const i = String(p).indexOf(': ')
+    return i > 0 ? `${p.slice(0, i)} (${p.slice(i + 2)})` : String(p)
+  })
+  if (!out.length) return null
+  return `${out.length === 1 ? 'A machine' : `${out.length} machines`} didn't answer just now: ${out.join('; ')}. A copy ${out.length === 1 ? 'it has' : 'they have'}, if any, isn't listed here.`
 }

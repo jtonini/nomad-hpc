@@ -97,3 +97,21 @@ test('what the lab check said, for a badge', () => {
   assert.equal(leftWords({ former: true }), 'not in the lab now')
   assert.equal(leftWords({ former: false, lab_check: { answer: 'here' } }), null)
 })
+
+test('repeated files: the summary, a line, and machines that did not answer', async () => {
+  const { summary, repeatWords, notReached } = await import('./labCleanup.js')
+  const T = 1e12
+  const d = { days: 365, places: [{ server: 'c1', path: '/scratch', own: false, bytes: 5 * T, unchanged_bytes: 4 * T }],
+    rows: [{ person: 'ann', server: 'c1', path: '/scratch', own: false, bytes: 5 * T, unchanged_bytes: 4 * T,
+      repeats: { extra_bytes: 2.3 * T, extra_files: 21400, groups: 3900, sharing: true } }] }
+  assert.equal(summary(d).repeats, '2.3 TB of it is extra copies of the same files.')
+  const w = repeatWords(d.rows[0])
+  assert.equal(w.short, '2.3 TB extra copies')
+  assert.match(w.words, /21,400 files repeating 3,900/)
+  assert.match(w.share, /would free about 2\.3 TB, without changing a file/)
+  assert.equal(repeatWords({ repeats: { extra_bytes: 1, extra_files: 1, groups: 1, sharing: false } }).share, null)
+  assert.equal(repeatWords({}), null)
+  assert.equal(summary({ ...d, rows: [{ ...d.rows[0], repeats: null }] }).repeats, undefined)
+  assert.equal(notReached(["ws2: didn't answer in time"]), "A machine didn't answer just now: ws2 (didn't answer in time). A copy it has, if any, isn't listed here.")
+  assert.equal(notReached([]), null)
+})

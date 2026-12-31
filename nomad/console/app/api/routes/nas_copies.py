@@ -121,7 +121,7 @@ def _demo_copies(user: str) -> dict:
             roots = [r for r in json.loads(covers or "[]") if isinstance(r, str)]
             with _demo_lock:
                 choice = _demo_choice.get((user, nas))
-            from nomad.demo_cast import NAS_COPY_UNTIL
+            from nomad.demo_cast import NAS_COPY_TO, NAS_COPY_UNTIL
             until = NAS_COPY_UNTIL.get(nas, "everything")       # how it copies before the PI picks
             before = until == "everything"
             out_roots = []
@@ -130,6 +130,11 @@ def _demo_copies(user: str) -> dict:
                                   (server, root)).fetchone()[0]
                 rows = conn.execute("SELECT top, top_owner FROM storage_tops WHERE server = ? AND path = ? "
                                     "AND scanned_at = ? ORDER BY top", (server, root, at)).fetchall() if at else []
+                base = (place or "").split(":", 1)[-1].rstrip("/")
+                if not rows and base and root.startswith(base + "/"):
+                    # a copy of one person's folder (1.96.0): the folders inside it
+                    rows = conn.execute("SELECT folder, owner FROM storage_folders WHERE server = ? AND path = ? "
+                                        "AND top = ? ORDER BY folder", (server, base, root[len(base) + 1:])).fetchall()
                 pick = (choice or {}).get(root)
                 entries = []
                 from nomad.submit.gate_backup import token_of
@@ -141,9 +146,12 @@ def _demo_copies(user: str) -> dict:
                 entries.append({"id": "@files", "chosen": before if choice is None else bool((pick or {}).get("files"))})
                 doc = {"entries": entries, "files": before if choice is None else bool((pick or {}).get("files"))}
                 out_roots.append({"root": root, **_folders(doc, _last_copies([nas]), nas)})
-            copies.append({"site": server, "nas": nas, "at": "23:40", "until_chosen": until,
+            copies.append({"site": server, "nas": nas, "to": NAS_COPY_TO.get(nas, nas), "at": "23:40",
+                           "until_chosen": until,
                            "chose": choice is not None, "saved": None, "on": place, "roots": out_roots, "demo": True})
-        return {"copies": copies}
+        from nomad.demo_cast import SLOW_WORKSTATION
+        # one of the lab's machines doesn't answer just now (1.96.0)
+        return {"copies": copies, "problems": [f"{SLOW_WORKSTATION}: didn't answer in time"]}
     except (sqlite3.Error, ValueError):
         return {"copies": []}
     finally:
@@ -214,14 +222,20 @@ def _merge(theirs: dict, now: dict, lead: str, owners: dict) -> dict:
     return out
 
 
-def _gate_sites():
-    """Every gate this hub may ask (its clusters with editing on, and the
-    machines with the gate alone): the gate itself says which copies are
-    this person's."""
+def _gate_sites(user: str | None = None):
+    """The gates this hub may ask for USER's copies: its clusters with editing
+    on, and the machines with the gate alone that are open to USER (1.96.0:
+    not every lab's workstations; with no USER, every one). The gate itself
+    says which copies are theirs."""
     from nomad.console.app.api.routes import files as FR
     remote = FR._remote()
-    sites, hub = FR._sites(remote, None)
+    sites, hub = FR._sites(remote, {"username": user, "role": "viewer"} if user else None)
     return remote, sites[:MAX_SITES], hub
+
+
+# What a machine says when it has nothing of this person's to ask about:
+# not a problem to show them (1.96.0).
+NOT_THEIRS = ("not something the gate does", "editing files from the Console isn't turned on", "no account ")
 
 
 @router.get("")
@@ -230,13 +244,14 @@ async def nas_copies(caller: dict = Depends(require_user)):
     if said is not None:
         return said
     if _demo():
-        copies = []
+        copies, problems = [], []
         for who in leads:
             got = await asyncio.to_thread(_demo_copies, who["lead"])
+            problems += [p for p in got.get("problems") or [] if p not in problems]
             for c in got.get("copies") or []:
                 c = {**c, "lead": who["lead"], "as": who["as"]}
                 copies.append(_for_assistant(c, who["lead"]) if who["as"] == "assistant" else c)
-        return {"copies": copies}
+        return {"copies": copies, **({"problems": problems} if problems else {})}
     found, problems = [], []
     for who in leads:
         got = await _copies_of(who["lead"])
@@ -252,7 +267,7 @@ async def _copies_of(user: str) -> dict:
     copied folder's folders listed as them."""
     from nomad.console.app.api.routes import files as FR
     try:
-        remote, sites, hub = await asyncio.to_thread(_gate_sites)
+        remote, sites, hub = await asyncio.to_thread(_gate_sites, user)
     except Exception as exc:                   # noqa: BLE001 -- an unreadable nomad.toml
         log.warning("nas copies: the hub's machines couldn't be read: %s", type(exc).__name__)
         return {"copies": [], "problems": ["The hub's list of machines couldn't be read."]}
@@ -261,8 +276,7 @@ async def _copies_of(user: str) -> dict:
     for site, doc in zip(sites, asked):
         if doc.get("ok"):
             found += [(site, c) for c in doc.get("copies") or [] if isinstance(c, dict)]
-        elif "not something the gate does" not in str(doc.get("error") or "") \
-                and "editing files from the Console isn't turned on" not in str(doc.get("error") or ""):
+        elif not any(w in str(doc.get("error") or "") for w in NOT_THEIRS):
             problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
     last = await asyncio.to_thread(_last_copies, sorted({c["name"] for _s, c in found}))
     copies = []
@@ -279,7 +293,8 @@ async def _copies_of(user: str) -> dict:
             chose = chose or bool(doc.get("chose"))
             saved = saved or doc.get("saved")
             out_roots.append({"root": root, **_folders(doc, last, c["name"]), "error": None})
-        copies.append({"site": site["name"], "nas": c["name"], "at": c.get("at"), "on": c.get("on"),
+        copies.append({"site": site["name"], "nas": c["name"], "to": str(c.get("to") or c["name"]),
+                       "at": c.get("at"), "on": c.get("on"),
                        "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots,
                        "people": bool(c.get("people"))})
     return {"copies": copies, **({"problems": problems} if problems else {})}
@@ -341,7 +356,7 @@ async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user
         with _demo_lock:
             _demo_choice[(lead, nas)] = clean
         return {"ok": True, "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "demo": True, "chosen": count}
-    remote, sites, hub = await asyncio.to_thread(_gate_sites)
+    remote, sites, hub = await asyncio.to_thread(_gate_sites, lead)
     site = remote.site_named(sites, site_name)
     if site is None:
         raise HTTPException(status_code=404, detail=f"{site_name}: not a machine this hub asks.")

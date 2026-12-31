@@ -102,3 +102,16 @@ test('a folder on two NAS: as now, or one of them only', async () => {
   assert.deepEqual(changesFor([r], { ann: 'keep' }), {})
   assert.deepEqual(changesFor([r], { ann: k2 }), { [k1]: { add: [], drop: [{ id: '@ann', name: 'ann' }] } })
 })
+
+test('a copy named apart from its NAS lands on the NAS it names', async () => {
+  const { folderRows, nasOf } = await import('./moves.js')
+  const row = { server: 'fs1', path: '/scratch', folders: ['ann'] }
+  const copies = [{ site: 'hpc1', nas: 'nas1-scratch', to: 'nas1', on: 'fs1:/scratch', lead: 'pi1',
+    roots: [{ root: '/scratch', folders: [{ id: '@ann', name: 'ann', chosen: false }] }] }]
+  const dests = destinationsFor(row, copies, [{ server: 'nas1' }])
+  assert.equal(dests.length, 1)
+  assert.equal(folderRows(dests)[0].offers[0].nas, 'nas1')
+  assert.equal(nasOf(copies[0]), 'nas1')
+  assert.equal(nasOf({ nas: 'nas2' }), 'nas2')                      // an older gate: the copy's own name
+  assert.equal(destinationsFor(row, copies, [{ server: 'nas2' }]).length, 0)
+})

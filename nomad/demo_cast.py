@@ -609,12 +609,30 @@ STORAGE_SCRATCH = (SITE, "/scratch/grace-lab")
 # archive, with a nightly copy of the lab's scratch folder set up that copies
 # nothing until the PI picks (Move to... sends folders to one NAS or the other).
 STORAGE_ARCHIVE = ("nas-03", "/archive")
+# And the cluster's whole scratch (1.96.0), where people keep folders of their
+# own besides the lab's: the PI's holds 5.2 TB, more than either NAS has room
+# for (nas-02 2.0 TB free, the archive 4.1 TB), and much of it is repeats of
+# the same files. A nightly copy of that folder itself is set up to each NAS,
+# so Move to... offers the folders inside it, to split between them; Eve's
+# own folder there has no copy set up.
+STORAGE_SCRATCH_ALL = (SITE, "/scratch")
 SIZES_GB = {STORAGE_HOME: 50_000, STORAGE_LAB: 12_000, STORAGE_COPY: 12_000, STORAGE_SCRATCH: 20_000,
-            STORAGE_ARCHIVE: 40_000}
+            STORAGE_ARCHIVE: 6_500, STORAGE_SCRATCH_ALL: 30_000}
+# (user, GB) of the people's own folders on the whole scratch; the PI's insides
+_SCRATCH_OWN_GB = (("grace", 5200), ("eve", 120), ("bob", 800))
+_PI_INSIDE_GB = (("runs-2023", 2100, 400), ("runs-2024", 1500, 120), ("frames", 900, 500), ("inputs", 450, 700),
+                 ("logs", 250, 30))                          # (folder, GB, days since its last change)
+# The repeats nomad-repeats.py found (1.96.0): (server, path, top, groups, extra files, extra GB)
+_REPEATS = ((STORAGE_SCRATCH_ALL, "grace", 3_900, 21_400, 2_300), (STORAGE_SCRATCH, "alice", 260, 1_150, 140))
 # (user, GB on nas-03's /archive: old projects)
 _ARCHIVE_GB = (("grace", 1800), ("alice", 600))
 # How each of the demo's NAS copies starts before the PI picks (until_chosen).
-NAS_COPY_UNTIL = {STORAGE_LAB[0]: "everything", STORAGE_ARCHIVE[0]: "nothing"}
+NAS_COPY_UNTIL = {STORAGE_LAB[0]: "everything", STORAGE_ARCHIVE[0]: "nothing",
+                  "nas-02-scratch": "nothing", "nas-03-scratch": "nothing"}
+# The NAS each copy lands on, where its name isn't the NAS's (1.96.0: `nas = `)
+NAS_COPY_TO = {"nas-02-scratch": "nas-02", "nas-03-scratch": "nas-03"}
+# One of the lab's machines doesn't answer the Console just now (1.96.0)
+SLOW_WORKSTATION = LAB_WORKSTATIONS[1]
 # (user, $HOME now, a week ago, unchanged for a year; nas-02 /data now, a week
 # ago; scratch now, a week ago)
 _HELD = (("alice", 1800, 1350, 1100, 1400, 1380, 2600, 2100), ("charlie", 420, 410, 40, 600, 590, 900, 850),
@@ -638,7 +656,8 @@ def _storage_use(conn, now: datetime) -> int:
             STORAGE_LAB: sum(h[4] for h in _HELD),
             STORAGE_COPY: round(sum(h[6] for h in lab) * _COPY_EXTRA),
             STORAGE_SCRATCH: sum(h[6] for h in _HELD),
-            STORAGE_ARCHIVE: sum(gb_ for _u, gb_ in _ARCHIVE_GB)}
+            STORAGE_ARCHIVE: sum(gb_ for _u, gb_ in _ARCHIVE_GB),
+            STORAGE_SCRATCH_ALL: sum(gb_ for _u, gb_ in _SCRATCH_OWN_GB)}
     # nas-02's two paths are one pool: its free space is theirs both.
     nas_free = SIZES_GB[STORAGE_LAB] - used[STORAGE_LAB] - used[STORAGE_COPY]
     for (server, path), total in SIZES_GB.items():
@@ -747,6 +766,7 @@ def _storage_copies(conn, now: datetime, lab) -> None:
                           size * gb, files, (now - timedelta(days=days)).isoformat(), fp))
     # The lab's machines mount both NASes (Check it yourself, 1.93.0): what
     # the workstation collector records of each mount.
+    _scratch_own(conn, now)
     conn.execute("CREATE TABLE IF NOT EXISTS workstation_mount_state (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                  "timestamp DATETIME NOT NULL, hostname TEXT NOT NULL, mountpoint TEXT NOT NULL, fstype TEXT, "
                  "source TEXT, is_mounted INTEGER NOT NULL, is_responsive INTEGER NOT NULL, response_ms REAL, "
@@ -756,6 +776,38 @@ def _storage_copies(conn, now: datetime, lab) -> None:
             conn.execute("INSERT INTO workstation_mount_state (timestamp, hostname, mountpoint, fstype, source, "
                          "is_mounted, is_responsive, response_ms) VALUES (?, ?, ?, 'nfs4', ?, 1, 1, 2.0)",
                          ((now - timedelta(minutes=3)).isoformat(), host, path, f"{server}:{path}"))
+
+
+def _scratch_own(conn, now: datetime) -> None:
+    """The whole scratch's own folders (1.96.0): each person's, the PI's
+    insides, and the repeats nomad-repeats.py counted."""
+    gb = 10 ** 9
+    stamp, before, month = now.isoformat(), (now - timedelta(days=8)).isoformat(), (now - timedelta(days=35)).isoformat()
+    for user, size in _SCRATCH_OWN_GB:
+        for when, k in ((stamp, 1.0), (before, 0.99), (month, 0.95)):
+            conn.execute("INSERT INTO storage_owners (timestamp, server, path, kind, name, used_bytes) "
+                         "VALUES (?, ?, ?, 'user', ?, ?)", (when, *STORAGE_SCRATCH_ALL, user, round(size * k) * gb))
+        old1 = sum(g for _f, g, d in _PI_INSIDE_GB if d >= 180) if user == "grace" else size // 3
+        old2 = sum(g for _f, g, d in _PI_INSIDE_GB if d >= 365) if user == "grace" else size // 6
+        newest = (now - timedelta(days=min(d for _f, _g, d in _PI_INSIDE_GB))) if user == "grace" \
+            else (now - timedelta(days=12))
+        conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
+                     "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 180, 365, 1, ?)",
+                     ((now - timedelta(hours=5)).isoformat(), *STORAGE_SCRATCH_ALL, user, user, size * gb,
+                      size * 1800, old1 * gb, old2 * gb, newest.isoformat()))
+    for folder, size, days in _PI_INSIDE_GB:
+        conn.execute("INSERT INTO storage_folders (scanned_at, server, path, top, top_owner, folder, owner, "
+                     "bytes, files, newest, older1_bytes, older2_bytes, age1_days, age2_days, complete) "
+                     "VALUES (?, ?, ?, 'grace', 'grace', ?, 'grace', ?, ?, ?, ?, ?, 180, 365, 1)",
+                     ((now - timedelta(hours=5)).isoformat(), *STORAGE_SCRATCH_ALL, folder, size * gb, size * 1800,
+                      (now - timedelta(days=days)).isoformat(), size * gb if days >= 180 else 0,
+                      size * gb if days >= 365 else 0))
+    for (server, path), top, groups, files, extra in _REPEATS:
+        conn.execute("INSERT INTO storage_repeats (measured_at, server, path, top, top_owner, groups, extra_files, "
+                     "extra_bytes, complete, sharing, min_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)",
+                     ((now - timedelta(days=2, hours=3)).isoformat(timespec="seconds"), server, path, top, top,
+                      groups, files, extra * gb, 1 << 20))
 
 
 def _storage_servers_agree(conn, now: datetime, used: dict, nas_free: int) -> None:
@@ -837,6 +889,17 @@ def _backups(conn, now: datetime) -> None:
         done = (today - timedelta(days=back) - timedelta(minutes=19)).isoformat(timespec="seconds")
         conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
                      "VALUES (?, ?, 0, '[]', ?, '[]')", (STORAGE_ARCHIVE[0], done, SITE))
+    # A nightly copy of the PI's own scratch folder to each NAS (1.96.0): set up
+    # yesterday, nothing picked yet (Move to... splits its insides).
+    for name in ("nas-02-scratch", "nas-03-scratch"):
+        conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
+                     "VALUES (?, ?, ?, 30, ?, ?, 'nomad')",
+                     (name, json.dumps([STORAGE_SCRATCH_ALL[1] + "/grace"]),
+                      f"{STORAGE_SCRATCH_ALL[0]}:{STORAGE_SCRATCH_ALL[1]}", SITE,
+                      (now - timedelta(days=1)).isoformat(timespec="seconds")))
+        conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
+                     "VALUES (?, ?, 0, '[]', ?, '[]')",
+                     (name, (today - timedelta(minutes=9)).isoformat(timespec="seconds"), SITE))
     members = [(h[0], h[6]) for h in _HELD if h[6]]
     for back in range(7):
         start = today - timedelta(days=back) - timedelta(minutes=20)

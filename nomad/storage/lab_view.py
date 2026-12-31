@@ -103,7 +103,8 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
                 out["not_measured"].append(f"{p['server']}:{p['path']}: no scan of its folders yet")
             continue
         place = {"server": p["server"], "path": p["path"], "own": mine, "bytes": 0, "unchanged_bytes": 0,
-                 "people": 0, "scanned_at": None, "complete": True, "ages": set()}
+                 "people": 0, "scanned_at": None, "complete": True, "ages": set(), "repeat_bytes": 0}
+        rep = views.repeats(conn, p["server"], p["path"])
         for person in sorted(people & set(scanned)):
             r = scanned[person]
             size, age = cold._unchanged(r, days)
@@ -117,7 +118,8 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
                 "server": p["server"], "path": p["path"], "own": mine, "folders": list(r["tops"]),
                 "folder_bytes": dict(r.get("top_bytes") or {}), "bytes": r["bytes"], "files": r["files"], "unchanged_bytes": size, "unchanged_days": age,
                 "last_change": r["newest"], "last_job": jobs.get(person), "scanned_at": r["scanned_at"],
-                "complete": r["complete"], "backup": None})
+                "complete": r["complete"], "backup": None, "repeats": _repeats_of(rep, r["tops"])})
+            place["repeat_bytes"] += (out["rows"][-1]["repeats"] or {}).get("extra_bytes", 0)
             place["bytes"] += r["bytes"] or 0
             place["unchanged_bytes"] += size or 0
             place["people"] += 1
@@ -147,6 +149,30 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     out["fits"] = (None if out["own_available_bytes"] is None or not out["shared_unchanged_bytes"]
                    else out["shared_unchanged_bytes"] <= out["own_available_bytes"])
     return out
+
+
+def _lands_on(name: str, devices: dict) -> str | None:
+    """The lab's server a copy named NAME lands on: a NAS copy is named by
+    its NAS (nas1), a nightly rsync copy "NAS: what"; a second copy to one
+    NAS takes a name of its own after it (1.96.0: nas1-scratch)."""
+    target = str(name).split(":", 1)[0].strip()
+    if target in devices:
+        return target
+    longest = [d for d in devices if target.startswith(d + "-")]
+    return max(longest, key=len) if longest else None
+
+
+def _repeats_of(rep: dict, tops: list) -> dict | None:
+    """A person's repeated files at a place (1.96.0): their top folders'
+    latest counts summed; None where none of them has been measured."""
+    got = [rep[t] for t in tops if t in rep]
+    if not got:
+        return None
+    return {"extra_bytes": sum(x["extra_bytes"] for x in got), "extra_files": sum(x["extra_files"] for x in got),
+            "groups": sum(x["groups"] for x in got), "measured_at": min(x["measured_at"] for x in got),
+            "complete": all(x["complete"] for x in got) and len(got) == len(tops),
+            "sharing": all(x["sharing"] for x in got),
+            "folders": {x["top"]: x["extra_bytes"] for x in got}}
 
 
 def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
@@ -181,8 +207,8 @@ def _devices(conn, out: dict, now: datetime, people=frozenset()) -> list:
         from nomad.storage import backups
         if devices and backups.available(conn):
             for name, s in sorted(backups.systems(conn).items()):
-                target = str(name).split(":", 1)[0].strip()
-                if target in devices:
+                target = _lands_on(name, devices)
+                if target:
                     night = backups.last_night(conn, name, now=now)
                     devices[target]["copies"].append({
                         "name": name, "from": s.get("place"), "format": s.get("format"),

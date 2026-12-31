@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.96.0 (December 2026)
+
+- **Repeated files.** `nomad-repeats.py` (`nomad storage script
+  --repeats`) counts the files in each person's folder that are byte for
+  byte another's, on the storage server: read-only, at the lowest priority,
+  as each folder's owner, keeping access times, and reading only what
+  changed on later runs. `--people-file` takes the labs to read (their
+  members' folders). The `storage_use` collector takes its `repeats.json`;
+  My lab > Storage says the extra copies on each person's line, in the
+  place's sentence and in Move to…, with what sharing their space would
+  free.
+- **A NAS copy names the NAS it lands on** (`nas = "nas1"`, `nomad storage
+  nas-backup NAME --nas nas1`): a second copy to one NAS, from another
+  place or of one person's folder, counts on that NAS's card and is offered
+  as that NAS in Move to….
+- **A PI's NAS copies are asked of their own machines only**: the clusters
+  and the machines open to them, not every lab's workstations; a machine
+  where they have no account says nothing, and one that doesn't answer is
+  said in a line.
+- **The demo shows a lab's harder cases**: the PI's own folder on the
+  cluster's whole scratch, bigger than either NAS's room, with a copy of
+  it set up to each NAS so Move to… splits its insides; a person's folder
+  with no copy set up; repeated files; and one of the lab's machines not
+  answering.
+
 ## v1.95.0 (December 2026)
 
 - **Move to… with more than one NAS.** Each of a person's folders gets its

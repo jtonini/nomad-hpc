@@ -201,7 +201,59 @@ CREATE TABLE IF NOT EXISTS storage_folders (
     fingerprint TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_folders ON storage_folders(server, path, top);
+-- The repeated files in each top folder (1.96.0, nomad-repeats.py's
+-- repeats.json): files whose every byte is another's, within one person's
+-- folder; extra_bytes is what all but one of each group take.
+CREATE TABLE IF NOT EXISTS storage_repeats (
+    measured_at TEXT NOT NULL,
+    server TEXT NOT NULL,
+    path TEXT NOT NULL,
+    top TEXT NOT NULL,
+    top_uid INTEGER,
+    top_owner TEXT,
+    groups INTEGER,
+    extra_files INTEGER,
+    extra_bytes INTEGER,
+    files INTEGER,
+    bytes INTEGER,
+    read_bytes INTEGER,
+    complete INTEGER,
+    why TEXT,
+    sharing INTEGER,
+    min_size INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_storage_repeats ON storage_repeats(server, path, top, measured_at);
 """
+
+
+def parse_repeats(text: str) -> dict:
+    """repeats.json (nomad-repeats.py): checked, its figures as numbers."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise ValueError("not JSON") from None
+    if not isinstance(doc, dict) or doc.get("nomad_repeats") != 1:
+        raise ValueError("not a nomad-repeats file (version 1)")
+    if not isinstance(doc.get("started"), str) or not isinstance(doc.get("places"), list):
+        raise ValueError("no start time or places")
+    places = []
+    for p in doc["places"]:
+        if not isinstance(p, dict) or not isinstance(p.get("path"), str) or not p["path"].startswith("/"):
+            raise ValueError("a place without its path")
+        tops = []
+        for t in p.get("tops") or []:
+            if not isinstance(t, dict) or not isinstance(t.get("top"), str) or "/" in t["top"]:
+                raise ValueError("a top folder without its name")
+            row = {"top": t["top"], "complete": bool(t.get("complete")),
+                   "why": str(t["why"])[:200] if t.get("why") else None}
+            for k in ("uid", "groups", "extra_files", "extra_bytes", "files", "bytes", "read_bytes"):
+                v = t.get(k)
+                row[k] = int(v) if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+            tops.append(row)
+        places.append({"path": p["path"], "tops": tops})
+    return {"started": doc["started"], "finished": doc.get("finished") if isinstance(doc.get("finished"), str) else None,
+            "sharing": bool(doc.get("sharing")), "min_size": doc.get("min_size") if isinstance(doc.get("min_size"), int)
+            else None, "places": places}
 
 
 def _iso(epoch: int | None) -> str | None:
@@ -271,6 +323,7 @@ def sources_from(config: dict) -> tuple[list[dict], list[str]]:
             problems.append(f"{server}: host {host!r} isn't a host name")
             continue
         dirs = {m: str(s.get(f"{m}_dir") or d) for m in ("usage", "scan")}
+        dirs["repeats"] = str(s.get("repeats_dir") or dirs["scan"])
         bad = [x for x in (d, *dirs.values()) if not x.startswith("/") or any(c in x for c in _PATH_BAD)]
         if bad:
             problems.append(f"{server}: dir {bad[0]!r} isn't an absolute path without quotes")
@@ -309,6 +362,11 @@ def sources_from(config: dict) -> tuple[list[dict], list[str]]:
     return out, problems
 
 
+# Each file the collector reads, by its kind (1.96.0: repeats.json, from
+# nomad-repeats.py, beside scan.txt unless repeats_dir says otherwise).
+REPORT_FILES = {"usage": "usage.txt", "scan": "scan.txt", "repeats": "repeats.json"}
+
+
 def split_files(output: str) -> dict[str, str]:
     """{usage|scan: text} from the fetch's output."""
     files, cur, buf = {}, None, []
@@ -331,8 +389,10 @@ def fetch_command(d: str | dict) -> str:
     group) says so, rather than looking like one not written yet."""
     dirs = d if isinstance(d, dict) else {"usage": d, "scan": d}
     parts = []
-    for m in ("usage", "scan"):
-        f = shlex.quote(dirs[m] + "/" + m + ".txt")
+    for m in ("usage", "scan", "repeats"):
+        if m not in dirs and m != "repeats":
+            continue
+        f = shlex.quote((dirs.get(m) or dirs["scan"]) + "/" + REPORT_FILES[m])
         parts.append(f"echo '{MARK} {m}'; if [ -e {f} ]; then cat {f} 2>/dev/null || echo '{UNREADABLE}'; fi")
     return "sh -c " + shlex.quote("; ".join(parts))
 
@@ -393,8 +453,8 @@ class StorageUseCollector(BaseCollector):
     def _fetch(self, src: dict) -> dict[str, str]:
         if not src["host"]:
             out = {}
-            for mode in ("usage", "scan"):
-                p = Path(src["dirs"][mode]) / f"{mode}.txt"
+            for mode in ("usage", "scan", "repeats"):
+                p = Path(src["dirs"].get(mode) or src["dirs"]["scan"]) / REPORT_FILES[mode]
                 try:
                     out[mode] = p.read_text(encoding="utf-8", errors="replace")
                 except FileNotFoundError:
@@ -474,6 +534,7 @@ class StorageUseCollector(BaseCollector):
         with self.get_db_connection() as conn:
             self._working_state(conn)
             last = self._last(conn)
+            last_repeats = dict(conn.execute("SELECT server, MAX(measured_at) FROM storage_repeats GROUP BY server"))
             due = [s for s in self.sources if not self._read_recently(conn, s["server"])]
         if not due:
             self.note = f"read within the last {self.every.total_seconds() / 60:.0f} minutes"
@@ -490,6 +551,19 @@ class StorageUseCollector(BaseCollector):
                 continue
             said = []
             found = 0
+            rep_text = files.get("repeats")
+            if rep_text and rep_text.strip() and rep_text.strip() != UNREADABLE:
+                try:
+                    doc = parse_repeats(rep_text)
+                except ValueError as e:
+                    said.append(f"repeats.json: {e}")
+                else:
+                    when = doc["finished"] or doc["started"]
+                    if not last_repeats.get(server) or when > last_repeats[server]:
+                        records.append({"type": "storage_repeats", "server": server, "doc": doc,
+                                        "names": src.get("names"), "same_accounts": src.get("same_accounts", False),
+                                        "account_floor": src.get("account_floor")})
+                        said.append(f"repeats of {doc['started'][:16].replace('T', ' ')}")
             for mode in ("usage", "scan"):
                 text = files.get(mode)
                 if not text or not text.strip():
@@ -536,6 +610,9 @@ class StorageUseCollector(BaseCollector):
             self._working_state(conn)
             failed: dict[str, list[str]] = {}
             for d in data:
+                if d.get("type") == "storage_repeats":
+                    self._store_repeats(conn, d)
+                    continue
                 if d.get("type") != "storage_report":
                     continue
                 # Each file on its own: one that can't be stored (figures no
@@ -558,6 +635,31 @@ class StorageUseCollector(BaseCollector):
                          ((datetime.now() - timedelta(days=7)).isoformat(),))
             self._thin(conn)
             conn.commit()
+
+    def _store_repeats(self, conn, d: dict) -> None:
+        """repeats.json's figures, one row per top folder; its owner named as
+        the scan's are."""
+        naming, floor = self._naming(d)
+        doc = d["doc"]
+        rows = []
+        for place in doc["places"]:
+            for t in place["tops"]:
+                owner = self._uid_name(t.get("uid"), naming, floor) if t.get("uid") is not None else None
+                rows.append((doc["finished"] or doc["started"], d["server"], place["path"], t["top"], t.get("uid"),
+                             owner, t.get("groups"), t.get("extra_files"), t.get("extra_bytes"), t.get("files"),
+                             t.get("bytes"), t.get("read_bytes"), int(bool(t.get("complete"))), t.get("why"),
+                             int(bool(doc.get("sharing"))), doc.get("min_size")))
+        conn.executemany(
+            "INSERT INTO storage_repeats (measured_at, server, path, top, top_uid, top_owner, groups, extra_files, "
+            "extra_bytes, files, bytes, read_bytes, complete, why, sharing, min_size) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        # (not a storage_reports row: the views take a server's latest report
+        # for its copies, and this file says nothing of them)
+        # Each folder's last few measures are enough
+        conn.execute("DELETE FROM storage_repeats WHERE server = ? AND measured_at < ? AND EXISTS ("
+                     "SELECT 1 FROM storage_repeats n WHERE n.server = storage_repeats.server AND "
+                     "n.path = storage_repeats.path AND n.top = storage_repeats.top AND n.measured_at > "
+                     "storage_repeats.measured_at)", (d["server"], (datetime.now() - timedelta(days=90)).isoformat()))
 
     @staticmethod
     def _short(host: str | None) -> str:

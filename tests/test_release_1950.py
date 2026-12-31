@@ -71,7 +71,8 @@ def test_the_demo_splits_a_labs_folders_between_its_two_nas(tmp_path):
     assert out["first"]["nas-02"][3] == out["first"]["nas-03"][3]
     assert out["cards"] == [["nas-02", 4], ["nas-03", 2]]
     assert out["saved"] == [200, 200]
-    assert out["grace"] == {"nas-02": ["charlie", "eve", "grace"], "nas-03": ["alice"]}
+    assert out["grace"] == {"nas-02": ["charlie", "eve", "grace"], "nas-03": ["alice"],
+                            "nas-02-scratch": [], "nas-03-scratch": []}      # 1.96.0: copies of the PI's own folder
     assert out["eve"] == [200, ["alice", "charlie"]]
 
 

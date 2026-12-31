@@ -17,6 +17,9 @@ settings, all of them, in this cluster's nomad.toml.
     # chosen_by = "lead"                # (1.88.0) only the folders the lead picks in the Console
     # until_chosen = "nothing"          #   ... and before they pick: "nothing", or "everything"
     # people = "pi1$"                   # (1.89.0) only the folders of this group's people (and the lead's)
+    # nas = "nas1"                      # (1.96.0) the NAS it lands on, as the storage scans name it, when
+                                        #   the table's name isn't that (a second copy to one NAS, from
+                                        #   another place, takes a name of its own: [nas_backups.nas1-home])
 
 With ``people`` (a group, the lab's), a copied folder that holds everyone's
 folders (a cluster's /home or /scratch) offers and sends only the folders
@@ -55,12 +58,13 @@ USER_RE = re.compile(r"[a-z_][a-z0-9_.-]{0,31}")
 AT_RE = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])")
 FROM_RE = re.compile(r"[A-Za-z0-9.:*?/!,-]{1,200}")
 PLACE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}:/[A-Za-z0-9._/-]*")
+SERVER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 MAX_COPIES = 12
 DEFAULT_AT = "23:40"
 DEFAULT_EXCLUDES = [".nfs*"]                 # NFS's own placeholders: never anyone's data
 DEFAULT_GATE = "/usr/local/sw/nomad/bin/nomad-gate"
 KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate", "chosen_by",
-        "until_chosen", "people")
+        "until_chosen", "people", "nas")
 GROUP_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.$-]{0,63}")      # a lab's group (pi1$, lab_kim, ...)
 CHOSEN_BY = ("lead",)
 UNTIL = ("nothing", "everything")
@@ -108,6 +112,9 @@ def one(name: str, raw) -> tuple[dict | None, list]:
     key = raw.get("nas_key")
     if key is not None and not (isinstance(key, str) and re.fullmatch(r"[a-z0-9@.-]+ [A-Za-z0-9+/=]+( \S+)?", key.strip())):
         problems.append(f"{where}: nas_key, the NAS's public key line")
+    to = raw.get("nas", name)          # the NAS it lands on, as the storage scans name it (1.96.0)
+    if not (isinstance(to, str) and SERVER_RE.fullmatch(to)):
+        problems.append(f"{where}: nas, the NAS's name as the storage scans name it (when the table's name isn't)")
     on = raw.get("on")
     if on is not None and not (isinstance(on, str) and PLACE_RE.fullmatch(on)):
         problems.append(f"{where}: on, the place as the storage scans name it (server:/path)")
@@ -134,7 +141,7 @@ def one(name: str, raw) -> tuple[dict | None, list]:
         problems.append(f"{where}: people needs lead (the lab's PI, whose folders come too)")
     if problems:
         return None, problems
-    return {"name": name, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
+    return {"name": name, "to": to, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
             "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate, "chosen_by": chosen_by,
             "until_chosen": until, "people": people}, []
 

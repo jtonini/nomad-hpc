@@ -20,8 +20,8 @@ import { nextSort, sortRows } from '@/lib/sort'
 import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
-import { deviceWords, leftWords, placeTable, summary } from '@/lib/labCleanup'
-import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
+import { deviceWords, leftWords, notReached, placeTable, repeatWords, summary } from '@/lib/labCleanup'
+import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
@@ -765,10 +765,10 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
   const byKey = Object.fromEntries(dests.map((x) => [destKey(x), x]))
   const label = (k) => {
     const x = byKey[k]
-    return x ? `${x.copy.nas}${dests.filter((y) => y.copy.nas === x.copy.nas).length > 1 ? ` (${x.root})` : ''}` : k
+    return x ? `${nasOf(x.copy)}${dests.filter((y) => nasOf(y.copy) === nasOf(x.copy)).length > 1 ? ` (${x.root})` : ''}` : k
   }
   if (!said && rows.every((r) => r.offers.length === 1 && r.now.length)) {
-    const nas = [...new Set(dests.map((x) => x.copy.nas))]
+    const nas = [...new Set(dests.map((x) => nasOf(x.copy)))]
     return (
       <p className="py-2 text-xs text-muted-foreground">
         {rows.length === 1 ? 'It is' : 'All of it is'} already on the nightly copy to {nas.join(' and ')}.
@@ -788,7 +788,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
     const v = values[r.name]
     return v && v !== 'keep' && r.now.some((k) => k !== v)
   })
-  const unpicked = plan.filter((p) => !p.copy.chose && Object.values(p.roots).some((c) => c.drop.length)).map((p) => p.copy.nas)
+  const unpicked = plan.filter((p) => !p.copy.chose && Object.values(p.roots).some((c) => c.drop.length)).map((p) => nasOf(p.copy))
   const go = async () => {
     setBusy(true)
     setFailed(null)
@@ -801,9 +801,9 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
         const got = await choose({ site: p.copy.site, nas: p.copy.nas, lead: p.copy.lead, roots: withChanges(p.copy, p.roots, missed) })
         demo = demo || Boolean(got.demo)
         const n = Object.values(p.roots).reduce((k, c) => k + c.add.length, 0)
-        if (n) done.push(`${n} folder${n === 1 ? '' : 's'} to ${p.copy.nas}`)
+        if (n) done.push(`${n} folder${n === 1 ? '' : 's'} to ${nasOf(p.copy)}`)
       } catch (e) {
-        bad.push(`${p.copy.nas}: ${e.message}`)
+        bad.push(`${nasOf(p.copy)}: ${e.message}`)
         for (const c of Object.values(p.roots)) for (const x of c.add) missed.add(x.name)   // they stay where they are
       }
     }
@@ -822,6 +822,9 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
       <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied each night. They stay here too.
         {dests.some((x) => x.copy.as === 'assistant') ? " You choose for your PI." : ''}</p>
+      {repeatWords(row, binary) && (
+        <p className="text-xs text-muted-foreground">{repeatWords(row, binary).words} {repeatWords(row, binary).share || ''} A copy to a NAS takes each of them in full.</p>
+      )}
       <div className="max-h-80 overflow-y-auto">
         <table className="w-full text-xs">
           <thead className="text-muted-foreground"><tr><Head>Folder</Head><Head right>Size</Head><Head>Goes to</Head></tr></thead>
@@ -905,6 +908,7 @@ function PersonLines({ rows, binary, canMove, devices, copies, askCopies, onSave
         {rows.map((r) => {
           const key = `${r.person}:${r.server}:${r.path}`
           const left = leftWords(r)
+          const rep = repeatWords(r, binary)
           const copyWord = cellParts(r.backup, r.also_in, r.copied_folders, r.folders?.length || 0)[0]
           return (
             <Fragment key={key}>
@@ -912,6 +916,7 @@ function PersonLines({ rows, binary, canMove, devices, copies, askCopies, onSave
                 <td className="py-1 pr-3 whitespace-nowrap">
                   <span className="font-mono">{r.person}</span>
                   {left && <span className="ml-2 text-[12px] text-amber-700 dark:text-amber-300">{left}</span>}
+                  {rep && <span className="ml-2 text-[12px] text-muted-foreground" title={rep.words}>{rep.short}</span>}
                 </td>
                 <td className={NUM}>{fmtSize(r.bytes, binary)}{!r.complete && <span className="text-muted-foreground" title="The scan hasn't finished all of it: at least this much."> +</span>}</td>
                 <td className={NUM}>{r.unchanged_bytes > 0 ? fmtSize(r.unchanged_bytes, binary) : '—'}</td>
@@ -1020,7 +1025,7 @@ export function LabCleanup() {
         {s && (
           <div className="space-y-1 text-sm">
             {s.none && <p className="text-muted-foreground">{s.none}</p>}
-            {s.lead && <p><span className="font-medium">{s.lead}</span> {s.copy}{s.left ? ` ${s.left}` : ''}</p>}
+            {s.lead && <p><span className="font-medium">{s.lead}</span> {s.copy}{s.repeats ? ` ${s.repeats}` : ''}{s.left ? ` ${s.left}` : ''}</p>}
           </div>
         )}
         {places.length > 0 && (
@@ -1125,7 +1130,7 @@ function NasCopy({ copy, onSaved }) {
     <div className="space-y-3 rounded-md border border-border p-3">
       <div>
         <h3 className="text-sm font-semibold">
-          <MachineName name={copy.nas} /> copies from <MachineName name={copy.site} />{copy.at ? ` every night at ${copy.at}` : ''}
+          <MachineName name={nasOf(copy)} /> copies from <MachineName name={copy.site} />{copy.at ? ` every night at ${copy.at}` : ''}
         </h3>
         <p className={cn('text-sm', changed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')} aria-live="polite">
           {statusWords(copy, picks, changed)}
@@ -1227,7 +1232,7 @@ export function LabNasCopies() {
         <NasCopy key={`${c.site}|${c.nas}|${JSON.stringify(picksOf(c))}`} copy={c} onSaved={() => { refetch(); window.dispatchEvent(new Event('nomad:nas-copies-picked')) }} />
       ))}
       {(data?.problems || []).length > 0 && (
-        <p className="text-[12px] text-muted-foreground">Not reached just now: {data.problems.join('; ')}.</p>
+        <p className="text-[12px] text-muted-foreground">{notReached(data.problems)}</p>
       )}
     </Section>
   )

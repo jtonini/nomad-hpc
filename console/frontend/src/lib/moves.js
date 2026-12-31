@@ -21,7 +21,7 @@ export function destinationsFor(row, copies, devices = []) {
   const out = []
   for (const c of copies || []) {
     if (c.on !== here) continue
-    if (mine.size && !mine.has(c.nas)) continue
+    if (mine.size && !mine.has(nasOf(c))) continue
     for (const root of c.roots || []) {
       if (root.error) continue
       let top = null
@@ -75,6 +75,10 @@ export function roomWords(bytes, available, fmt) {
 
 export const destKey = (d) => `${d.copy.site}|${d.copy.nas}|${d.root}`
 
+// The NAS a copy lands on, as the storage scans name it (1.96.0: its `nas`
+// setting; the copy's own name before).
+export const nasOf = (c) => c?.to || c?.nas
+
 // One row per folder any destination offers, by its name ("ann", or
 // "ann/runs" inside one): where it goes each night now, and where it may go.
 // [{ name, entry, now: [key], offers: [{ key, nas, id }] }]
@@ -84,7 +88,7 @@ export function folderRows(dests) {
     const key = destKey(d)
     for (const e of d.entries) {
       const r = rows.get(e.name) || { name: e.name, entry: e, now: [], offers: [] }
-      r.offers.push({ key, nas: d.copy.nas, id: e.id })
+      r.offers.push({ key, nas: nasOf(d.copy), id: e.id })
       if (e.chosen) r.now.push(key)
       rows.set(e.name, r)
     }
@@ -147,7 +151,7 @@ export function planSaves(dests, changes) {
     s.adds += c.add.length
     by.set(k, s)
   }
-  return [...by.values()].sort((a, b) => (b.adds > 0) - (a.adds > 0) || a.copy.nas.localeCompare(b.copy.nas))
+  return [...by.values()].sort((a, b) => (b.adds > 0) - (a.adds > 0) || nasOf(a.copy).localeCompare(nasOf(b.copy)))
 }
 
 // The copy's picks with those folders added and dropped, root by root; the

@@ -1300,13 +1300,19 @@ def storage_group():
 @click.option('--nas-backup', 'nas_backup', is_flag=True,
               help="Print nomad-backup.py instead (1.80.0): on a lab's NAS, the nightly copy of the lab's folders "
                    "from a cluster, through its nomad-gate (docs/storage.md, A lab's NAS copying its folders).")
-def storage_script(find_wrapper, nas_backup):
+@click.option('--repeats', 'repeats', is_flag=True,
+              help="Print nomad-repeats.py instead (1.96.0): on a storage server, the repeated files in people's "
+                   "folders (docs/storage.md, Repeated files).")
+def storage_script(find_wrapper, nas_backup, repeats):
     """Print nomad-storage.sh, to install on a storage server."""
-    if find_wrapper and nas_backup:
-        raise click.UsageError("--find or --nas-backup, not both")
+    if sum(map(bool, (find_wrapper, nas_backup, repeats))) > 1:
+        raise click.UsageError("one of --find, --nas-backup and --repeats")
     from nomad.storage import FIND_WRAPPER, script_text
     if nas_backup:
         click.echo(script_text("nas_pull.py"), nl=False)
+        return
+    if repeats:
+        click.echo(script_text("repeats_scan.py"), nl=False)
         return
     click.echo(script_text(FIND_WRAPPER if find_wrapper else None), nl=False)
 
@@ -1764,11 +1770,14 @@ def storage_backups_cmd(ctx, days, person, db):
               help="--chosen-by lead: what is copied before the lead picks (default nothing).")
 @click.option('--people', metavar='GROUP', help="(1.89.0) Only the folders of this group's people and the lead's, in "
               "a copied folder that holds everyone's (a cluster's /home or /scratch); none takes it out.")
+@click.option('--nas', 'to', metavar='SERVER', help="(1.96.0) The NAS it lands on, as the storage scans name it, "
+                                                  "when NAME isn't that (a second copy to one NAS, from another "
+                                                  "place: NAME nas1-scratch, --nas nas1). 'none' takes it out.")
 @click.option('--off', is_flag=True, help="Take NAME out, and its key's line.")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
 def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, chosen_by,
-                           until_chosen, people, off, apply):
+                           until_chosen, people, to, off, apply):
     """A lab's NAS copying folders of this cluster each night (1.80.1): all
     its settings in [nas_backups.NAME] of nomad.toml, and the NAS key's line
     in this account's ~/.ssh/authorized_keys (nomad-gate serve --nas NAME
@@ -1833,6 +1842,10 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
             body.pop("people", None)
         elif people is not None:
             body["people"] = people
+        if to == "none":
+            body.pop("nas", None)
+        elif to is not None:
+            body["nas"] = to
         body.setdefault("at", nas_backups.DEFAULT_AT)
         body.setdefault("excludes", list(nas_backups.DEFAULT_EXCLUDES))
         order = nas_backups.KEYS

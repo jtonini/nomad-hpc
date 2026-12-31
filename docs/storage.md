@@ -724,7 +724,14 @@ folder under `/scratch/lab1` is picked whole. For a folder bigger than the
 room on any of the lab's NAS, staff copy that folder itself (`copies = {
 "/scratch/lab1/ann" = "/mnt/pool/ann" }`, `on` still the place the scans
 name): Move to… then offers the folders inside it, one by one, with their
-sizes.
+sizes. A second copy to one NAS takes a name of its own and says which NAS
+it lands on (1.96.0): `[nas_backups.nas1-ann]` with `nas = "nas1"` (`nomad
+storage nas-backup nas1-ann --nas nas1 ...`), so the page counts it on
+nas1's card and offers nas1 for it.
+
+A PI's copies are asked of the clusters and of the machines open to the PI
+(1.96.0), not of every lab's workstations; a machine where they have no
+account says nothing, and one that doesn't answer is named in a line.
 
 ### A cluster's /home and /scratch: only the lab's people's folders (1.89.0)
 
@@ -743,6 +750,46 @@ nas-backup NAS --people 'pi1$'`, the lab's group) keeps the copy to the lab:
 Name each copy on one NAS on its own (`[nas_backups.nas1-hpc1]` for a
 cluster, `[nas_backups.nas1]` for the lab's workstation, say): the name is
 what the Console shows, and what tells the copies apart in its backups.
+Where the name isn't the NAS's, `nas = "nas1"` says which NAS it is (1.96.0).
+
+## Repeated files (1.96.0)
+
+Research folders often hold several copies of the same files: a run's
+outputs copied into a second folder, inputs kept with every run. NØMAÐ
+counts them with `nomad-repeats.py`, on the storage server:
+
+```
+nomad storage script --repeats > nomad-repeats.py
+python3 nomad-repeats.py scan --place /scratch --out /var/lib/nomad-storage \
+    --people-file /etc/nomad/repeats-labs.txt --sharing --max-hours 20
+```
+
+- It only reads, at the lowest priority (nice 19, ionice idle), as each
+  folder's owner (as root, or through `sudo -u` from an account that may
+  act as them), and keeps every file's access time.
+- Two files are repeats when every byte is the same: files are grouped by
+  size, the first MiB of each same-sized file is read, and those still
+  alike are read whole (SHA-256). A file with several names (hard links) is
+  one file. Repeats are counted within one person's folder, never between
+  two people's.
+- What it has read is kept (a file's inode, size, times and SHA-256, never
+  its name), in `--out/.repeats/` (mode 700): a later run reads only what
+  changed. Beside it, each folder's groups of repeats by path, for a NAS
+  copy that sends each repeated file once (1.97.0).
+- `--people-file` lists the people whose folders it reads, one name or
+  group a line: the labs with storage of their own (`pi1$`), say. Without
+  it, every folder of each `--place`; an empty file, none.
+- `--sharing` says the filesystem can share the blocks of identical files
+  (XFS made with `reflink=1`, Btrfs).
+
+It writes `repeats.json` in `--out`, beside `scan.txt` (or `repeats_dir`
+in the source's `[[collectors.storage_use.sources]]`): counts for each top
+folder, which the `storage_use` collector takes into `storage_repeats`.
+My lab > Storage then says it on each person's line ("2.3 TB extra
+copies"), in the place's sentence, and in Move to…, with what sharing
+their space would free where `--sharing` was given: research computing
+staff can share it, when the folder's owner agrees. Nothing is changed by
+the scan.
 
 ### Copying from a lab's workstation, too (1.88.0)
 

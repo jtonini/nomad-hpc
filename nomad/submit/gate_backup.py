@@ -574,7 +574,8 @@ def led_copies(user: str, config: str | None = None) -> list:
     except (ImportError, OSError, ValueError) as e:
         raise g.Refused(f"this account's settings can't be read: {str(e)[:200]}") from None
     got, _problems = nas_backups.from_config(data)
-    return [{"name": n["name"], "roots": sorted(n["copies"]), "at": n["at"], "until_chosen": n["until_chosen"],
+    return [{"name": n["name"], "to": n.get("to") or n["name"], "roots": sorted(n["copies"]), "at": n["at"],
+             "until_chosen": n["until_chosen"],
              "on": n["on"], "people": bool(n.get("people")), "group": n.get("people")}
             for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
 

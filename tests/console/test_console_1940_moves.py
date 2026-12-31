@@ -66,7 +66,7 @@ def world(tmp_path, monkeypatch):
             sent.append((site["name"], op, user, json.loads(body), opts))
             return {"ok": True, "saved": "2026-12-20T09:00:00"}
 
-    monkeypatch.setattr(NC, "_gate_sites", lambda: (Remote, [{"name": "hpc1"}], {}))
+    monkeypatch.setattr(NC, "_gate_sites", lambda user=None: (Remote, [{"name": "hpc1"}], {}))
 
     async def ask(remote, site, hub, user, op, timeout, data=None, **opts):
         asked.append((site["name"], op, user, opts))

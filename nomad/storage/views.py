@@ -301,6 +301,24 @@ def scan_owners(conn, server: str, path: str, jobs: dict | None = None) -> list[
     return sorted(rows, key=lambda r: -r["bytes"])
 
 
+def repeats(conn, server: str, path: str) -> dict[str, dict]:
+    """top -> the latest count of its repeated files (1.96.0, storage_repeats):
+    groups, the extra copies and the bytes they take, when, whether every
+    file was read, and whether the filesystem can share their blocks."""
+    if "extra_bytes" not in _cols(conn, "storage_repeats"):
+        return {}
+    out = {}
+    for (top, owner, groups, files, extra, when, complete, why, sharing) in conn.execute(
+            "SELECT r.top, r.top_owner, r.groups, r.extra_files, r.extra_bytes, r.measured_at, r.complete, r.why, "
+            "r.sharing FROM storage_repeats r JOIN (SELECT top, MAX(measured_at) AS t FROM storage_repeats "
+            "WHERE server = ? AND path = ? GROUP BY top) l ON r.top = l.top AND r.measured_at = l.t "
+            "WHERE r.server = ? AND r.path = ?", (server, path, server, path)):
+        out[top] = {"top": top, "owner": owner, "groups": groups or 0, "extra_files": files or 0,
+                    "extra_bytes": extra or 0, "measured_at": when, "complete": bool(complete), "why": why,
+                    "sharing": bool(sharing)}
+    return out
+
+
 def folders(conn, server: str, path: str, top: str) -> list[dict]:
     """One top folder's folders, largest first, from the scan that stands for it."""
     if not {"server", "top"} <= _cols(conn, "storage_folders"):
