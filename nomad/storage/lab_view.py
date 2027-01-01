@@ -152,6 +152,10 @@ def overview(conn, rec, config: dict | None, members, labs, own_servers, days: i
     try:
         from nomad.storage import lab_plan
         out["plan"] = lab_plan.plan(conn, out, config, now)
+        # 1.97.3: how much the lab's data shrinks on each of its devices (Move to…'s room says it)
+        for d in out.get("devices") or []:
+            d["ratio"] = lab_plan._ratio(conn, d["server"], [o["path"] for o in out.get("own") or []
+                                                             if o["server"] == d["server"] and not o.get("copy_of")])
     except Exception as e:                         # noqa: BLE001 -- the plan never takes the page down
         out["plan"] = {"steps": [], "error": f"the plan couldn't be made: {type(e).__name__}"}
     return out

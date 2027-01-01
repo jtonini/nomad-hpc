@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.97.3 (December 2026)
+
+- **The plan's "where it could go" steps suggest, folder by folder,** which
+  device and which of the lab's places there, with Move to… by each:
+  it opens with the suggested NAS set for every folder not going anywhere
+  yet, to change or save. Move to…'s room line counts the NAS's
+  compression ("it may fit").
+- **An older copy's steps say where to run them**: the machine whose
+  collector reads both NAS, and how it logs in to each (the collector keeps
+  it with each report).
+- **A lab's card on Home counts its own storage devices**, each once ("2
+  storage servers of its own"), not every name of every server its folders
+  are on (a cluster's storage isn't the lab's).
+
 ## v1.97.2 (December 2026)
 
 - **A lab's storage plan looks at every shared place** where its people

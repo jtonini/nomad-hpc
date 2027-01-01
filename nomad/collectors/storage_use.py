@@ -108,7 +108,8 @@ CREATE TABLE IF NOT EXISTS storage_reports (
     contains TEXT,
     naming TEXT,
     short_tops INTEGER,
-    fingerprints TEXT
+    fingerprints TEXT,
+    reached_as TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_storage_reports ON storage_reports(server, mode, started);
 CREATE TABLE IF NOT EXISTS storage_reads (
@@ -311,7 +312,7 @@ def _iso(epoch: int | None) -> str | None:
 # storage_reports' columns since 1.16.0, added to a table made before them.
 REPORT_COLUMNS = (("copies", "TEXT"), ("nested", "TEXT"), ("scan_as", "TEXT"), ("carried", "INTEGER"),
                   ("not_measured", "TEXT"), ("contains", "TEXT"), ("naming", "TEXT"),
-                  ("short_tops", "INTEGER"), ("fingerprints", "TEXT"))
+                  ("short_tops", "INTEGER"), ("fingerprints", "TEXT"), ("reached_as", "TEXT"))
 
 _PATH_BAD = "\n\0'\"$`\\!"
 
@@ -884,8 +885,8 @@ class StorageUseCollector(BaseCollector):
         conn.execute(
             "INSERT INTO storage_reports (server, mode, started, finished, host, os, version, read_at, "
             "paths, owners, tops, not_scanned, run_by, run_uid, copy_of, odd_names, unreadable, copies, "
-            "nested, scan_as, carried, not_measured, contains, naming, short_tops, fingerprints) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "nested, scan_as, carried, not_measured, contains, naming, short_tops, fingerprints, reached_as) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (server, rep.mode, started, _iso(rep.finished), rep.host, rep.os, rep.version, read_at,
              len(rep.paths), len(rep.owners), len(rep.tops), rep.not_scanned, rep.run_by, rep.run_uid,
              src.get("copy_of"), rep.odd_names, "\n".join(rep.unreadable) or None,
@@ -895,7 +896,9 @@ class StorageUseCollector(BaseCollector):
              json.dumps([list(n) for n in not_measured]) if not_measured else None,
              json.dumps([list(n) for n in contains]) if contains else None, naming,
              sum(1 for t in rep.tops if not t.complete) if rep.mode == "scan" else None,
-             getattr(rep, "fingerprints", None)))
+             getattr(rep, "fingerprints", None),
+             # 1.97.3: how this collector logs in to it ("root@nas1"), for the plan's by-hand steps
+             (f"{src['ssh_user']}@{src['host']}" if src.get("ssh_user") else src["host"]) if src.get("host") else None))
         if rep.mode == "usage":
             conn.executemany(
                 "INSERT INTO storage_paths (timestamp, server, path, fs, dataset, mount, total_bytes, "

@@ -269,7 +269,7 @@ function MyLabCard() {
         <p className="text-sm text-muted-foreground">
           {scope.people ? `${scope.people} ${scope.people === 1 ? 'person' : 'people'}` : 'No members found yet'}
           {scope.workstations ? ` · ${scope.workstations} workstation${scope.workstations === 1 ? '' : 's'}` : ''}
-          {scope.storage ? ` · ${scope.storage} storage server${scope.storage === 1 ? '' : 's'}` : ''}.
+          {scope.storage ? ` · ${scope.storage} storage server${scope.storage === 1 ? '' : 's'} of its own` : ''}.
           {' '}Its people's jobs and waits, its share of each cluster, and who is in it.
         </p>
         {rounds.map((r) => (

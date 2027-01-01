@@ -187,8 +187,10 @@ out = {}
 for who in ("grace", "bob"):
     h = {"Authorization": "Bearer " + c.post("/api/auth/demo", json={"username": who}).json()["token"]}
     out[who] = c.get("/api/storage/lab/cleanup", headers=h).json()
+h = {"Authorization": "Bearer " + c.post("/api/auth/demo", json={"username": "grace"}).json()["token"]}
+scope = c.get("/api/diagnostics/scope", headers=h).json()
 print(json.dumps({"grace": out["grace"].get("plan"), "devices": out["grace"].get("devices"),
-                  "bob": "plan" in out["bob"]}))
+                  "bob": "plan" in out["bob"], "scope_storage": scope.get("storage")}))
 '''
 
 
@@ -240,3 +242,14 @@ def test_the_demo_gives_its_pi_a_plan_with_each_kind_of_step(tmp_path):
     assert any("no room for it on your lab's storage now" in f for s in room for f in s["found"])
     # the cards: the archive's older copy counted apart from the lab's own
     assert devices["nas-03"]["in_copies"] == [{"of": "demo-cluster", "bytes": 1100 * 10**9}]
+    # 1.97.3: the lab's card counts its own storage devices (nas-02, nas-03), not the clusters' places
+    assert got["scope_storage"] == 2
+    # 1.97.3: the older copy's steps say how NØMAÐ logs in to each NAS
+    assert "NØMAÐ logs in to it as root@nas-03" in old["todo"][2]["where"]
+    assert "root@nas-02 and root@nas-03" in old["todo"][1]["where"]
+    # 1.97.3: each room step suggests, folder by folder, where it could go and into which of the lab's places
+    sug = [x for s in room for x in s["suggest"]]
+    assert {"person", "bytes", "nas", "how", "into", "words"} <= set(sug[0])
+    first = room[0]["suggest"][0]
+    assert (first["person"], first["nas"], first["how"], first["into"]) == ("grace", "nas-03", "compressed", "/archive")
+    assert any(x["nas"] is None and x["words"] == "no room for it now" for x in sug)

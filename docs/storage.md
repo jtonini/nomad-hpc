@@ -1145,6 +1145,9 @@ Three kinds of step, from the checks above:
    in a new dataset with compression on, check it, set the older copy
    aside read-only for a while (`set_aside_days`), then retire it. Only the
    last step can't be undone, and it comes after the copy says CHECK OK.
+   Each part says where it runs: the machine whose collector reads both NAS
+   and how it logs in to each ("from ws1, ssh root@nas1"; 1.97.3: the
+   collector keeps that with each report, `reached_as`).
 3. **Where the lab's big folders could go**: one step for each shared
    place where its people have folders of `big_folder_tb` or more (a
    cluster's /scratch or /home, a shared home server; 1.97.2), each folder
@@ -1152,8 +1155,13 @@ Three kinds of step, from the checks above:
    room and how much the lab's data there shrinks (ZFS's data before
    compression over the space it takes: the storage scan reads
    `logicalreferenced` and `usedbysnapshots` too). The folders share the
-   room: what one would take is gone for the next, across steps. Move to…
-   does the copying; the space there is freed only when someone removes it.
+   room: what one would take is gone for the next, across steps. Each step
+   lists its suggestions in What to do (1.97.3): whose, how big, which
+   device and into which of the lab's places there, with Move to… by each,
+   opening with the suggested NAS set for every folder not going anywhere
+   yet (the reader can change any before saving). Move to…'s room line
+   counts the device's compression too ("it may fit"). The space there is
+   freed only when someone removes it.
 
 A check older than `stale_days` is said to be, and the step's first
 by-hand command makes it fresh. Settings, all optional:

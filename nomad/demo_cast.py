@@ -807,6 +807,9 @@ def _plan_figures(conn, now: datetime, used: dict) -> None:
                  (stamp, *STORAGE_OLD_COPY, SIZES_GB[STORAGE_ARCHIVE] * gb, old_gb * gb, archive_free * gb))
     conn.execute("UPDATE storage_reports SET copies = ? WHERE server = ?",
                  (json.dumps({STORAGE_OLD_COPY[1]: f"{STORAGE_SCRATCH[0]}:{STORAGE_SCRATCH[1]}"}), STORAGE_OLD_COPY[0]))
+    # how NØMAÐ's collector logs in to the lab's NAS (1.97.3: the plan's by-hand steps say it)
+    for nas in ("nas-02", "nas-03"):
+        conn.execute("UPDATE storage_reports SET reached_as = ? WHERE server = ?", (f"root@{nas}", nas))
     for user, size in _OLD_COPY_GB:
         conn.execute("INSERT INTO storage_tops (scanned_at, server, path, top, top_owner, bytes, files, "
                      "older1_bytes, older2_bytes, age1_days, age2_days, complete, newest) "

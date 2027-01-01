@@ -21,7 +21,7 @@ import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { changeTone, deviceWords, leftWords, notReached, placeTable, planRow, repeatWords, summary } from '@/lib/labCleanup'
-import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, roomWords, startValue, withChanges } from '@/lib/moves'
+import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, preferValues, roomWords, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
@@ -743,9 +743,17 @@ export function LabStorage() {
 // the copies landing on them: never offered for cleaning.
 const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known' }
 
-function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
+function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
   const dests = destinationsFor(row, copies?.copies, devices)
   const [values, setValues] = useState({})
+  // Opened from the plan (1.97.3): its suggested NAS set once the copies are known
+  const [preset, setPreset] = useState(false)
+  useEffect(() => {
+    if (prefer && !preset && dests.length) {
+      setValues(preferValues(folderRows(dests), prefer))
+      setPreset(true)
+    }
+  }, [prefer, preset, dests.length])
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null)
   const [failed, setFailed] = useState(null)
@@ -757,7 +765,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
   if (!dests.length) {
     return (
       <p className="py-2 text-xs text-muted-foreground">
-        No copy is set up from <MachineName name={row.server} />:{row.path} to your lab's storage yet. Research computing staff can set one up.
+        No copy is set up from <MachineName name={row.server} />:{row.path} to your lab's storage yet{prefer ? ` (NØMAÐ suggests ${prefer})` : ''}. Research computing staff can set one up.
         <button type="button" className="ml-2 text-brand-400 hover:underline" onClick={onClose}>Close</button>
       </p>
     )
@@ -783,7 +791,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
   const going = goingTo(rows.filter((r) => !covered[r.name]), values, sizeOf)
   const rooms = Object.entries(going).map(([nas, bytes]) => {
     const dev = (devices || []).find((x) => x.server === nas)
-    return { nas, ...roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary)) }
+    return { nas, ...roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary), dev?.ratio ?? null) }
   })
   const switching = rows.some((r) => {
     const v = values[r.name]
@@ -823,6 +831,9 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose }) {
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
       <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied each night. They stay here too.
         {dests.some((x) => x.copy.as === 'assistant') ? " You choose for your PI." : ''}</p>
+      {prefer && preset && !said && (
+        <p className="text-xs text-muted-foreground">NØMAÐ's plan suggests {prefer}: each folder not going anywhere yet is set to go there. Change any before saving.</p>
+      )}
       {repeatWords(row, binary) && (
         <p className="text-xs text-muted-foreground">{repeatWords(row, binary).words} {repeatWords(row, binary).share || ''} A copy to a NAS takes each of them in full.</p>
       )}
@@ -1018,7 +1029,10 @@ export function LabCleanup() {
   const ownRows = (data?.rows || []).filter((r) => r.own)
   return (
     <>
-      {data?.plan && <StoragePlan plan={data.plan} />}
+      {data?.plan && (
+        <StoragePlan plan={data.plan}
+                     page={{ rows: data.rows || [], devices, copies, binary, canMove, askCopies: () => askCopies(), onSaved: () => askCopies(true) }} />
+      )}
       <Section title="Data in shared places" extra={<Units binary={binary} setBinary={setBinary} />}
                help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Move to… copies someone's folders to your lab's own storage (it stays here too). Nothing here removes a file.">
         {loading && !data && <Loading />}
@@ -1114,7 +1128,7 @@ function ChangeTag({ changes }) {
   return <span className={cn('ml-1 inline-block rounded border px-1.5 text-[11px]', TONE[changeTone(changes)])}>{changes}</span>
 }
 
-function StoragePlan({ plan }) {
+function StoragePlan({ plan, page }) {
   const [open, setOpen] = useState(null)
   const steps = plan.steps || []
   if (!steps.length && !plan.none && !plan.error) return null
@@ -1159,7 +1173,7 @@ function StoragePlan({ plan }) {
                     {isOpen && (
                       <tr>
                         <td colSpan={3} className="p-0">
-                          <PlanDetail step={st} onClose={() => setOpen(null)} />
+                          <PlanDetail step={st} page={page} onClose={() => setOpen(null)} />
                         </td>
                       </tr>
                     )}
@@ -1174,11 +1188,65 @@ function StoragePlan({ plan }) {
   )
 }
 
+// A room step's suggestions (1.97.3): each big folder, where NØMAÐ suggests
+// it goes (and into which of the lab's places there), and Move to… opened
+// with that set, where the reader may move it.
+function PlanSuggests({ step, page }) {
+  const [moving, setMoving] = useState(null)
+  const rows = page?.rows || []
+  const lineOf = (x) => rows.find((r) => r.person === x.person && r.server === x.server && r.path === x.path)
+  return (
+    <div className="space-y-1">
+      <h4 className="font-semibold">NØMAÐ suggests</h4>
+      <table className="w-full text-xs">
+        <thead className="text-muted-foreground">
+          <tr><Head>Whose</Head><Head right>Size</Head><Head>Could go</Head>{page?.canMove && <th className="py-1"><span className="sr-only">Move</span></th>}</tr>
+        </thead>
+        <tbody>
+          {step.suggest.map((x) => {
+            const key = `${x.person}:${x.server}:${x.path}`
+            const line = lineOf(x)
+            return (
+              <Fragment key={key}>
+                <tr className="border-t border-border/50 align-top">
+                  <td className="py-1 pr-3 font-mono">{x.person}</td>
+                  <td className={NUM}>{fmtSize(x.bytes, page?.binary)}</td>
+                  <td className={cn('py-1 pr-3', x.nas ? '' : 'text-muted-foreground')}>
+                    {x.words}{x.into && <span className="text-muted-foreground"> · into {x.into}</span>}
+                  </td>
+                  {page?.canMove && (
+                    <td className="py-1 text-right">
+                      {x.nas && line && (
+                        <button type="button" className="whitespace-nowrap text-brand-400 hover:underline" aria-expanded={moving === key}
+                                onClick={() => { setMoving(moving === key ? null : key); page.askCopies() }}>
+                          Move to…
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+                {moving === key && line && (
+                  <tr>
+                    <td colSpan={page?.canMove ? 4 : 3} className="pb-2">
+                      <MoveTo row={line} devices={page.devices} copies={page.copies} binary={page.binary} prefer={x.nas}
+                              onSaved={page.onSaved} onClose={() => setMoving(null)} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 const PLAN_TABS = [['todo', 'What to do'], ['found', 'What NØMAÐ found'], ['reached', 'How NØMAÐ reached this']]
 
 // One step's details, opened under its row (as a job opens under its own):
 // what it does in a sentence, then one part at a time.
-function PlanDetail({ step, onClose }) {
+function PlanDetail({ step, page, onClose }) {
   const [tab, setTab] = useState('todo')
   return (
     <InlineDetail className="text-xs">
@@ -1205,6 +1273,9 @@ function PlanDetail({ step, onClose }) {
         ))}
       </div>
       <div role="tabpanel">
+        {tab === 'todo' && step.kind === 'room' && (step.suggest || []).length > 0 && (
+          <PlanSuggests step={step} page={page} />
+        )}
         {tab === 'todo' && (
           <ol className="list-decimal space-y-3 pl-4">
             {step.todo.map((t) => (

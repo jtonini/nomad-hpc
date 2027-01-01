@@ -257,7 +257,22 @@ def _older_copy_steps(conn, out: dict, s: dict, now: datetime) -> list[dict]:
         if room is not None and keep_bytes > room:
             summary += (f" There isn't room on {server} for what to keep ({size(keep_bytes)} into {size(room)}): "
                         "make room first, or keep it on another NAS.")
-        # the by-hand steps, with this NAS's own paths
+        # the by-hand steps, with this NAS's own paths, from the machine that reads both (1.97.3)
+        via = views.reached(conn)
+        mine_via, other_via = via.get(server) or {}, via.get(other["server"]) or {}
+        site = mine_via.get("site") if mine_via.get("site") and mine_via.get("site") == other_via.get("site") else None
+
+        def on(srv, how):
+            login = (how or {}).get("as")
+            start = (how or {}).get("site")
+            if start and login:
+                return f"On {srv}, as root: from {start}, ssh {login}"
+            if start:
+                return f"On {srv}, as root (NØMAÐ reads it from {start})"
+            if login:
+                return f"On {srv}, as root (NØMAÐ logs in to it as {login})"
+            return f"On {srv}, as root"
+        logins = [x for x in ((other_via or {}).get("as"), (mine_via or {}).get("as")) if x]
         py, script, key = c.get("python") or "python3", c.get("script") or "nomad-copycheck.py", c.get("key_file")
         opy, oscript = other.get("python") or "python3", other.get("script") or "nomad-copycheck.py"
         okey, olist, oout = other.get("key_file"), other.get("list_file"), _out_of(other.get("list_file"))
@@ -272,34 +287,37 @@ def _older_copy_steps(conn, out: dict, s: dict, now: datetime) -> list[dict]:
                     f"--key-file {q(key) if key else 'KEYFILE'}")
         todo = [
             {"title": f"Make {other['server']}'s list fresh",
-             "where": f"On {other['server']}, as root.", "changes": "read only",
+             "where": on(other["server"], other_via) + ".", "changes": "read only",
              "commands": [f"{q(opy)} {q(oscript)} manifest --place {q(other['path'])} --out {q(oout or 'OUT')} "
                           f"--key-file {q(okey) if okey else 'KEYFILE'}"],
              "note": f"About as long as the weekly check: it reads every file's size and date ({other['files']:,} "
                      "files there), no file's contents."},
             {"title": f"Bring that list to {server}",
-             "where": "From a machine that can log in to both as root.", "changes": "adds one file",
+             "where": (f"On {site}, as the account NØMAÐ reads both NAS with: it logs in to each as root."
+                       if site else "From a machine that can log in to both as root"
+                       + (f" (NØMAÐ's collector logs in as {' and '.join(logins)})." if logins else ".")),
+             "changes": "adds one file",
              "commands": [f"scp -3 {q('root@' + other['server'] + ':' + (olist or 'LIST'))} "
                           f"{q('root@' + server + ':' + brought)}"],
              "note": "It holds no file names: each file's path as a fingerprint, its size and date."},
-            {"title": "See what would be kept", "where": f"On {server}, as root.", "changes": "read only",
+            {"title": "See what would be kept", "where": on(server, mine_via) + ".", "changes": "read only",
              "commands": [keep_cmd],
              "note": "It walks this copy and says how many files are only here, or differ, and whether there is room."},
-            {"title": "Make a dataset for them, with compression on", "where": f"On {server}, as root.",
+            {"title": "Make a dataset for them, with compression on", "where": on(server, mine_via) + ".",
              "changes": "adds an empty dataset",
              "commands": [f"zfs create -o compression=lz4 -o mountpoint={q(newmount)} {q(newds)}"] if newds else [],
              "note": "" if newds else f"Its own dataset, compression on, mounted at {newmount}."},
-            {"title": "Copy them into it", "where": f"On {server}, as root, inside tmux or screen (it takes hours).",
+            {"title": "Copy them into it", "where": on(server, mine_via) + "; inside tmux or screen (it takes hours).",
              "changes": "adds files", "commands": [keep_cmd + " --do"],
              "note": "rsync keeps owners, permissions, dates and hard links. At the end it checks every file and "
                      "says CHECK OK; anything else means keep the older copy as it is."},
             {"title": f"Set the older copy aside for {s['set_aside_days']} days",
-             "where": f"On {server}, as root, once the copy said CHECK OK.", "changes": "can be undone",
+             "where": on(server, mine_via) + "; once the copy said CHECK OK.", "changes": "can be undone",
              "commands": [f"zfs set readonly=on {q(dsname)}"] if dsname else [],
              "note": "Nothing can change in it now; if anyone still uses it, they'll notice. First make sure no "
                      f"machine still mounts it (its NFS or SMB shares). Undo: zfs set readonly=off {dsname or ''}".strip()},
-            {"title": "Retire it", "where": f"On {server}, as root, after {s['set_aside_days']} days without "
-                                            "anyone missing it.", "changes": "can't be undone",
+            {"title": "Retire it", "where": on(server, mine_via) + f"; after {s['set_aside_days']} days without "
+                                                               "anyone missing it.", "changes": "can't be undone",
              "commands": [f"zfs destroy {'-r ' if (ds or {}).get('snapshot_bytes') else ''}{q(dsname)}"] if dsname else [],
              "note": f"This frees about {size(frees)}. Then take its path out of the NAS's NØMAÐ storage scan "
                      "(its Cron Job), and this page stops listing it."},
@@ -346,6 +364,14 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
     ratios = {d["server"]: _ratio(conn, d["server"], lab_paths.get(d["server"], [])) for d in devices}
     left = {d["server"]: d["available_bytes"] for d in devices}
     later_room = {d["server"]: d["available_bytes"] + frees.get(d["server"], 0) for d in devices}
+    # Where on each device (1.97.3): the lab's own place there with the most room (its data's own, not a copy's)
+    into: dict[str, dict] = {}
+    for o in out.get("own") or []:
+        if o.get("copy_of") or o.get("available_bytes") is None:
+            continue
+        cur = into.get(o["server"])
+        if cur is None or (o["available_bytes"], o.get("lab_bytes") or 0) > (cur["available_bytes"], cur.get("lab_bytes") or 0):
+            into[o["server"]] = o
     by_place: dict[tuple, list[dict]] = {}
     for r in out.get("rows") or []:
         if not r.get("own") and (r.get("bytes") or 0) >= s["big_bytes"]:
@@ -377,6 +403,7 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
         found = [f"{len(rows)} of your lab's people {'has' if len(rows) == 1 else 'have'} {size(s['big_bytes'])} or "
                  f"more on {server}:{path}, {size(total)} in all."]
         placed, placed_bytes, hows, last = 0, 0, [], None
+        suggest = []
         for r in rows[:s["big_folders"]]:
             b = r["bytes"]
             got = fit(b)
@@ -388,6 +415,11 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
                 line += f", {size(x['extra_bytes'])} of it extra copies"
             if got:
                 dev, takes, how = got
+                suggest.append({"person": r["person"], "server": server, "path": path, "bytes": b, "nas": dev,
+                                "how": how, "takes": takes, "into": (into.get(dev) or {}).get("path"),
+                                "words": {"whole": f"{dev}: it fits",
+                                          "compressed": f"{dev}, once compressed (about {size(takes)})",
+                                          "later": f"{dev}, once the older copy there is retired (about {size(takes)})"}[how]})
                 left[dev] = max(0, left[dev] - takes)
                 later_room[dev] = max(0, later_room[dev] - takes)
                 placed += 1
@@ -401,6 +433,8 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
                          "later": f"; it fits on {dev} once the older copy there is retired (about {size(takes)})."}[how]
             else:
                 line += "; no room for it on your lab's storage now."
+                suggest.append({"person": r["person"], "server": server, "path": path, "bytes": b, "nas": None,
+                                "how": None, "takes": None, "into": None, "words": "no room for it now"})
             found.append(line)
         more = rows[s["big_folders"]:]
         if more:
@@ -434,8 +468,9 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
             found.append(f"{size(x_all)} of these are extra copies of the same files: sharing them on {server} frees "
                          "room there, but a copy to a NAS takes their full size again.")
         todo = [
-            {"title": "Pick where each folder goes", "where": "This page: Data in shared places, open "
-             f"{server}:{path}, then Move to… on each person's line.", "commands": [],
+            {"title": "Pick where each folder goes", "where": "Move to… by each suggestion above opens it with "
+             "NØMAÐ's suggestion set; you can change any folder's before saving. (It's also on this page under "
+             f"Data in shared places, {server}:{path}.)", "commands": [],
              "changes": "adds a nightly copy",
              "note": "Goes to sets each folder's NAS. Move to… lists the nightly NAS copies set up for your lab: "
                      "if the one you want isn't there, research computing sets it up first."},
@@ -464,7 +499,7 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
                       "frees": total, "frees_where": f"{server}:{path}",
                       "risk": f"Adds a copy first; the space on {server} is freed only when you remove it.",
                       "summary": summary, "found": found, "todo": todo, "reached": reached,
-                      "as_of": when, "stale": None})
+                      "suggest": suggest, "as_of": when, "stale": None})
     return steps
 
 

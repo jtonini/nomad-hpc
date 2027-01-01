@@ -146,7 +146,7 @@ def _not_labs() -> set:
 
 log = logging.getLogger(__name__)
 
-NO_LAB = {"labs": [], "workstations": [], "storage": [], "storage_whole": [], "people": []}
+NO_LAB = {"labs": [], "workstations": [], "storage": [], "storage_whole": [], "storage_devices": [], "people": []}
 
 
 def _nomad_config() -> dict:
@@ -231,11 +231,15 @@ def _lab_scope_sync(netid: str, db_path) -> dict:
         # of "Your lab's storage", never something to clean up). Who holds
         # the space there still follows storage_whole.
         "storage_own": sorted(_whole_servers(acc, list(resources.get("storage", ())))),
+        # 1.97.3: the same servers, each once by its own name: what the lab's
+        # card counts (a cluster's storage, shared with other labs, isn't the
+        # lab's; a NAS named by its address and its name is one NAS).
+        "storage_devices": sorted(_whole_servers(acc, list(resources.get("storage", ())), canonical=True)),
         "people": sorted(people),
     }
 
 
-def _whole_servers(acc, entries) -> set:
+def _whole_servers(acc, entries, canonical: bool = False) -> set:
     """The servers that are a lab's own, whole (fix 49): listed by the
     caller's labs as a server, not one export of it ("server:/export"), and
     by no other lab. Who holds the space on such a server is the PI's to
@@ -253,7 +257,8 @@ def _whole_servers(acc, entries) -> set:
         server, colon, _ = entry.partition(":")
         if colon or len(labs_of.get(canon(server), ())) > 1:
             continue
-        out.add(server)
+        if not canonical:
+            out.add(server)
         out.add(canon(server))
     return out
 

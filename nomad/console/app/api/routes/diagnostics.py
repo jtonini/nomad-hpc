@@ -70,7 +70,9 @@ async def diagnostics_scope(brief: bool = False, caller: dict = Depends(require_
         "assists": [lab["name"] for lab in scope["labs"] if lab.get("as") == "assistant"],
         "labels": {lab["group"]: lab["name"] for lab in scope["labs"]},
         "workstations": len(scope["workstations"]),
-        "storage": len(scope["storage"]),
+        # 1.97.3: the lab's own storage devices (its NAS), each once, not
+        # every name of every server its folders are on.
+        "storage": len(scope.get("storage_devices") or ()),
         "people": len(scope.get("people", ())),
         "settings_unavailable": problem is not None,
     }

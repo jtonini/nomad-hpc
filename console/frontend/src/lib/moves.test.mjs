@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { destinationsFor, entrySize, roomWords, withAdded } from './moves.js'
+import { destinationsFor, entrySize, preferValues, roomWords, withAdded } from './moves.js'
 
 const copies = [
   { site: 'hpc1', nas: 'nas1', on: 'fs1:/scratch', roots: [
@@ -37,6 +37,10 @@ test('the room there, in words', () => {
   assert.equal(roomWords(6e12, 5e12, fmt).fits, false)
   assert.equal(roomWords(6e12, 5e12, fmt).words, '6 TB to copy, but only 5 TB is free there: pick fewer folders.')
   assert.equal(roomWords(1e12, null, fmt).fits, null)
+  // 1.97.3: what the NAS's compression would make of it
+  assert.equal(roomWords(5.2e12, 4.1e12, fmt, 1.4).fits, 'maybe')
+  assert.match(roomWords(5.2e12, 4.1e12, fmt, 1.4).words, /may fit, as your lab's data there takes 1.40 times less space/)
+  assert.equal(roomWords(9e12, 4.1e12, fmt, 1.4).fits, false)
 })
 
 test('a copy set up deeper offers the folders inside the line\'s folder', () => {
@@ -114,4 +118,22 @@ test('a copy named apart from its NAS lands on the NAS it names', async () => {
   assert.equal(nasOf(copies[0]), 'nas1')
   assert.equal(nasOf({ nas: 'nas2' }), 'nas2')                      // an older gate: the copy's own name
   assert.equal(destinationsFor(row, copies, [{ server: 'nas2' }]).length, 0)
+})
+
+test("Move to… from the plan: the suggested NAS set for each top folder going nowhere yet", () => {
+  const rows = [
+    { name: 'frames', now: [], offers: [{ key: 'a', nas: 'nas-02' }, { key: 'b', nas: 'nas-03' }] },
+    { name: 'frames/x', now: [], offers: [{ key: 'b2', nas: 'nas-03' }] },
+    { name: 'runs', now: ['a'], offers: [{ key: 'a', nas: 'nas-02' }, { key: 'b', nas: 'nas-03' }] },
+    { name: 'logs', now: [], offers: [{ key: 'a', nas: 'nas-02' }] },
+  ]
+  assert.deepEqual(preferValues(rows, 'nas-03'), { frames: 'b' })
+  assert.deepEqual(preferValues(rows, 'nas-02'), { frames: 'a', logs: 'a' })
+  assert.deepEqual(preferValues(rows, null), {})
+  // a copy set up deeper: every folder named under its root
+  const deeper = [
+    { name: 'ann/frames', now: [], offers: [{ key: 'c', nas: 'nas-03' }] },
+    { name: 'ann/logs', now: [], offers: [{ key: 'c', nas: 'nas-03' }] },
+  ]
+  assert.deepEqual(preferValues(deeper, 'nas-03'), { 'ann/frames': 'c', 'ann/logs': 'c' })
 })

@@ -60,11 +60,17 @@ export function withAdded(copy, root, ids) {
 }
 
 // What a move would take, against the room there: { bytes, fits, words }.
-export function roomWords(bytes, available, fmt) {
+// ratio (1.97.3): how many times less room the lab's data takes on that NAS
+// than its size (ZFS compression), when known: a copy bigger than the room
+// that would fit once compressed "may fit" (fits: 'maybe').
+export function roomWords(bytes, available, fmt, ratio = null) {
   if (available == null) return { bytes, fits: null, words: `${fmt(bytes)} to copy; the room there isn't known.` }
   const fits = bytes <= available
-  return { bytes, fits, words: fits ? `${fmt(bytes)} to copy; ${fmt(available - bytes)} would be left free there.`
-    : `${fmt(bytes)} to copy, but only ${fmt(available)} is free there: pick fewer folders.` }
+  if (fits) return { bytes, fits, words: `${fmt(bytes)} to copy; ${fmt(available - bytes)} would be left free there.` }
+  if (ratio && ratio > 1.01 && bytes / ratio <= available) {
+    return { bytes, fits: 'maybe', words: `${fmt(bytes)} to copy, ${fmt(available)} free there: it may fit, as your lab's data there takes ${ratio.toFixed(2)} times less space than its size (about ${fmt(bytes / ratio)}).` }
+  }
+  return { bytes, fits, words: `${fmt(bytes)} to copy, but only ${fmt(available)} is free there: pick fewer folders.` }
 }
 
 // -- Each folder its own NAS (1.95.0) ------------------------------------------------------
@@ -174,6 +180,24 @@ export function goingTo(rows, values, sizeOf) {
     if (!v || v === 'keep' || r.now.includes(v)) continue
     const o = r.offers.find((x) => x.key === v)
     if (o) out[o.nas] = (out[o.nas] || 0) + (sizeOf(r.entry) || 0)
+  }
+  return out
+}
+
+// Move to… opened from a lab's storage plan (1.97.3) with its suggestion
+// set: each folder that goes nowhere yet (not inside another listed one),
+// and can go to the suggested
+// NAS, set to go there. Folders inside others go with theirs; a folder
+// already going somewhere keeps that. { name: destination key }.
+export function preferValues(rows, nas) {
+  const out = {}
+  if (!nas) return out
+  const names = (rows || []).map((r) => r.name)
+  for (const r of rows || []) {
+    // a folder inside another listed one goes with it
+    if (names.some((n) => n !== r.name && r.name.startsWith(`${n}/`)) || startValue(r) !== '') continue
+    const offer = r.offers.find((o) => o.nas === nas)
+    if (offer) out[r.name] = offer.key
   }
   return out
 }

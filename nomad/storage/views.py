@@ -48,6 +48,21 @@ def _sites(conn) -> dict[str, str]:
     return {k: v[0] for k, v in out.items()}
 
 
+def reached(conn) -> dict[str, dict]:
+    """server -> where NØMAÐ reads it from (1.97.3): {"site": the site whose
+    collector reads it (None on a single machine), "as": how it logs in
+    ("root@nas1"), when its latest report says}."""
+    rc = _cols(conn, "storage_reports")
+    sites = _sites(conn)
+    out: dict[str, dict] = {s: {"site": site, "as": None} for s, site in sites.items()}
+    if "reached_as" in rc:
+        for server, how in conn.execute(
+                "SELECT r.server, r.reached_as FROM storage_reports r JOIN (SELECT server, MAX(started) AS t "
+                "FROM storage_reports GROUP BY server) l ON r.server = l.server AND r.started = l.t"):
+            out.setdefault(server, {"site": sites.get(server), "as": None})["as"] = how
+    return out
+
+
 class _Scope:
     """The site filter for one server, as SQL."""
 
