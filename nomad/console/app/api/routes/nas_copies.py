@@ -10,13 +10,19 @@ not. Nothing is kept here: each machine's gate answers, as the PI, from its
 file there, and writes a new choice as them (nomad.submit.gate_backup).
 
     GET  /api/storage/lab/nas-copies          the copies the caller picks for, each copied folder's folders
-    POST /api/storage/lab/nas-copies/choose   {site, nas, roots: {FOLDER: {files, folders: [ids]}}}
+    POST /api/storage/lab/nas-copies/choose   {site, nas, roots: {FOLDER: {files, folders: [ids], once: [ids]}}}
+
+A folder may be copied once (1.98.0, "once": the ids among its folders):
+the next night's copy takes it, then it is no longer updated; the NAS
+keeps it. Each folder says so ("once": when it was picked; "once_done":
+when a copy of it went well), and each copy whether its gate knows how
+("once").
 
 Staff get {"staff": true}: a copy's folders are its PI's to pick. Viewing
 as someone is read only, and it isn't them asking: nothing is asked then.
 In the demo, its made-up NAS copy, and a choice kept in this process alone.
 
-A lab's research assistants pick too (1.94.0, for "Move to..."): the
+A lab's research assistants pick too (1.94.0, for "Save to NAS...", Move to... before 1.98.0): the
 gate is asked as the lab's PI, whose copy and choice it is; they see the
 lab's people's folders but not the PI's own (a PI's own work stays theirs),
 and a choice of theirs leaves the PI's own folders, and the files at the
@@ -42,7 +48,7 @@ router = APIRouter()
 TIMEOUT = 60
 MAX_SITES = 20
 _demo_lock = threading.Lock()
-_demo_choice: dict = {}                  # (username, nas) -> {root: {"files": bool, "folders": [ids]}}
+_demo_choice: dict = {}                  # (username, nas) -> {root: {"files": bool, "folders": [ids], "once": {id: when}}}
 
 
 def _demo() -> bool:
@@ -94,8 +100,12 @@ def _folders(doc: dict, last: dict, nas: str) -> dict:
             has_files = True
             continue
         owner = str(e.get("owner") or "")
-        folders.append({"id": e.get("id"), "name": e.get("name"), "owner": owner, "chosen": bool(e.get("chosen")),
-                        "last": last.get((nas, owner))})
+        chosen = bool(e.get("chosen"))
+        folders.append({"id": e.get("id"), "name": e.get("name"), "owner": owner, "chosen": chosen,
+                        "last": last.get((nas, owner)),
+                        # copied once (1.98.0): when picked, and when a copy of it went well
+                        "once": (str(e.get("once"))[:32] or None) if chosen and e.get("once") else None,
+                        "once_done": (str(e.get("once_done"))[:32] or None) if chosen and e.get("once_done") else None})
     return {"folders": folders, "has_files": has_files, "files": bool(doc.get("files")),
             "more": bool(doc.get("more"))}
 
@@ -106,7 +116,7 @@ def _demo_copies(user: str) -> dict:
     """The demo's NAS copies (of demo-cluster's lab folder), for its PI: the
     folders the demo's scans hold there; until they pick, everything chosen
     on nas-02 (a copy that was copying before the picker came), nothing on
-    the archive (1.95.0: a copy set up for Move to...)."""
+    the archive (1.95.0: a copy set up for Save to NAS...)."""
     from nomad.console.app.services.database import get_combined_db_path
     try:
         conn = sqlite3.connect(f"file:{get_combined_db_path()}?mode=ro", uri=True)
@@ -138,16 +148,18 @@ def _demo_copies(user: str) -> dict:
                 pick = (choice or {}).get(root)
                 entries = []
                 from nomad.submit.gate_backup import token_of
+                once = (pick or {}).get("once") or {}
                 for top, owner in rows:
                     name = top.rsplit("/", 1)[-1]
                     tid = token_of(name)
-                    entries.append({"id": tid, "name": name, "owner": owner or "",
-                                    "chosen": before if choice is None else tid in (pick or {}).get("folders", [])})
+                    yes = before if choice is None else tid in (pick or {}).get("folders", [])
+                    entries.append({"id": tid, "name": name, "owner": owner or "", "chosen": yes,
+                                    **({"once": once[tid]} if yes and tid in once else {})})
                 entries.append({"id": "@files", "chosen": before if choice is None else bool((pick or {}).get("files"))})
                 doc = {"entries": entries, "files": before if choice is None else bool((pick or {}).get("files"))}
                 out_roots.append({"root": root, **_folders(doc, _last_copies([nas]), nas)})
             copies.append({"site": server, "nas": nas, "to": NAS_COPY_TO.get(nas, nas), "at": "23:40",
-                           "until_chosen": until,
+                           "until_chosen": until, "once": True,
                            "chose": choice is not None, "saved": None, "on": place, "roots": out_roots, "demo": True})
         from nomad.demo_cast import SLOW_WORKSTATION
         # one of the lab's machines doesn't answer just now (1.96.0)
@@ -211,14 +223,21 @@ def _merge(theirs: dict, now: dict, lead: str, owners: dict) -> dict:
     out = {}
     for root in set(now) | set(theirs):
         cur = now.get(root) or {"files": False, "folders": []}
+        cur_once = set(cur.get("once") or ())
         own_ids = {i for i, o in (owners.get(root) or {}).items() if o == lead}
         pick = theirs.get(root)
         if pick is None:
             out[root] = {"files": bool(cur["files"]), "folders": sorted(set(cur["folders"]))}
+            if cur_once:
+                out[root]["once"] = sorted(cur_once & set(cur["folders"]))
             continue
         keep = {i for i in cur["folders"] if i in own_ids}
         mine = {i for i in pick["folders"] if i not in own_ids}
         out[root] = {"files": bool(cur["files"]), "folders": sorted(keep | mine)}
+        # copied once (1.98.0): the PI's own folders as they are, the rest as the assistant said
+        once = (cur_once & keep) | (set(pick.get("once") or ()) & mine)
+        if once:
+            out[root]["once"] = sorted(once)
     return out
 
 
@@ -294,7 +313,7 @@ async def _copies_of(user: str) -> dict:
             saved = saved or doc.get("saved")
             out_roots.append({"root": root, **_folders(doc, last, c["name"]), "error": None})
         copies.append({"site": site["name"], "nas": c["name"], "to": str(c.get("to") or c["name"]),
-                       "at": c.get("at"), "on": c.get("on"),
+                       "at": c.get("at"), "on": c.get("on"), "once": bool(c.get("once")),
                        "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots,
                        "people": bool(c.get("people"))})
     return {"copies": copies, **({"problems": problems} if problems else {})}
@@ -321,7 +340,8 @@ async def _merged(lead: str, site_name: str, nas: str, theirs: dict) -> dict:
     now, owners = {}, {}
     for r in copy.get("roots") or []:
         now[r["root"]] = {"files": bool(r.get("files")),
-                          "folders": [f["id"] for f in r.get("folders") or [] if f.get("chosen")]}
+                          "folders": [f["id"] for f in r.get("folders") or [] if f.get("chosen")],
+                          "once": [f["id"] for f in r.get("folders") or [] if f.get("chosen") and f.get("once")]}
         owners[r["root"]] = {f["id"]: f.get("owner") or "" for f in r.get("folders") or []}
     unknown = set(theirs) - set(now)
     if unknown:
@@ -352,8 +372,15 @@ async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user
     if who["as"] == "assistant":
         clean = await _merged(lead, site_name, nas, clean)
     count = sum(len(p["folders"]) + (1 if p["files"] else 0) for p in clean.values())
+    once_n = sum(len(p.get("once") or ()) for p in clean.values())
     if _demo():
         with _demo_lock:
+            before = _demo_choice.get((lead, nas)) or {}
+            now_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+            for root, pick in clean.items():
+                if pick.get("once"):
+                    had = (before.get(root) or {}).get("once") or {}
+                    pick["once"] = {i: had.get(i) or now_at for i in pick["once"]}
             _demo_choice[(lead, nas)] = clean
         return {"ok": True, "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "demo": True, "chosen": count}
     remote, sites, hub = await asyncio.to_thread(_gate_sites, lead)
@@ -370,7 +397,7 @@ async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user
             return {"ok": False, "error": f"the request could not be made ({type(exc).__name__})"}
     doc = await asyncio.to_thread(go)
     await FR._audit(me, "nas_copy_choose", f"{site_name}:{nas}",
-                    {"chosen": count, "ok": bool(doc.get("ok")), "folders": len(clean),
+                    {"chosen": count, "ok": bool(doc.get("ok")), "folders": len(clean), "once": once_n,
                      **({"for": lead} if lead != me else {})}, must=False)
     if not doc.get("ok"):
         raise HTTPException(status_code=502, detail=str(doc.get("error") or "the gate didn't take it")[:300])

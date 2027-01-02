@@ -45,9 +45,15 @@ function Person({ name, onReady }) {
   const traj = detail.data?.trajectory
   const days = detail.data?.days
   if (!p) {
+    // Someone with an account on the clusters and no finished job lately (1.98.0: found by Find)
     return (
-      <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-        {name} has no finished jobs in the last {days} days.
+      <div className="space-y-2 rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+        <p>{name} has no finished jobs in the last {days} days.</p>
+        <p className="flex flex-wrap items-center justify-center gap-3">
+          <ViewAsButton user={name} admin={detail.data?.admin} to="/home" onError={setViewError}>View as {name}</ViewAsButton>
+          <Link to={`/edu/explain?${new URLSearchParams({ user_name: name })}`} className="text-brand-400 hover:underline">all of {name}'s jobs</Link>
+        </p>
+        {viewError && <p className="text-xs text-destructive">{viewError}</p>}
       </div>
     )
   }
@@ -140,6 +146,7 @@ export function EduTrajectoryPage() {
   const users = data?.users || []
   const me = currentUser()?.username
   const selected = params.get('user')
+  const staff = isStaff()
   const select = (name) => setParams({ user: name })
   // Closed on a phone (tapping the open name again): not opened again by itself.
   const closed = useRef(false)
@@ -147,7 +154,6 @@ export function EduTrajectoryPage() {
   // Open on the person's own record. A viewer's list is just themselves, and
   // making them click their own name first is a step with no purpose. A PI
   // picks a member (fix 121): their own record is How I'm doing.
-  const staff = isStaff()
   useEffect(() => {
     if (selected || !users.length || closed.current) return
     const own = users.find((u) => u.user_name === me)
@@ -159,6 +165,26 @@ export function EduTrajectoryPage() {
     () => users.filter((u) => u.user_name.toLowerCase().includes(filter.trim().toLowerCase())),
     [users, filter],
   )
+  // Staff (1.98.0): Find reaches anyone with an account on the clusters (the
+  // groups NØMAÐ reads on each), not only those with finished jobs lately.
+  const needle = filter.trim().toLowerCase()
+  const [others, setOthers] = useState([])
+  useEffect(() => {
+    if (!staff || needle.length < 2) { setOthers([]); return undefined }
+    let live = true
+    const t = setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(needle)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!live || !d) return
+          const listed = new Set(users.map((u) => u.user_name.toLowerCase()))
+          const found = ((d.groups || []).find((g) => g.kind === 'person')?.items || []).map((x) => x.user)
+          setOthers([...new Set(found.filter((n) => n && !listed.has(String(n).toLowerCase())))])
+        })
+        .catch(() => {})
+    }, 250)
+    return () => { live = false; clearTimeout(t) }
+  }, [needle, staff, users.length])
   // The list earns its space only when there is someone else in it.
   const showList = users.length > 1
   const wide = useWide()
@@ -220,11 +246,12 @@ export function EduTrajectoryPage() {
                     jobs to their last. Click a name for the details.
                   </InfoTip>
                 </h3>
-                {users.length > 8 && (
+                {(users.length > 8 || staff) && (
                   <label className="flex items-center gap-2 rounded-md border border-border bg-background px-2 py-1">
                     <Search className="h-3.5 w-3.5 text-muted-foreground" />
                     <input ref={findBox} value={filter} onChange={(e) => { setFilter(e.target.value); findTab.clear() }}
-                           onKeyDown={findTab.onKeyDown} placeholder="Find" aria-label="Find a person (Tab finishes a name)"
+                           onKeyDown={findTab.onKeyDown} placeholder={staff ? 'Find anyone on the clusters' : 'Find'}
+                           aria-label="Find a person (Tab finishes a name)"
                            className="w-full bg-transparent text-xs outline-none" />
                   </label>
                 )}
@@ -254,6 +281,24 @@ export function EduTrajectoryPage() {
                   {!wide && selected === u.user_name && (
                     <InlineDetail><Person key={selected} name={selected} onReady={setReadyFor} /></InlineDetail>
                   )}
+                  </Fragment>
+                ))}
+                {others.length > 0 && (
+                  <div className="px-4 pt-2.5 pb-1 text-[12px] font-medium text-muted-foreground">
+                    On the clusters, no finished jobs in the last {data?.days} days
+                  </div>
+                )}
+                {others.map((n) => (
+                  <Fragment key={`other:${n}`}>
+                    <button ref={selected === n ? selRef : undefined} onClick={(e) => pick(n, e)}
+                            aria-expanded={wide ? undefined : selected === n}
+                            className={cn('w-full text-left px-4 py-2 text-sm transition-colors scroll-mt-2',
+                              selected === n ? 'bg-brand-500/10' : 'hover:bg-muted/30')}>
+                      {n}
+                    </button>
+                    {!wide && selected === n && (
+                      <InlineDetail><Person key={selected} name={selected} onReady={setReadyFor} /></InlineDetail>
+                    )}
                   </Fragment>
                 ))}
               </div>

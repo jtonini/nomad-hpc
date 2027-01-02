@@ -2,15 +2,28 @@
 // Copyright (C) 2026 João Tonini
 // A lab's NAS copy, picked by its PI (1.88.0): what the page keeps while they
 // tick, and its words. Each copied folder: the files at its top (or not) and
-// the ids of the folders chosen in it.
+// the ids of the folders chosen in it; "once" (1.98.0), those among them
+// copied once, when there are any.
+
+const onceOf = (p) => new Set(p?.once || [])
 
 export function picksOf(copy) {
   const out = {}
   for (const r of copy?.roots || []) {
     if (r.error) continue
-    out[r.root] = { files: Boolean(r.has_files && r.files), folders: (r.folders || []).filter((f) => f.chosen).map((f) => f.id).sort() }
+    const chosen = (r.folders || []).filter((f) => f.chosen)
+    const once = chosen.filter((f) => f.once).map((f) => f.id).sort()
+    out[r.root] = { files: Boolean(r.has_files && r.files), folders: chosen.map((f) => f.id).sort(), ...(once.length ? { once } : {}) }
   }
   return out
+}
+
+// A root's picks with "once" kept to its folders (and left out when empty).
+function keepOnce(p, once) {
+  const folders = new Set(p.folders)
+  const kept = [...once].filter((id) => folders.has(id)).sort()
+  const { once: _drop, ...rest } = p
+  return kept.length ? { ...rest, once: kept } : rest
 }
 
 export function samePicks(a, b) {
@@ -21,6 +34,9 @@ export function samePicks(a, b) {
     if (x.files !== y.files || x.folders.length !== y.folders.length) return false
     const ys = new Set(y.folders)
     if (x.folders.some((id) => !ys.has(id))) return false
+    const xo = onceOf(x)
+    const yo = onceOf(y)
+    if (xo.size !== yo.size || [...xo].some((id) => !yo.has(id))) return false
   }
   return true
 }
@@ -34,13 +50,14 @@ export function toggled(picks, root, id, on) {
   const p = picks[root] || { files: false, folders: [] }
   if (id === '@files') return { ...picks, [root]: { ...p, files: on } }
   const folders = on ? [...new Set([...p.folders, id])].sort() : p.folders.filter((x) => x !== id)
-  return { ...picks, [root]: { ...p, folders } }
+  return { ...picks, [root]: keepOnce({ ...p, folders }, onceOf(p)) }
 }
 
 // Every folder of one copied folder on (with its files when it has any), or off.
 export function allOf(picks, root, on) {
   const r = root
-  return { ...picks, [r.root]: { files: on && Boolean(r.has_files), folders: on ? (r.folders || []).map((f) => f.id).sort() : [] } }
+  const p = { files: on && Boolean(r.has_files), folders: on ? (r.folders || []).map((f) => f.id).sort() : [] }
+  return { ...picks, [r.root]: keepOnce(p, onceOf(picks[r.root])) }
 }
 
 // What is chosen, in words: "3 folders and the loose files", "1 folder", "the loose files", "nothing".
@@ -62,6 +79,12 @@ export function statusWords(copy, picks, changed) {
   }
   if (!copy.chose) return 'Nothing is copied yet. Tick the folders your lab needs on the NAS, then Save.'
   return what === 'nothing' ? 'Your choice: nothing is copied.' : `Your choice: ${what}, copied every night.`
+}
+
+// A folder copied once (1.98.0), in words: "" for one copied every night.
+export function onceWords(f, fmt = (t) => t) {
+  if (!f?.once) return ''
+  return f.once_done ? `copied once, ${fmt(f.once_done)}; not updated since` : "copied once: the next night's copy takes it"
 }
 
 export function lastWords(last, fmt = (t) => t) {

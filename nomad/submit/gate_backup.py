@@ -35,7 +35,9 @@ and the gate then answers these requests, and only these:
 
 With ``chosen_by = "lead"`` in the table (1.88.0), backup-list lists only
 what the lead chose (their own file, read as them), and backup-send refuses
-anything else. The hub's key asks, for the lead alone (``serve --edit``):
+anything else. A folder they picked once (1.98.0) is listed until a NAS
+report kept here says a copy of it went well since; then no longer (the
+NAS keeps what it copied). The hub's key asks, for the lead alone (``serve --edit``):
 nas-copies (the copies they lead here), nas-folders (a copied folder's
 folders, each marked chosen or not) and nas-choose (their choice, written
 as them).
@@ -459,6 +461,7 @@ def choose(rest: list, body: str) -> dict:
     try:
         doc = json.loads(body or "")
         clean = nas_backups.clean_choice(doc, roots)
+        _stamp_once(rest[1], clean)
         saved = nas_backups.write_choice(rest[1], clean)
     except ValueError as e:
         raise g.Refused(f"not a choice nomad takes: {str(e)[:300]}") from None
@@ -466,6 +469,105 @@ def choose(rest: list, body: str) -> dict:
         raise g.Refused(f"the choice couldn't be written: {e.strerror or e}") from None
     return {"ok": True, "nas": rest[1], "saved": saved,
             "chosen": {r: len(p["folders"]) + (1 if p["files"] else 0) for r, p in clean.items()}}
+
+
+def _stamp_once(nas: str, clean: dict, now: str | None = None) -> None:
+    """When each folder picked once was picked (1.98.0): as before for one
+    picked once already (so a copy that went well still counts), now for the
+    rest. A when given with the choice is never taken."""
+    from nomad.storage import nas_backups
+    try:
+        prev = (nas_backups.read_choice(nas) or {}).get("roots") or {}
+    except (OSError, ValueError):
+        prev = {}
+    now = now or time.strftime("%Y-%m-%dT%H:%M:%S")
+    for root, pick in clean.items():
+        if pick.get("once"):
+            before = (prev.get(root) or {}).get("once") or {}
+            pick["once"] = {i: before.get(i) or now for i in pick["once"]}
+
+
+# ── folders picked once (1.98.0), as the gate's account ─────────────────────
+
+ONCE_DONE = "once-done.json"
+_STAMP = re.compile(r"(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)")
+COPIED = (0, 23, 24)                 # rsync's exits the NAS's copy counts as copied
+
+
+def _stamp_iso(fname: str) -> str | None:
+    m = _STAMP.match(fname)
+    return f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:{m[5]}:{m[6]}" if m else None
+
+
+def once_done(name: str, root: str, once: dict, place: str | None = None) -> dict:
+    """{id: when}: the folders of ROOT picked once (``once``: {id: when they
+    were picked}) that NAS copy NAME took well since: a report it sent,
+    kept here after they were picked, with that folder copied (exit 0, 23
+    or 24). What is found is kept beside the reports (once-done.json), so
+    that it outlasts them."""
+    wanted = {i: w for i, w in (once or {}).items() if isinstance(i, str) and isinstance(w, str) and w}
+    if not wanted:
+        return {}
+    place = place or _report_dir(name)
+    path = os.path.join(place, ONCE_DONE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            known = json.load(f)
+    except (OSError, ValueError):
+        known = {}
+    known = known if isinstance(known, dict) else {}
+    mine = known.get(root) if isinstance(known.get(root), dict) else {}
+    done = {i: mine[i] for i in wanted if isinstance(mine.get(i), str) and mine[i] > wanted[i]}
+    todo = {i: w for i, w in wanted.items() if i not in done}
+    new = {}
+    if todo:
+        try:
+            names = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith(".")
+                           and x != ONCE_DONE)
+        except OSError:
+            names = []
+        oldest = min(todo.values())
+        for fname in reversed(names):                # the newest first
+            at = _stamp_iso(fname)
+            if not at or at <= oldest:
+                break
+            try:
+                with open(os.path.join(place, fname), encoding="utf-8") as f:
+                    doc = json.loads(f.read(MAX_REPORT + 1))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(doc, dict) or doc.get("dry_run") or doc.get("top_only"):
+                continue
+            for c in doc.get("copies") or []:
+                if not isinstance(c, dict) or c.get("root") != root or c.get("kind") != "dir" \
+                        or c.get("rc") not in COPIED:
+                    continue
+                cid = c.get("id") if TOKEN_RE.fullmatch(str(c.get("id") or "")) else (
+                    token_of(c["entry"]) if isinstance(c.get("entry"), str) and c["entry"] else None)
+                if cid in todo and cid not in new and at > todo[cid]:
+                    new[cid] = at
+            if len(new) == len(todo):
+                break
+    if new:
+        known[root] = {**mine, **new}
+        try:
+            tmp = os.path.join(place, f".{ONCE_DONE}.{os.getpid()}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(known, f, sort_keys=True)
+            os.replace(tmp, path)
+        except OSError:
+            pass                                     # found again next time
+    return {**done, **new}
+
+
+def without_done_once(name: str, root: str, entries: list) -> tuple[list, dict]:
+    """(entries, done): a lead's list without the folders picked once that
+    a copy took well since (they stay on the NAS, no longer updated)."""
+    once = {e["id"]: e["once"] for e in entries or [] if isinstance(e, dict) and e.get("once")
+            and e.get("id") != FILES}
+    done = once_done(name, root, once) if once else {}
+    return [e for e in entries or [] if not (isinstance(e, dict) and e.get("id") in done)], done
 
 
 def run(words: list, me: str, exec_=None) -> int:
@@ -544,7 +646,8 @@ def _chosen_ids(run_, sudo, me, root, lead, settings, name, plain) -> set | None
         except ValueError:
             continue
         if isinstance(doc, dict) and doc.get("ok"):
-            return {e.get("id") for e in doc.get("entries") or [] if isinstance(e, dict)}
+            entries, _done = without_done_once(name, root, doc.get("entries") or [])
+            return {e.get("id") for e in entries if isinstance(e, dict)}
         break
     g._log(f"backup {name}: the lead's list of {root} failed")
     return None
@@ -575,7 +678,7 @@ def led_copies(user: str, config: str | None = None) -> list:
         raise g.Refused(f"this account's settings can't be read: {str(e)[:200]}") from None
     got, _problems = nas_backups.from_config(data)
     return [{"name": n["name"], "to": n.get("to") or n["name"], "roots": sorted(n["copies"]), "at": n["at"],
-             "until_chosen": n["until_chosen"],
+             "until_chosen": n["until_chosen"], "once": True,
              "on": n["on"], "people": bool(n.get("people")), "group": n.get("people")}
             for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
 
@@ -734,6 +837,12 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
         if doc is None:
             return g.refuse(f"the gate as {pw.pw_name} ended with exit {r.returncode}: "
                             f"{(r.stderr or '').strip()[-300:] or 'nothing said'}", 4)
+        if doc.get("ok") and _choice_words(settings, name):
+            # picked once (1.98.0): no longer listed once a copy of it went well
+            doc["entries"], done = without_done_once(name, root, doc.get("entries") or [])
+            if done:
+                doc["once_done"] = len(done)
+                g._log(f"backup {name}: {root}: {len(done)} folder(s) picked once already copied, not listed")
         g._log(f"backup {name}: listed {root} as {pw.pw_name}: "
                f"{len(doc.get('entries') or [])} entries" if doc.get("ok") else f"backup {name}: {root}: not listed")
         return g.answer(doc, r.returncode)

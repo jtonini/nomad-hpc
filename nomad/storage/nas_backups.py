@@ -28,7 +28,9 @@ else, sends nothing else, and leaves the loose files at its top alone.
 
 With ``chosen_by = "lead"`` the lead (the PI) picks, in the Console, which
 folders of each copied folder go to the NAS, and the files at its top or
-not. The choice is a file of the lead's own (``~/.config/nomad/nas-copies/
+not. A folder may be picked once (1.98.0): the next night's copy takes it,
+and after a copy of it went well it is no longer listed to the NAS, which
+keeps what it copied (the gate knows from the NAS's reports, kept here). The choice is a file of the lead's own (``~/.config/nomad/nas-copies/
 NAME.json`` on this machine), written as them through the gate and read as
 them each night: the gate lists the NAS nothing else, and refuses to send
 anything else. Where each folder goes on the NAS stays the NAS's own say.
@@ -71,6 +73,7 @@ UNTIL = ("nothing", "everything")
 TOKEN_RE = re.compile(r"@[0-9a-f]{24}")      # a folder's id (gate_backup.token_of)
 MAX_CHOICE = 512 * 1024                      # a choice file, at most
 MAX_CHOSEN = 5000                            # folders chosen in one copied folder, at most
+SAVED_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")   # when a folder was picked once
 
 
 def _plain_path(p: str) -> bool:
@@ -184,7 +187,11 @@ def choice_path(name: str, home: str | None = None) -> str:
 
 def clean_choice(doc, roots=None) -> dict:
     """A choice, checked: {root: {"files": bool, "folders": [ids]}} for
-    roots among ``roots`` (when given); else ValueError, saying why."""
+    roots among ``roots`` (when given); else ValueError, saying why. A
+    root's "once" (1.98.0), the folders among its folders copied once, as a
+    list of ids or {id: when it was picked once}, comes out as {id: when}
+    ("" for a when still to be given); ids not among its folders are left
+    out, and so is an empty "once"."""
     if not isinstance(doc, dict) or not isinstance(doc.get("roots"), dict):
         raise ValueError("a choice is {\"roots\": {FOLDER: {\"files\": true or false, \"folders\": [ids]}}}")
     out = {}
@@ -200,6 +207,20 @@ def clean_choice(doc, roots=None) -> dict:
         if len(ids) > MAX_CHOSEN or not all(isinstance(i, str) and TOKEN_RE.fullmatch(i) for i in ids):
             raise ValueError(f"{root}: folders, at most {MAX_CHOSEN} ids (@ and 24 of 0-9 a-f)")
         out[root] = {"files": bool(pick.get("files", False)), "folders": sorted(set(ids))}
+        once = pick.get("once")
+        if once is None:
+            continue
+        if isinstance(once, list):
+            if not all(isinstance(i, str) for i in once):
+                raise ValueError(f"{root}: once, the ids of folders copied once (among its folders)")
+            once = dict.fromkeys(once, "")
+        if not isinstance(once, dict) or len(once) > MAX_CHOSEN or not all(
+                isinstance(i, str) and TOKEN_RE.fullmatch(i) and isinstance(w, str) and (not w or SAVED_RE.fullmatch(w))
+                for i, w in once.items()):
+            raise ValueError(f"{root}: once, the ids of folders copied once (among its folders)")
+        kept = {i: w for i, w in sorted(once.items()) if i in out[root]["folders"]}
+        if kept:
+            out[root]["once"] = kept
     return out
 
 
@@ -256,20 +277,24 @@ def chosen(entries: list, choice: dict | None, until: str, root: str, mark: bool
     """(entries, files) of ROOT's listing as the lead chose: before they
     choose, all or none (``until``); then their folders, and the files at
     the top only when they said so. ``mark``: every entry kept, each with
-    "chosen" (for the Console's picker)."""
+    "chosen" (for the Console's picker). A folder picked once carries
+    "once": when (1.98.0)."""
     if choice is None:
         everything = until == "everything"
         pick = {"files": everything, "folders": None if everything else []}
     else:
         pick = choice["roots"].get(root) or {"files": False, "folders": []}
     ids = None if pick["folders"] is None else set(pick["folders"])
+    once = pick.get("once") or {}
     out = []
     for e in entries:
         yes = pick["files"] if e.get("id") == "@files" else (ids is None or e.get("id") in ids)
+        # picked once (1.98.0): when, for the gate to tell whether a copy of it went well since
+        more = {"once": once[e["id"]]} if yes and e.get("id") in once else {}
         if mark:
-            out.append({**e, "chosen": bool(yes)})
+            out.append({**e, "chosen": bool(yes), **more})
         elif yes:
-            out.append(e)
+            out.append({**e, **more})
     return out, bool(pick["files"])
 
 

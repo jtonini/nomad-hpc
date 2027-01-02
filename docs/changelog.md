@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.98.0 (January 2027)
+
+- **A PI saves a lab member's folders to the lab's NAS from the Members
+  page**: open a member, then one of their shared places under Storage,
+  and Save to NAS… is there (and under each member in My lab > Storage),
+  for the PI and the lab's research assistants. **Move to… is now called
+  Save to NAS…**: nothing moves; the folders stay where they are.
+- **Every night, or once**: each folder going to a NAS has How often. Once:
+  that night's copy takes it, then it is no longer updated (the NAS keeps
+  it; nothing is removed anywhere). The gate knows from the NAS's reports it
+  keeps, and remembers it beside them. A gate before 1.98.0 copies such a
+  folder every night, as before.
+- **Settings > People finds anyone with an account on the clusters**, by a
+  part of their username (the groups NØMAÐ reads on each cluster, and the
+  jobs): the clusters they are on, their labs, whether they have signed in,
+  View as, and a role set before their first sign-in (kept in nomad.toml).
+- **Admin > People's Find reaches anyone on the clusters**, not only those
+  with finished jobs lately; opened, someone without one shows View as and
+  their jobs.
+
 ## v1.97.3 (December 2026)
 
 - **The plan's "where it could go" steps suggest, folder by folder,** which

@@ -46,3 +46,19 @@ test('what the page says', () => {
   assert.equal(savedWords({ '/a': { files: false, folders: ['@a', '@b'] } }, '23:40'), 'Saved. Tonight\u2019s copy, at 23:40, takes 2 folders.')
   assert.match(savedWords({}, '23:40', true), /takes nothing\. \(The demo keeps/)
 })
+
+test('folders copied once (1.98.0) stay once through ticks, and say so', async () => {
+  const { onceWords } = await import('./nasCopies.js')
+  const copy = { roots: [{ root: '/home', has_files: false, folders: [
+    { id: '@aaa', name: 'ann', chosen: true, once: '2027-01-02T10:00:00' },
+    { id: '@bbb', name: 'bo', chosen: true }] }] }
+  const p = picksOf(copy)
+  assert.deepEqual(p['/home'], { files: false, folders: ['@aaa', '@bbb'], once: ['@aaa'] })
+  assert.deepEqual(toggled(p, '/home', '@bbb', false)['/home'], { files: false, folders: ['@aaa'], once: ['@aaa'] })
+  assert.deepEqual(toggled(p, '/home', '@aaa', false)['/home'], { files: false, folders: ['@bbb'] })
+  assert.equal(samePicks(p, { '/home': { files: false, folders: ['@aaa', '@bbb'] } }), false)
+  assert.deepEqual(allOf(p, copy.roots[0], true)['/home'].once, ['@aaa'])
+  assert.equal(onceWords({ once: 'x' }), "copied once: the next night's copy takes it")
+  assert.equal(onceWords({ once: 'x', once_done: '2 Jan' }), 'copied once, 2 Jan; not updated since')
+  assert.equal(onceWords({}), '')
+})

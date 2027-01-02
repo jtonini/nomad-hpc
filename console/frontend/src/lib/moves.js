@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 João Tonini
-// My lab > Storage, "Move to…" (nomad 1.94.0): a line of the lab's data in a
+// My lab > Storage, "Save to NAS…" (nomad 1.94.0; "Move to…" before 1.98.0): a line of the lab's data in a
 // shared place copied to one of the lab's storage devices, through the NAS
 // copy that takes that place (the PI's, picked by the PI or a research
 // assistant). Here: where it can go, and the picks that add its folders.
@@ -12,6 +12,9 @@ import { picksOf } from './nasCopies.js'
 // folders (set up deeper, for a folder too big to move whole) offers the
 // folders inside it, named "folder/inside" (top: the line's folder).
 // [{ copy, root, top, entries: [{ id, name, sub, top, chosen }] }]
+// A folder copied once (1.98.0): when it was picked, and when a copy of it went well.
+const onceBits = (f) => (f.chosen && f.once ? { once: f.once, onceDone: f.once_done || null } : {})
+
 export function destinationsFor(row, copies, devices = []) {
   if (!row) return []
   const here = `${row.server}:${row.path}`
@@ -28,13 +31,13 @@ export function destinationsFor(row, copies, devices = []) {
       let entries = []
       if (root.root === row.path) {
         entries = (root.folders || []).filter((f) => names.has(f.name))
-          .map((f) => ({ id: f.id, name: f.name, sub: null, top: null, chosen: Boolean(f.chosen) }))
+          .map((f) => ({ id: f.id, name: f.name, sub: null, top: null, chosen: Boolean(f.chosen), ...onceBits(f) }))
       } else if (root.root.startsWith(`${base}/`)) {
         const rest = root.root.slice(base.length + 1)
         if (rest.includes('/') || !names.has(rest)) continue
         top = rest
         entries = (root.folders || [])
-          .map((f) => ({ id: f.id, name: `${rest}/${f.name}`, sub: f.name, top: rest, chosen: Boolean(f.chosen) }))
+          .map((f) => ({ id: f.id, name: `${rest}/${f.name}`, sub: f.name, top: rest, chosen: Boolean(f.chosen), ...onceBits(f) }))
       }
       if (entries.length) out.push({ copy: c, root: root.root, top, entries })
     }
@@ -94,7 +97,7 @@ export function folderRows(dests) {
     const key = destKey(d)
     for (const e of d.entries) {
       const r = rows.get(e.name) || { name: e.name, entry: e, now: [], offers: [] }
-      r.offers.push({ key, nas: nasOf(d.copy), id: e.id })
+      r.offers.push({ key, nas: nasOf(d.copy), id: e.id, once: e.once || null, onceDone: e.onceDone || null, canOnce: Boolean(d.copy.once) })
       if (e.chosen) r.now.push(key)
       rows.set(e.name, r)
     }
@@ -106,6 +109,19 @@ export function folderRows(dests) {
 // (two or more, as now).
 export function startValue(r) {
   return r.now.length === 0 ? '' : r.now.length === 1 ? r.now[0] : 'keep'
+}
+
+// How often a row is copied (1.98.0): 'once', or 'night' (every night, as
+// before); where it starts: as it is copied now, where it goes to one NAS.
+export function startMode(r) {
+  if (r.now.length !== 1) return 'night'
+  return r.offers.find((o) => o.key === r.now[0])?.once ? 'once' : 'night'
+}
+
+// Whether "How often" can be chosen for a row going to key v: its copy knows
+// copying once (its gate is 1.98.0 or later).
+export function canOnce(r, v) {
+  return Boolean(v && v !== 'keep' && r.offers.find((o) => o.key === v)?.canOnce)
 }
 
 // A folder inside another that goes somewhere goes with it: { name: key }
@@ -126,16 +142,25 @@ export function coveredBy(rows, values) {
 }
 
 // What saving changes, by destination: { key: { add: [{ id, name }], drop: [{ id, name }] } },
-// for the rows whose "Goes to" moved from where it started.
-export function changesFor(rows, values) {
+// for the rows whose "Goes to" moved from where it started; with modes
+// (1.98.0, { name: 'once' | 'night' }), also once: [...] and night: [...]
+// for the folders there whose "How often" is set anew.
+export function changesFor(rows, values, modes = {}) {
   const out = {}
   const at = (k) => (out[k] ||= { add: [], drop: [] })
   for (const r of rows) {
     const v = values[r.name] ?? startValue(r)
-    if (v === startValue(r) || v === 'keep' || v === '') continue
+    if (v === 'keep' || v === '') continue
     const o = r.offers.find((x) => x.key === v)
     if (!o) continue
-    if (!r.now.includes(v)) at(v).add.push({ id: o.id, name: r.name })
+    // how often: only where the copy's gate knows copying once
+    const m = modes[r.name] ?? startMode(r)
+    if (!r.now.includes(v)) {
+      at(v).add.push({ id: o.id, name: r.name })
+      if (o.canOnce && m === 'once') (at(v).once ||= []).push({ id: o.id, name: r.name })
+    } else if (o.canOnce && (o.once ? 'once' : 'night') !== m) {
+      (at(v)[m] ||= []).push({ id: o.id, name: r.name })
+    }
     for (const k of r.now) {
       if (k !== v) at(k).drop.push({ id: r.offers.find((x) => x.key === k).id, name: r.name })
     }
@@ -150,7 +175,7 @@ export function planSaves(dests, changes) {
   const by = new Map()
   for (const d of dests || []) {
     const c = changes[destKey(d)]
-    if (!c || (!c.add.length && !c.drop.length)) continue
+    if (!c || (!c.add.length && !c.drop.length && !c.once?.length && !c.night?.length)) continue
     const k = `${d.copy.site}|${d.copy.nas}`
     const s = by.get(k) || { copy: d.copy, roots: {}, adds: 0 }
     s.roots[d.root] = c
@@ -167,7 +192,13 @@ export function withChanges(copy, roots, skip = new Set()) {
   for (const [root, c] of Object.entries(roots)) {
     const p = picks[root] || { files: false, folders: [] }
     const gone = new Set(c.drop.filter((x) => !skip.has(x.name)).map((x) => x.id))
-    picks[root] = { ...p, folders: [...new Set([...p.folders, ...c.add.map((x) => x.id)])].filter((x) => !gone.has(x)).sort() }
+    const folders = [...new Set([...p.folders, ...c.add.map((x) => x.id)])].filter((x) => !gone.has(x)).sort()
+    // copied once (1.98.0): as before, with those set once added and those set every night taken off
+    const once = new Set([...(p.once || []), ...(c.once || []).map((x) => x.id)])
+    for (const x of c.night || []) once.delete(x.id)
+    const kept = [...once].filter((x) => folders.includes(x)).sort()
+    const { once: _was, ...rest } = p
+    picks[root] = { ...rest, folders, ...(kept.length ? { once: kept } : {}) }
   }
   return picks
 }
@@ -184,7 +215,7 @@ export function goingTo(rows, values, sizeOf) {
   return out
 }
 
-// Move to… opened from a lab's storage plan (1.97.3) with its suggestion
+// Save to NAS… opened from a lab's storage plan (1.97.3) with its suggestion
 // set: each folder that goes nowhere yet (not inside another listed one),
 // and can go to the suggested
 // NAS, set to go there. Folders inside others go with theirs; a folder

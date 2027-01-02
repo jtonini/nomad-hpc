@@ -607,13 +607,13 @@ STORAGE_COPY = ("nas-02", "/backup")
 STORAGE_SCRATCH = (SITE, "/scratch/grace-lab")
 # And a second NAS of the lab's own (1.95.0), bigger and mostly empty: an
 # archive, with a nightly copy of the lab's scratch folder set up that copies
-# nothing until the PI picks (Move to... sends folders to one NAS or the other).
+# nothing until the PI picks (Save to NAS... sends folders to one NAS or the other).
 STORAGE_ARCHIVE = ("nas-03", "/archive")
 # And the cluster's whole scratch (1.96.0), where people keep folders of their
 # own besides the lab's: the PI's holds 5.2 TB, more than either NAS has room
 # for (nas-02 2.0 TB free, the archive 4.1 TB), and much of it is repeats of
 # the same files. A nightly copy of that folder itself is set up to each NAS,
-# so Move to... offers the folders inside it, to split between them; Eve's
+# so Save to NAS... offers the folders inside it, to split between them; Eve's
 # own folder there has no copy set up.
 STORAGE_SCRATCH_ALL = (SITE, "/scratch")
 SIZES_GB = {STORAGE_HOME: 50_000, STORAGE_LAB: 12_000, STORAGE_COPY: 12_000, STORAGE_SCRATCH: 20_000,
@@ -963,7 +963,7 @@ def _backups(conn, now: datetime) -> None:
         conn.execute("INSERT INTO backup_runs (system, run_at, started, people, host, problems) "
                      "VALUES (?, ?, 0, '[]', ?, '[]')", (STORAGE_ARCHIVE[0], done, SITE))
     # A nightly copy of the PI's own scratch folder to each NAS (1.96.0): set up
-    # yesterday, nothing picked yet (Move to... splits its insides).
+    # yesterday, nothing picked yet (Save to NAS... splits its insides).
     for name in ("nas-02-scratch", "nas-03-scratch"):
         conn.execute("INSERT INTO backup_systems (system, covers, place, late_hours, host, seen_at, format) "
                      "VALUES (?, ?, ?, 30, ?, ?, 'nomad')",

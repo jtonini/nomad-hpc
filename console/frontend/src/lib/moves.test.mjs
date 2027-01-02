@@ -137,3 +137,40 @@ test("Move to… from the plan: the suggested NAS set for each top folder going 
   ]
   assert.deepEqual(preferValues(deeper, 'nas-03'), { 'ann/frames': 'c', 'ann/logs': 'c' })
 })
+
+test('how often (1.98.0): a folder copied once, set anew or as it was', async () => {
+  const { folderRows, startMode, canOnce, changesFor, planSaves, withChanges, destKey } = await import('./moves.js')
+  const row = { server: 'fs1', path: '/scratch', folders: ['ann', 'bo', 'cy'] }
+  const copies = [{ site: 'hpc1', nas: 'nas1', on: 'fs1:/scratch', lead: 'pi1', chose: true, once: true, roots: [
+    { root: '/scratch', folders: [
+      { id: '@ann', name: 'ann', chosen: true, once: '2027-01-02T10:00:00', once_done: '2027-01-03T02:00:00' },
+      { id: '@bo', name: 'bo', chosen: true },
+      { id: '@cy', name: 'cy', chosen: false }] }] }]
+  const dests = destinationsFor(row, copies, [])
+  const rows = folderRows(dests)
+  const [k] = dests.map(destKey)
+  const by = Object.fromEntries(rows.map((r) => [r.name, r]))
+  assert.deepEqual(rows.map((r) => startMode(r)), ['once', 'night', 'night'])
+  assert.equal(by.ann.offers[0].onceDone, '2027-01-03T02:00:00')
+  assert.equal(canOnce(by.cy, k), true)
+  assert.equal(canOnce(by.cy, ''), false)
+  assert.deepEqual(changesFor(rows, {}, {}), {})                        // as it is: nothing to save
+  // cy goes once; bo from every night to once; ann back to every night
+  const ch = changesFor(rows, { cy: k }, { cy: 'once', bo: 'once', ann: 'night' })
+  assert.deepEqual(ch[k].add, [{ id: '@cy', name: 'cy' }])
+  assert.deepEqual(ch[k].once.map((x) => x.id), ['@bo', '@cy'])
+  assert.deepEqual(ch[k].night.map((x) => x.id), ['@ann'])
+  const plan = planSaves(dests, ch)
+  assert.equal(plan.length, 1)
+  const picks = withChanges(copies[0], plan[0].roots)['/scratch']
+  assert.deepEqual(picks.folders, ['@ann', '@bo', '@cy'])
+  assert.deepEqual(picks.once, ['@bo', '@cy'])
+  // only how often changed: still a save
+  const alone = changesFor(rows, {}, { bo: 'once' })
+  assert.equal(planSaves(dests, alone).length, 1)
+  // a copy whose gate doesn't know once: every night, whatever is asked
+  const old = [{ ...copies[0], once: false }]
+  const oldRows = folderRows(destinationsFor(row, old, []))
+  assert.equal(canOnce(oldRows[2], k), false)
+  assert.deepEqual(changesFor(oldRows, { cy: k }, { cy: 'once' })[k], { add: [{ id: '@cy', name: 'cy' }], drop: [] })
+})

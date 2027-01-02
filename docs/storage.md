@@ -444,10 +444,10 @@ hpc1:/home        0.8 TB            0.1 TB            5        no copy known
 
 Open a place for one line per person: the folders at the top of the place
 that are theirs, their size, what hasn't changed in a year, the last
-change, their last job, and whether nomad knows of a copy. **Move to…**
-on a line (for the PI and the lab's research assistants) puts that
-person's folders on a nightly NAS copy to the lab's own storage: see
-[Move to…](#move-to-1940).
+change, their last job, and whether nomad knows of a copy. **Save to
+NAS…** on a line (for the PI and the lab's research assistants; Move to…
+before 1.98.0) puts that person's folders on a NAS copy to the lab's own
+storage, every night or once: see [Save to NAS…](#save-to-nas-1940).
 
 **Your lab's storage** is the servers its `[console.labs.resources]` lists
 as a whole (`nomad lab add-nas`), one card each: its room ("2.0 TB free of
@@ -704,12 +704,40 @@ written down with who made it. Where the PI's choice can't be read whole
 (a machine didn't answer, or a copied folder holds too many entries to
 list), nothing is changed.
 
-### Move to… (1.94.0)
+### Save to NAS… (1.94.0)
 
-On **Data in shared places**, **Move to…** on a person's line lists that
-person's folders there, each with where it is copied each night and a
+On **Data in shared places**, **Save to NAS…** (called Move to… before
+1.98.0: nothing moves, the folders stay where they are) on a person's line
+lists that person's folders there, each with where it is copied and a
 **Goes to** choice (1.95.0): stays only here, or one of the lab's NAS that
-a copy reads that place onto. A lab with more than one NAS splits the
+a copy reads that place onto.
+
+It is on the **Members** page too (1.98.0): open a member, then one of
+their places under Storage, and **Save to NAS…** is at the top of it, for
+the lab's PI and its research assistants, on a shared place (a cluster's
+/scratch or /home, a shared home). The same panel, the same copies. And in
+My lab > Storage's list of members, under each member's places.
+
+**How often** (1.98.0), for each folder going to a NAS: **every night**
+(the copy on the NAS kept up to date, as before), or **once**: that night's
+copy takes it, and after a copy of it went well it is no longer updated.
+The NAS keeps what it copied; nothing is removed on the cluster or the NAS.
+For data nobody changes any more (someone who has left, a finished
+project). The folder says so: "copied once: the next night's copy takes
+it", then "copied once, 3 Jan; not updated since". To copy it again, set
+it to every night, or take it off and pick it once again.
+
+How the gate knows: the PI's choice file keeps, for each folder picked
+once, when it was picked (`"once": {ID: WHEN}` beside `"folders"`; a gate
+before 1.98.0 reads it as every night). Each night, before listing the
+folders to the NAS, the gate reads the NAS's reports it keeps
+(`~/.local/state/nomad-gate/backups/NAS/`): a folder picked once that a
+report kept after that time shows copied (rsync's exit 0, 23 or 24) is no
+longer listed, and `backup-send` refuses it. What it found is kept beside
+the reports (`once-done.json`), so it outlasts them. A copy that fails, or
+a night cut short, is tried again the next night (rsync picks up where it
+stopped). The NAS's report names each folder by its id (1.98.0); an older
+NAS script's report, by its name, counts too. A lab with more than one NAS splits the
 folders between them; the room each NAS would have left shows as you
 choose. **Copy tonight** saves it, and tonight's copies take them. They
 stay on the cluster too; nothing is removed. Where no copy is set up from
@@ -727,7 +755,7 @@ A copy picks the folders at the top of each copied folder: a person's
 folder under `/scratch/lab1` is picked whole. For a folder bigger than the
 room on any of the lab's NAS, staff copy that folder itself (`copies = {
 "/scratch/lab1/ann" = "/mnt/pool/ann" }`, `on` still the place the scans
-name): Move to… then offers the folders inside it, one by one, with their
+name): Save to NAS… then offers the folders inside it, one by one, with their
 sizes. A second copy to one NAS takes a name of its own and says which NAS
 it lands on (1.96.0): `[nas_backups.nas1-ann]` with `nas = "nas1"` (`nomad
 storage nas-backup nas1-ann --nas nas1 ...`), so the page counts it on
@@ -792,7 +820,7 @@ It writes `repeats.json` in `--out`, beside `scan.txt` (or `repeats_dir`
 in the source's `[[collectors.storage_use.sources]]`): counts for each top
 folder, which the `storage_use` collector takes into `storage_repeats`.
 My lab > Storage then says it on each person's line ("2.3 TB extra
-copies"), in the place's sentence, and in Move to…, with what sharing
+copies"), in the place's sentence, and in Save to NAS…, with what sharing
 their space would free where `--sharing` was given: research computing
 staff can share it, when the folder's owner agrees. Nothing is changed by
 the scan.
@@ -1157,9 +1185,9 @@ Three kinds of step, from the checks above:
    `logicalreferenced` and `usedbysnapshots` too). The folders share the
    room: what one would take is gone for the next, across steps. Each step
    lists its suggestions in What to do (1.97.3): whose, how big, which
-   device and into which of the lab's places there, with Move to… by each,
+   device and into which of the lab's places there, with Save to NAS… by each,
    opening with the suggested NAS set for every folder not going anywhere
-   yet (the reader can change any before saving). Move to…'s room line
+   yet (the reader can change any before saving). Save to NAS…'s room line
    counts the device's compression too ("it may fit"). The space there is
    freed only when someone removes it.
 

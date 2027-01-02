@@ -289,7 +289,7 @@ def folders_by_owner(conn, server: str, path: str) -> dict[str, dict]:
                                  "older2_bytes": 0, "newest": None, "ages": (a1, a2), "scanned_at": None,
                                  "complete": True, "denied": 0})
         r["tops"].append(top)
-        r.setdefault("top_bytes", {})[top] = size or 0   # each top's own size (1.94.0: Move to...)
+        r.setdefault("top_bytes", {})[top] = size or 0   # each top's own size (1.94.0: Save to NAS..., Move to... before 1.98.0)
         r["bytes"] += size or 0
         r["files"] += files or 0
         r["older1_bytes"] += o1 or 0

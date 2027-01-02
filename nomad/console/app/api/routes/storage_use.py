@@ -336,7 +336,7 @@ async def storage_lab_cleanup(caller: dict = Depends(require_user)):
         log.warning("storage_use lab cleanup: %s", e)
         return {"error": "The storage readings couldn't be read just now (the database is busy or being "
                          "rebuilt). Try again in a minute.", "rows": [], "places": []}
-    # Move to... (1.94.0): the PI or a research assistant, as themselves (not
+    # Save to NAS... (1.94.0; Move to... before 1.98.0): the PI or a research assistant, as themselves (not
     # someone viewing as them): the NAS copy's own route says where it can go.
     return dict(got, labs=names, can_move=not (caller.get("view_as_by") or caller.get("read_only")))
 

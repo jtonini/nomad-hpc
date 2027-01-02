@@ -468,12 +468,15 @@ def _room_steps(conn, out: dict, s: dict, frees: dict[str, int]) -> list[dict]:
             found.append(f"{size(x_all)} of these are extra copies of the same files: sharing them on {server} frees "
                          "room there, but a copy to a NAS takes their full size again.")
         todo = [
-            {"title": "Pick where each folder goes", "where": "Move to… by each suggestion above opens it with "
+            {"title": "Pick where each folder goes", "where": "Save to NAS… by each suggestion above opens it with "
              "NØMAÐ's suggestion set; you can change any folder's before saving. (It's also on this page under "
-             f"Data in shared places, {server}:{path}.)", "commands": [],
+             f"Data in shared places, {server}:{path}, and on the Members page, by each person's {server}:{path}.)",
+             "commands": [],
              "changes": "adds a nightly copy",
-             "note": "Goes to sets each folder's NAS. Move to… lists the nightly NAS copies set up for your lab: "
-                     "if the one you want isn't there, research computing sets it up first."},
+             "note": "Goes to sets each folder's NAS; How often, every night (the NAS copy kept up to date) or once "
+                     "(that night's copy, then left as it is: for data nobody changes any more). Save to NAS… lists "
+                     "the nightly NAS copies set up for your lab: if the one you want isn't there, research "
+                     "computing sets it up first."},
             {"title": "Let the nightly copy bring them over", "where": "This page shows each night's copy.",
              "commands": [], "changes": "adds files on the NAS",
              "note": "Many terabytes take several nights the first time; after that, only what changed."},

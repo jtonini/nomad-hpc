@@ -174,6 +174,31 @@ replaces their earlier one; an open one can be withdrawn in Settings >
 People. The person opens it, chooses a password of at least 12 characters,
 and signs in with their username like anyone else.
 
+## Finding anyone on the clusters (1.98.0)
+
+**Settings > People** lists who has signed in and whom nomad.toml names.
+Its search box, **Find anyone with an account on the clusters**, finds
+anyone NØMAÐ knows from the clusters by a part of their username: the
+groups it reads on each cluster (who has an account where each group
+lives), and the jobs (by the start of the name). Each person found shows
+the clusters they are on, the labs they lead, assist or are in, whether
+they have signed in yet, and their role: the one they have, or the one
+their first sign-in would give. From there:
+
+- **View as** (and **View as PI** for someone who leads a lab), as for
+  anyone listed;
+- a **role** before they sign in: kept in nomad.toml (`[console.roles]`),
+  so this needs a nomad.toml the Console can write; their first sign-in
+  then gives them that role.
+
+Someone whose only group is their own and who has never run a job isn't
+found: nothing NØMAÐ reads names them.
+
+**Admin > People** (People over time) lists those with finished jobs
+lately. Its **Find** box, for staff, also finds anyone on the clusters
+without one ("On the clusters, no finished jobs in the last 90 days"):
+opened, they show View as and a link to all their jobs.
+
 ## On the server: accounts that may only open the tunnel
 
 To let people open the Console without giving them a shell on its machine,

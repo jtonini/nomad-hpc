@@ -21,12 +21,12 @@ import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { changeTone, deviceWords, leftWords, notReached, placeTable, planRow, repeatWords, summary } from '@/lib/labCleanup'
-import { changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, preferValues, roomWords, startValue, withChanges } from '@/lib/moves'
+import { canOnce, changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, preferValues, roomWords, startMode, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
 import { InlineDetail } from '@/hooks/useWide'
-import { allOf, lastWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
+import { allOf, lastWords, onceWords, pickedWords, picksOf, samePicks, savedWords, statusWords, toggled } from '@/lib/nasCopies'
 import { fingerprintWords, groupWords, kindWords, moreWords, placeWords, seenWords, summaryWords } from '@/lib/storageCopies'
 
 export const PERIODS = [7, 30, 90]
@@ -406,7 +406,49 @@ function Bar({ p, binary, age, copy, className }) {
   )
 }
 
-function PathRow({ p, binary, quotas, age, open, toggle, folderUrl, copy }) {
+// Save to NAS… from a person's lines (1.98.0): on the Members page and in
+// My lab > Storage's members, for the lab's PI and research assistants, on
+// a shared place of theirs (the lab's data in shared places: the same line
+// as Data in shared places'). Nothing is asked until it is opened.
+function useSaveToNas(person) {
+  const { data } = useApi('/storage/lab/cleanup')
+  const [copies, setCopies] = useState(null)
+  const [asked, setAsked] = useState(false)
+  const askCopies = (again = false) => {
+    if (asked && !again) return
+    setAsked(true)
+    fetch('/api/storage/lab/nas-copies').then((r) => r.json()).then(setCopies).catch(() => setCopies({ copies: [] }))
+  }
+  if (!data?.can_move) return null
+  return {
+    rowFor: (p) => (data.rows || []).find((r) => !r.own && r.person === person && r.server === p.server && r.path === p.path) || null,
+    devices: data.devices || [],
+    copies,
+    askCopies,
+    onSaved: () => askCopies(true),
+  }
+}
+
+function PersonSave({ person, p, binary }) {
+  const ctx = useSaveToNas(person)
+  const [open, setOpen] = useState(false)
+  const row = ctx?.rowFor(p)
+  if (!row) return null
+  return (
+    <div className="mb-2">
+      {open ? (
+        <MoveTo row={row} devices={ctx.devices} copies={ctx.copies} binary={binary} onSaved={ctx.onSaved} onClose={() => setOpen(false)} />
+      ) : (
+        <button type="button" className="rounded border border-border px-2 py-0.5 text-xs hover:bg-accent"
+                onClick={() => { setOpen(true); ctx.askCopies() }}>
+          Save to NAS…
+        </button>
+      )}
+    </div>
+  )
+}
+
+function PathRow({ p, binary, quotas, age, open, toggle, folderUrl, copy, saveFor }) {
   const k = `${p.server}:${p.path}`
   const quiet = !p.change_bytes && !p.new
   return (
@@ -437,6 +479,7 @@ function PathRow({ p, binary, quotas, age, open, toggle, folderUrl, copy }) {
       {open === k && (
         <tr>
           <td colSpan={6} className="pb-3 pt-1 pl-5">
+            {saveFor && !copy && <PersonSave person={saveFor} p={p} binary={binary} />}
             <OwnerFolders binary={binary} url={folderUrl(p)} />
           </td>
         </tr>
@@ -445,7 +488,7 @@ function PathRow({ p, binary, quotas, age, open, toggle, folderUrl, copy }) {
   )
 }
 
-function PersonPaths({ person, binary, days, folderUrl }) {
+function PersonPaths({ person, binary, days, folderUrl, save = null }) {
   const [open, setOpen] = useState(null)
   const toggle = (k) => setOpen(open === k ? null : k)
   const sorted = sortLines(person.paths, days)
@@ -453,7 +496,7 @@ function PersonPaths({ person, binary, days, folderUrl }) {
   const cols = 5 + (quotas ? 1 : 0)
   const row = (p, copy) => (
     <PathRow key={`${p.server}:${p.path}`} p={p} binary={binary} quotas={quotas} age={age} copy={copy}
-             open={open} toggle={toggle} folderUrl={folderUrl} />
+             open={open} toggle={toggle} folderUrl={folderUrl} saveFor={save} />
   )
   return (
     <div className="space-y-2">
@@ -607,7 +650,7 @@ export function PersonStorage({ user, days = 30 }) {
         <Total bytes={person.total_bytes} copies={person.copies_bytes} binary={binary} />
         <Units binary={binary} setBinary={setBinary} />
       </div>
-      <PersonPaths person={person} binary={binary} days={d}
+      <PersonPaths person={person} binary={binary} days={d} save={user}
                    folderUrl={(p) => `/storage/lab/folders?${q({ user_name: user, server: p.server, path: p.path })}`} />
     </div>
   )
@@ -656,7 +699,7 @@ function MemberRows({ people, binary, days, open, toggle }) {
       {open === m.name && (
         <tr>
           <td colSpan={5} className="pb-3 pt-1 pl-5">
-            <PersonPaths person={m} binary={binary} days={days}
+            <PersonPaths person={m} binary={binary} days={days} save={m.name}
                          folderUrl={(p) => `/storage/lab/folders?${q({ user_name: m.name, server: p.server, path: p.path })}`} />
           </td>
         </tr>
@@ -738,7 +781,7 @@ export function LabStorage() {
 // have left, as the lab check says), whether NØMAÐ knows of a backup of it,
 // and the room on the lab's own storage. Read only.
 // My lab > Storage (nomad 1.94.0): the lab's data in shared places (the
-// clusters, shared homes), place by place, with "Move to…" for the PI and
+// clusters, shared homes), place by place, with "Save to NAS…" for the PI and
 // research assistants; and the lab's own storage devices, with their room and
 // the copies landing on them: never offered for cleaning.
 const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known' }
@@ -746,6 +789,8 @@ const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known'
 function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
   const dests = destinationsFor(row, copies?.copies, devices)
   const [values, setValues] = useState({})
+  // How often each folder is copied (1.98.0): once, or every night
+  const [modes, setModes] = useState({})
   // Opened from the plan (1.97.3): its suggested NAS set once the copies are known
   const [preset, setPreset] = useState(false)
   useEffect(() => {
@@ -776,7 +821,8 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
     const x = byKey[k]
     return x ? `${nasOf(x.copy)}${dests.filter((y) => nasOf(y.copy) === nasOf(x.copy)).length > 1 ? ` (${x.root})` : ''}` : k
   }
-  if (!said && rows.every((r) => r.offers.length === 1 && r.now.length)) {
+  const often = rows.some((r) => r.offers.some((o) => o.canOnce))
+  if (!said && !often && rows.every((r) => r.offers.length === 1 && r.now.length)) {
     const nas = [...new Set(dests.map((x) => nasOf(x.copy)))]
     return (
       <p className="py-2 text-xs text-muted-foreground">
@@ -786,7 +832,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
     )
   }
   const covered = coveredBy(rows, values)
-  const changes = changesFor(rows.filter((r) => !covered[r.name]), values)
+  const changes = changesFor(rows.filter((r) => !covered[r.name]), values, modes)
   const plan = planSaves(dests, changes)
   const going = goingTo(rows.filter((r) => !covered[r.name]), values, sizeOf)
   const rooms = Object.entries(going).map(([nas, bytes]) => {
@@ -810,7 +856,9 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
         const got = await choose({ site: p.copy.site, nas: p.copy.nas, lead: p.copy.lead, roots: withChanges(p.copy, p.roots, missed) })
         demo = demo || Boolean(got.demo)
         const n = Object.values(p.roots).reduce((k, c) => k + c.add.length, 0)
-        if (n) done.push(`${n} folder${n === 1 ? '' : 's'} to ${nasOf(p.copy)}`)
+        const once = Object.values(p.roots).reduce((k, c) => k + (c.once?.length || 0), 0)
+        if (n) done.push(`${n} folder${n === 1 ? '' : 's'} to ${nasOf(p.copy)}${once ? ` (${once === n ? (n === 1 ? 'once' : 'all once') : `${once} once`})` : ''}`)
+        else if (once) done.push(`${once} folder${once === 1 ? '' : 's'} on ${nasOf(p.copy)} once`)
       } catch (e) {
         bad.push(`${nasOf(p.copy)}: ${e.message}`)
         for (const c of Object.values(p.roots)) for (const x of c.add) missed.add(x.name)   // they stay where they are
@@ -818,7 +866,9 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
     }
     if (done.length || !bad.length) {
       const at = [...new Set(plan.map((p) => p.copy.at).filter(Boolean))]
+      const onceAny = plan.some((p) => Object.values(p.roots).some((c) => c.once?.length))
       setSaid(`Saved. ${at.length === 1 ? `Tonight's copy, at ${at[0]},` : "Tonight's copies"} take${at.length === 1 ? 's' : ''} ${done.join(' and ') || 'the change'}; ${done.length ? 'they stay' : 'everything stays'} on ${row.server} too.`
+        + (onceAny ? ' A folder copied once is copied that night, then no longer updated: the NAS keeps it.' : '')
         + (switching ? ' A NAS a folder left keeps the copy it has, no longer updated.' : '')
         + (demo ? ' (The demo keeps it until you leave.)' : ''))
       onSaved?.()
@@ -829,7 +879,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
   }
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
-      <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied each night. They stay here too.
+      <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied{often ? ', and how often: every night, or once' : ' each night'}. They stay here too.
         {dests.some((x) => x.copy.as === 'assistant') ? " You choose for your PI." : ''}</p>
       {prefer && preset && !said && (
         <p className="text-xs text-muted-foreground">NØMAÐ's plan suggests {prefer}: each folder not going anywhere yet is set to go there. Change any before saving.</p>
@@ -839,15 +889,22 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
       )}
       <div className="max-h-80 overflow-y-auto">
         <table className="w-full text-xs">
-          <thead className="text-muted-foreground"><tr><Head>Folder</Head><Head right>Size</Head><Head>Goes to</Head></tr></thead>
+          <thead className="text-muted-foreground"><tr><Head>Folder</Head><Head right>Size</Head><Head>Goes to</Head>
+            {often && <Head help="Every night: the copy on the NAS is kept up to date. Once: that night's copy takes it, then it is no longer updated (the NAS keeps it, and nothing is removed here).">How often</Head>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const start = startValue(r)
               const v = values[r.name] ?? start
               const size = sizeOf(r.entry)
+              const nowAt = r.now.length === 1 ? r.offers.find((o) => o.key === r.now[0]) : null
+              const onceNow = nowAt?.once ? onceWords({ once: nowAt.once, once_done: nowAt.onceDone }, fmtDay) : ''
+              const mode = modes[r.name] ?? startMode(r)
               return (
                 <tr key={r.name} className="border-t border-border/50">
-                  <td className="py-1 pr-3 font-mono">{r.name}</td>
+                  <td className="py-1 pr-3">
+                    <span className="font-mono">{r.name}</span>
+                    {onceNow && <div className="text-[12px] text-muted-foreground">{onceNow}</div>}
+                  </td>
                   <td className={NUM}>{size > 0 ? fmtSize(size, binary) : ''}</td>
                   <td className="py-1">
                     {covered[r.name] ? (
@@ -864,6 +921,18 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
                       </select>
                     )}
                   </td>
+                  {often && (
+                    <td className="py-1">
+                      {!covered[r.name] && canOnce(r, v) && (
+                        <select aria-label={`How often ${r.name} is copied`} value={mode} disabled={busy || Boolean(said)}
+                                onChange={(ev) => setModes({ ...modes, [r.name]: ev.target.value })}
+                                className="rounded border border-border bg-background px-1 py-0.5">
+                          <option value="night">Every night</option>
+                          <option value="once">Once</option>
+                        </select>
+                      )}
+                    </td>
+                  )}
                 </tr>
               )
             })}
@@ -940,7 +1009,7 @@ function PersonLines({ rows, binary, canMove, devices, copies, askCopies, onSave
                   <td className="py-1 text-right">
                     <button type="button" className="whitespace-nowrap text-brand-400 hover:underline"
                             aria-expanded={moving === key} onClick={() => { setMoving(moving === key ? null : key); askCopies() }}>
-                      Move to…
+                      Save to NAS…
                     </button>
                   </td>
                 )}
@@ -1034,7 +1103,7 @@ export function LabCleanup() {
                      page={{ rows: data.rows || [], devices, copies, binary, canMove, askCopies: () => askCopies(), onSaved: () => askCopies(true) }} />
       )}
       <Section title="Data in shared places" extra={<Units binary={binary} setBinary={setBinary} />}
-               help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Move to… copies someone's folders to your lab's own storage (it stays here too). Nothing here removes a file.">
+               help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Save to NAS… copies someone's folders to your lab's own storage, every night or once (they stay here too). Nothing here removes a file.">
         {loading && !data && <Loading />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {data?.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
@@ -1189,7 +1258,7 @@ function StoragePlan({ plan, page }) {
 }
 
 // A room step's suggestions (1.97.3): each big folder, where NØMAÐ suggests
-// it goes (and into which of the lab's places there), and Move to… opened
+// it goes (and into which of the lab's places there), and Save to NAS… opened
 // with that set, where the reader may move it.
 function PlanSuggests({ step, page }) {
   const [moving, setMoving] = useState(null)
@@ -1219,7 +1288,7 @@ function PlanSuggests({ step, page }) {
                       {x.nas && line && (
                         <button type="button" className="whitespace-nowrap text-brand-400 hover:underline" aria-expanded={moving === key}
                                 onClick={() => { setMoving(moving === key ? null : key); page.askCopies() }}>
-                          Move to…
+                          Save to NAS…
                         </button>
                       )}
                     </td>
@@ -1386,6 +1455,7 @@ function NasCopy({ copy, onSaved }) {
                       <td className="py-1 pr-3">{f.owner}</td>
                       <td className={cn('py-1 text-xs', f.last && !f.last.ok ? 'text-destructive' : 'text-muted-foreground')}>
                         {lastWords(f.last, fmtWhen)}
+                        {f.once && on.has(f.id) && <div className="text-muted-foreground">{onceWords(f, fmtDay)}</div>}
                       </td>
                     </tr>
                   ))}
@@ -1428,7 +1498,7 @@ export function LabNasCopies() {
       {loading && !data && <Loading />}
       {error && <p className="text-sm text-destructive">{error}</p>}
       {(data?.copies || []).map((c) => (
-        // keyed by what is chosen too: a choice saved elsewhere (Move to...) shows here as saved
+        // keyed by what is chosen too: a choice saved elsewhere (Save to NAS...) shows here as saved
         <NasCopy key={`${c.site}|${c.nas}|${JSON.stringify(picksOf(c))}`} copy={c} onSaved={() => { refetch(); window.dispatchEvent(new Event('nomad:nas-copies-picked')) }} />
       ))}
       {(data?.problems || []).length > 0 && (

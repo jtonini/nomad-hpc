@@ -503,6 +503,7 @@ def cmd_run(a):
                 one.pop("_denied", None)
                 kind = "files" if e["id"] == "@files" else "dir"
                 one.update(root=root, entry=e.get("name") if kind == "dir" else None, kind=kind,
+                           id=e.get("id") if kind == "dir" else None,
                            owner=e.get("owner"), owner_uid=e.get("uid"), **{"as": as_})
                 report["copies"].append(one)
                 if one["rc"] in (0, 23, 24):

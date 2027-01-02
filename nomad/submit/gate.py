@@ -908,6 +908,15 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
             return answer({"ok": False, "maybe": True, "error": why + " (it may have been submitted; check the "
                            "jobs before sending it again)"}, 4)
         return refuse(why, 4)
+    if op == "nas-folders" and doc.get("ok"):
+        # folders picked once (1.98.0): when a copy of each went well, from the NAS's reports kept here
+        from nomad.submit import gate_backup
+        entries = [e for e in doc.get("entries") or [] if isinstance(e, dict)]
+        once = {e["id"]: e["once"] for e in entries if e.get("once")}
+        done = gate_backup.once_done(got["--nas"], got["--root"], once) if once else {}
+        for e in entries:
+            if e.get("id") in done:
+                e["once_done"] = done[e["id"]]
     job = doc.get("job")
     done = f" -> job {job}" if op in ("submit", "again") and isinstance(job, str) and _JOB.fullmatch(job) else ""
     if op == "start" and doc.get("ok"):

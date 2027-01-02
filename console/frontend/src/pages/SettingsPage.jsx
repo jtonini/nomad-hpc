@@ -118,6 +118,24 @@ function People() {
   const [saved, setSaved] = useState(null)
   const [busy, setBusy] = useState(null)
   const me = currentUser()?.username
+  // 1.98.0: anyone with an account on the clusters, by their username
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState(null)
+  const [asked, setAsked] = useState(0)
+  const needle = q.trim().toLowerCase()
+  const searching = needle.length >= 2
+  useEffect(() => {
+    if (!searching) { setFound(null); return undefined }
+    let live = true
+    setFound(null)
+    const t = setTimeout(() => {
+      fetch(`/api/auth/users/search?q=${encodeURIComponent(needle)}`)
+        .then((r) => r.json().then((d) => (r.ok ? d : Promise.reject(new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`)))))
+        .then((d) => { if (live) setFound({ people: d.people || [], more: Boolean(d.more), q: d.q || needle }) })
+        .catch((e) => { if (live) setFound({ error: e.message }) })
+    }, 250)
+    return () => { live = false; clearTimeout(t) }
+  }, [needle, searching, asked])
   const load = () => fetch('/api/auth/users')
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
     .then((d) => {
@@ -147,12 +165,96 @@ function People() {
         : `${name} is ${d.role === 'admin' || d.role === 'operator' ? `an ${d.role}` : 'a viewer'}: saved in the Console's own records.`)
       setError(null)
       await load()
+      if (searching) setAsked((n) => n + 1)
     } catch (e) {
       setError(e.message)
     } finally {
       setBusy(null)
     }
   }
+
+  // One table for everyone listed, or for those the search found (with the
+  // clusters they are on, and the labs they are in).
+  const table = (list, search) => (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-xs text-muted-foreground border-b border-border">
+          <th className="text-left font-medium py-2">{cap(w.username)}</th>
+          <th className="text-left font-medium py-2">Role</th>
+          <th className="text-left font-medium py-2">{search ? 'Labs' : 'PI of'}</th>
+          {search && <th className="text-left font-medium py-2">Clusters</th>}
+          <th className="text-left font-medium py-2">Signs in with</th>
+          <th className="py-2"><span className="sr-only">View as</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((u) => {
+          // a role for someone who hasn't signed in goes into nomad.toml, so it needs one that reads
+          const locked = busy === u.username || (Boolean(file.error) && u.source !== 'local')
+            || (u.signed_in === false && !file.path)
+          const labs = [...(u.labs || []).map((l) => (search ? `${l} (PI)` : l)),
+            ...(u.assists || []).map((l) => `${l} (research assistant)`),
+            ...(search ? (u.member_of || []).filter((l) => !(u.labs || []).includes(l) && !(u.assists || []).includes(l)) : [])]
+          return (
+            <tr key={u.username} className="border-b border-border last:border-0">
+              <td className="py-2 font-medium">
+                {u.username}{u.username === me && <span className="text-xs text-muted-foreground"> (you)</span>}
+                {u.signed_in === false && <div className="text-xs font-normal text-muted-foreground">hasn't signed in yet</div>}
+                {u.no_account && <div className="text-xs font-normal text-amber-700 dark:text-amber-300">in a group, but no account where it lives</div>}
+              </td>
+              <td className="py-2">
+                <select
+                  value={u.role}
+                  disabled={locked}
+                  onChange={(e) => change(u.username, e.target.value)}
+                  aria-label={`Role of ${u.username}`}
+                  title={u.signed_in === false && !file.path ? 'No nomad.toml to keep it in: they get the usual role at their first sign-in' : undefined}
+                  className="rounded border border-border bg-background px-2 py-1 text-xs"
+                >
+                  {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+                {u.role_from === 'nomad.toml' && (
+                  <span className="ml-1.5 text-[12px] text-muted-foreground" title="Set in nomad.toml's [console.roles]">nomad.toml</span>
+                )}
+                {u.role_from === 'first sign-in' && (
+                  <span className="ml-1.5 text-[12px] text-muted-foreground" title="What their first sign-in would give them, unless the Console is set otherwise">at first sign-in</span>
+                )}
+              </td>
+              <td className="py-2 text-xs text-muted-foreground">{labs.join(', ') || '\u2014'}</td>
+              {search && <td className="py-2 text-xs text-muted-foreground">{(u.clusters || []).join(', ') || '\u2014'}</td>}
+              <td className="py-2 text-xs text-muted-foreground">
+                {u.signed_in === false ? '\u2014' : u.source === 'local' ? 'Console password' : u.source === 'demo' ? 'The demo' : 'University account'}
+              </td>
+              <td className="py-2 text-right whitespace-nowrap">
+                {/* See what they see (fix 57): not an administrator, who sees everything;
+                    someone who hasn't signed in yet too (fix 60; 1.98.0: anyone the search
+                    finds). A PI opens on their lab. An operator or administrator who leads
+                    a lab is also seen as its PI (fix 67). */}
+                {u.username !== me && u.role !== 'admin' && (
+                  <button type="button"
+                    onClick={() => startViewAs(u.username, (u.labs || []).length ? '/lab?tab=members' : '/home')
+                      .catch((e) => setError(e.message))}
+                    className="rounded border border-border px-2 py-0.5 text-xs hover:bg-accent"
+                    aria-label={`View as ${u.username}`}>
+                    View as
+                  </button>
+                )}
+                {u.username !== me && u.role !== 'viewer' && (u.labs || []).length > 0 && (
+                  <button type="button"
+                    onClick={() => startViewAs(u.username, '/lab?tab=members', { asPi: true }).catch((e) => setError(e.message))}
+                    className="ml-1 rounded border border-border px-2 py-0.5 text-xs hover:bg-accent"
+                    title={`As the PI of ${u.labs.join(', ')}, read only`}
+                    aria-label={`View as ${u.username}, as PI`}>
+                    View as PI
+                  </button>
+                )}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
 
   return (
     <div className="rounded-lg border border-border bg-card p-6 space-y-4">
@@ -189,76 +291,30 @@ function People() {
       {file.note && <p className="text-xs text-amber-600 dark:text-amber-400">{file.note}.</p>}
       {saved && <p className="text-xs text-emerald-700 dark:text-emerald-400" role="status">{saved}</p>}
       {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
-      {!people ? (
+      {/* 1.98.0: anyone with an account on the clusters, found by their username */}
+      <div className="space-y-1">
+        <label className="block text-xs font-medium" htmlFor="people-search">Find anyone with an account on the clusters</label>
+        <input id="people-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={64}
+               placeholder={`${cap(w.username)}, or part of one`}
+               className="w-full max-w-sm rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        <p className="text-[12px] text-muted-foreground">
+          From the groups NØMAÐ reads on each cluster and the jobs: see what they see (View as), or give them a role
+          before they sign in. Someone in no group but their own who has never run a job isn't found.
+        </p>
+      </div>
+      {searching ? (
+        found?.error ? <p className="text-xs text-destructive" role="alert">{found.error}</p>
+          : !found ? <p className="text-xs text-muted-foreground">Looking…</p>
+          : !found.people.length ? <p className="text-xs text-muted-foreground">No one on the clusters, or here, whose {w.username} holds “{found.q}”.</p>
+          : (
+            <>
+              {table(found.people, true)}
+              {found.more && <p className="text-[12px] text-muted-foreground">Only the first {found.people.length}: type more of the {w.username}.</p>}
+            </>
+          )
+      ) : !people ? (
         !error && <p className="text-xs text-muted-foreground">Loading…</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-xs text-muted-foreground border-b border-border">
-              <th className="text-left font-medium py-2">{cap(w.username)}</th>
-              <th className="text-left font-medium py-2">Role</th>
-              <th className="text-left font-medium py-2">PI of</th>
-              <th className="text-left font-medium py-2">Signs in with</th>
-              <th className="py-2"><span className="sr-only">View as</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {people.map((u) => (
-              <tr key={u.username} className="border-b border-border last:border-0">
-                <td className="py-2 font-medium">
-                  {u.username}{u.username === me && <span className="text-xs text-muted-foreground"> (you)</span>}
-                  {u.signed_in === false && <div className="text-xs font-normal text-muted-foreground">hasn't signed in yet</div>}
-                </td>
-                <td className="py-2">
-                  <select
-                    value={u.role}
-                    disabled={busy === u.username || (Boolean(file.error) && u.source !== 'local')}
-                    onChange={(e) => change(u.username, e.target.value)}
-                    aria-label={`Role of ${u.username}`}
-                    className="rounded border border-border bg-background px-2 py-1 text-xs"
-                  >
-                    {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                  {u.role_from === 'nomad.toml' && (
-                    <span className="ml-1.5 text-[12px] text-muted-foreground" title="Set in nomad.toml's [console.roles]">nomad.toml</span>
-                  )}
-                </td>
-                <td className="py-2 text-xs text-muted-foreground">
-                  {[...(u.labs || []), ...(u.assists || []).map((l) => `${l} (research assistant)`)].join(', ') || '\u2014'}
-                </td>
-                <td className="py-2 text-xs text-muted-foreground">
-                  {u.signed_in === false ? '\u2014' : u.source === 'local' ? 'Console password' : u.source === 'demo' ? 'The demo' : 'University account'}
-                </td>
-                <td className="py-2 text-right">
-                  {/* See what they see (fix 57): not an administrator, who sees everything;
-                      someone nomad.toml names who hasn't signed in yet too (fix 60). A PI
-                      opens on their lab. */}
-                  {/* An operator or administrator who leads a lab is also seen
-                      as its PI (fix 67); a viewer who leads one, as before. */}
-                  {u.username !== me && u.role !== 'admin' && (
-                    <button type="button"
-                      onClick={() => startViewAs(u.username, (u.labs || []).length ? '/lab?tab=members' : '/home')
-                        .catch((e) => setError(e.message))}
-                      className="rounded border border-border px-2 py-0.5 text-xs hover:bg-accent"
-                      aria-label={`View as ${u.username}`}>
-                      View as
-                    </button>
-                  )}
-                  {u.username !== me && u.role !== 'viewer' && (u.labs || []).length > 0 && (
-                    <button type="button"
-                      onClick={() => startViewAs(u.username, '/lab?tab=members', { asPi: true }).catch((e) => setError(e.message))}
-                      className="ml-1 rounded border border-border px-2 py-0.5 text-xs hover:bg-accent"
-                      title={`As the PI of ${u.labs.join(', ')}, read only`}
-                      aria-label={`View as ${u.username}, as PI`}>
-                      View as PI
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      ) : table(people, false)}
       <Invites onChanged={load} />
     </div>
   )

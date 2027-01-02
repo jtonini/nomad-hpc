@@ -854,6 +854,157 @@ async def list_users(user: dict = Depends(get_current_user)):
             "roles_kept": bool(err and acc is not None), "roles_note": roles.note()}
 
 
+# ── anyone with an account on the clusters (1.98.0) ─────────────────────────
+
+_SEARCH = re.compile(r"[a-z0-9_.$-]{2,64}")
+SEARCH_LIMIT = 40
+
+
+def _like(s: str) -> str:
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _cluster_people(needle: str, limit: int = SEARCH_LIMIT) -> tuple[dict, bool]:
+    """({name: {"clusters": set, "groups": set, "account": bool}}, more):
+    the people the combined database knows whose username holds ``needle``
+    (lower case): the groups data, any part of the name (who has an account
+    where each group lives; "account" False when the groups list them
+    without one anywhere); the jobs, by its start (the clusters each ran on)."""
+    import sqlite3
+    from nomad.console.app.services.database import get_combined_db_path
+    path = get_combined_db_path()
+    out: dict = {}
+    if not path or not os.path.exists(str(path)):
+        return out, False
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return out, False
+    more = False
+    try:
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(group_membership)")}
+            acct = "has_account" if "has_account" in cols else "NULL"
+            rows = conn.execute(
+                f"SELECT username, group_name, cluster, {acct} FROM group_membership "
+                "WHERE lower(username) LIKE ? ESCAPE '\\' ORDER BY username LIMIT 5000",
+                (f"%{_like(needle)}%",)).fetchall()
+        except sqlite3.Error:
+            rows = []
+        for name, group, cluster, has in rows:
+            if not isinstance(name, str) or not _LOGIN_NAME.match(name):
+                continue
+            p = out.setdefault(name.lower(), {"clusters": set(), "groups": set(), "account": False, "seen": False})
+            p["seen"] = True
+            if has != 0:
+                p["account"] = True
+                if cluster:
+                    p["clusters"].add(str(cluster))
+            if group:
+                p["groups"].add(str(group))
+        try:
+            jcols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+            site = "source_site" if "source_site" in jcols else ("cluster" if "cluster" in jcols else "NULL")
+            # by the start of the name, as Slurm writes it (lower case): the index finds it
+            jobs = conn.execute(f"SELECT DISTINCT user_name, {site} FROM jobs WHERE user_name >= ? AND user_name < ? "
+                                "LIMIT 2000", (needle, needle + "\U0010ffff")).fetchall()
+        except sqlite3.Error:
+            jobs = []
+        for name, cluster in jobs:
+            if not isinstance(name, str) or not _LOGIN_NAME.match(name):
+                continue
+            p = out.setdefault(name.lower(), {"clusters": set(), "groups": set(), "account": True, "seen": False})
+            p["account"] = p["account"] or not p["seen"]
+            if cluster:
+                p["clusters"].add(str(cluster))
+        if len(out) > limit:
+            more = True
+    finally:
+        conn.close()
+    return out, more
+
+
+def _lab_groups_of(groups_by_person: dict) -> dict:
+    """{name: [the labs among their groups, as each lab is shown]} by nomad's rules."""
+    from nomad.config.access import access_from, members_lookup
+    from nomad.console.app.services.access import _nomad_config
+    import sqlite3
+    from nomad.console.app.services.database import get_combined_db_path
+    try:
+        acc = access_from(_nomad_config(), log=False)
+    except Exception:                          # noqa: BLE001 -- an unreadable nomad.toml: no labs
+        return {}
+    members_of = None
+    conn = None
+    path = get_combined_db_path()
+    try:
+        if path and os.path.exists(str(path)):
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            _exists, members_of = members_lookup(conn)
+        out = {}
+        for name, groups in groups_by_person.items():
+            labs = []
+            for g in sorted(groups):
+                try:
+                    if acc.is_lab(g, members_of) and (members_of is None or name in
+                                                      {str(u).lower() for u in members_of(g)}):
+                        labs.append(acc.lab_names.get(g) or g)
+                except Exception:              # noqa: BLE001
+                    continue
+            out[name] = labs
+        return out
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+@router.get("/users/search")
+async def search_users(q: str = "", user: dict = Depends(get_current_user)):
+    """Anyone nomad knows from the clusters, by their username (1.98.0,
+    admin only): the groups data (who has an account where each group
+    lives) and the jobs, with the people who have signed in here and those
+    nomad.toml names. Each with the clusters they are on, the labs they are
+    in, lead or assist, and their role: the one they have, or the one their
+    first sign-in would give. For People: View as, and a role set before
+    they sign in."""
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    needle = (q or "").strip().lower()
+    if not _SEARCH.fullmatch(needle):
+        return {"people": [], "q": needle[:64], "short": True}
+    from starlette.concurrency import run_in_threadpool
+    from nomad.console.app.services import roles
+    from nomad.console.app.services.access import labs_led
+    found, more = await run_in_threadpool(_cluster_people, needle)
+    users = _load_users()
+    named = roles.named()
+    by_lower = {k.lower(): k for k in users}
+    for k in list(by_lower) + list(named):
+        if needle in k and k not in found:
+            found[k] = {"clusters": set(), "groups": set(), "account": None, "seen": False}
+    names = sorted(found, key=lambda n: (n != needle, not n.startswith(needle), n))
+    more = more or len(names) > SEARCH_LIMIT
+    names = names[:SEARCH_LIMIT]
+    led = await labs_led(set(names))
+    member = await run_in_threadpool(_lab_groups_of, {n: found[n]["groups"] for n in names})
+    out = []
+    for n in names:
+        rec_name = by_lower.get(n)
+        info = users.get(rec_name) if rec_name else None
+        if info is not None:
+            role, where = roles.effective(rec_name, info)
+            source = info.get("source") or ("local" if info.get("password_hash") else "directory")
+        else:
+            role, where = (named[n], "nomad.toml") if n in named else ("viewer", "first sign-in")
+            source = None
+        out.append({"username": rec_name or n, "signed_in": info is not None, "role": role, "role_from": where,
+                    "source": source, "clusters": sorted(found[n]["clusters"]),
+                    "no_account": found[n]["account"] is False,
+                    "labs": (led.get(n) or {}).get("leads", []), "assists": (led.get(n) or {}).get("assists", []),
+                    "member_of": member.get(n, [])})
+    return {"people": out, "q": needle, "more": more}
+
+
 # One role change at a time (in this process): the last-admin check and both
 # writes happen together, so two administrators demoting each other at once
 # can't leave nobody.
@@ -889,14 +1040,25 @@ async def update_user(username: str, req: UpdateUserRequest,
         record = users.get(username)
         named = roles.named()
         key = username.lower()
+        unseen = False
         if record is None and key not in named:
-            raise HTTPException(status_code=404, detail="User not found")
+            # Someone with an account on the clusters who hasn't signed in
+            # yet (1.98.0, found with People's search): a role for their
+            # first sign-in, kept in nomad.toml alone.
+            if not await run_in_threadpool(_known_person, key):
+                raise HTTPException(status_code=404, detail="User not found")
+            unseen = True
+            username = key
         if record is not None:
             old_role, _where = roles.effective(username, record)
         else:
-            old_role = named[key]
+            old_role = named.get(key, "viewer")
         path, _acc, err = roles.file_access()
         in_file = path is not None and not roles.is_local(record)
+        if unseen and path is None:
+            raise HTTPException(status_code=409, detail=(
+                f"{username} hasn't signed in yet, and there is no nomad.toml to keep a role for them in: "
+                "they get the Console's usual role at their first sign-in; change it then."))
         if err and in_file:
             raise HTTPException(status_code=409, detail=f"{err}. Fix it first (nomad config check); "
                                                         "nothing changed.")
