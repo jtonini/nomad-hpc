@@ -116,6 +116,10 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_log", lambda m: None)
     monkeypatch.setattr(G, "_uid", lambda: os.getuid())
     monkeypatch.setattr(GB, "_lead_uid", lambda lead: os.getuid())
+    # whose account a folder's owner is: none unless a test says so (the folders here are owned by
+    # whoever runs the tests: root in one place, a person's account in another)
+    owners = {}
+    monkeypatch.setattr(GB, "_person_or_none", lambda owner: owners.get(owner))
     calls = []
 
     def run_(argv, **kw):
@@ -136,7 +140,7 @@ def lab(tmp_path, monkeypatch):
     # the lead's choice: ann's folder is on the copy, bo's isn't
     GB.choose(["--nas", "nas1", "--roots", str(root)],
               json.dumps({"roots": {str(root): {"files": False, "folders": [GB.token_of("ann")]}}}))
-    return types.SimpleNamespace(root=str(root), run_=run_, calls=calls, me=me)
+    return types.SimpleNamespace(root=str(root), run_=run_, calls=calls, me=me, owners=owners)
 
 
 def _copied(lab, began: float, report_at: float, rc=0, unreadable=0, name="ann"):
@@ -190,6 +194,19 @@ def test_a_folder_is_set_aside_only_when_its_copy_checks_out(lab):
     assert (Path(lab.root) / "ann" / "data.txt").read_text() == "ann"
     with pytest.raises(G.Refused, match="no folder set aside"):
         serve_(lab, "put-back")
+
+
+def test_it_is_set_aside_as_its_owner_where_they_have_an_account(lab):
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    lab.owners[me.pw_name] = me                 # the folders are this account's: as if it were a person's
+    t = time.time()
+    _copied(lab, began=t + 1000, report_at=t + 2000)
+    rec = serve_(lab, "set-aside", now=t + 3000)["record"]
+    assert rec["by"] == me.pw_name and rec["owner"] == me.pw_name and rec["lead"] == "pi1"
+    walked = [a for a in lab.calls if a[-1] != "run" and "run" in a and a[a.index("run") + 1] in ("newest", "set-aside-dir")]
+    assert walked and all(a[a.index("-u") + 1] == me.pw_name for a in walked)    # looked through and renamed as them
+    assert serve_(lab, "put-back")["record"]["state"] == "put back"
 
 
 def test_its_days_up_it_is_emptied_and_never_anything_else(lab):
