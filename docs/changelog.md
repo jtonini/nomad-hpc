@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.98.1 (January 2027)
+
+- **The storage collector keeps how it logged in to each server** with each
+  report, as 1.97.3 meant to (it kept none): the plan's older-copy steps
+  then say where to run them and as whom.
+- **One repeats scan at a time on a folder**: a scan started while another
+  still writes to the same `--out` says so and stops; the other goes on.
+
 ## v1.98.0 (January 2027)
 
 - **A PI saves a lab member's folders to the lab's NAS from the Members

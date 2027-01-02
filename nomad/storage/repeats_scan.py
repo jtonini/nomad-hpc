@@ -45,6 +45,7 @@ what it would share. It runs as the folder's owner, at the lowest priority.
 Standard library only, Python 3.6 or later (a storage server's own Python).
 """
 import argparse
+import fcntl
 import grp
 import hashlib
 import json
@@ -470,6 +471,22 @@ def _shares(sharing, place):
 def scan(args):
     started = time.strftime("%Y-%m-%dT%H:%M:%S")
     store = _private(os.path.join(args.out, ".repeats"))
+    # One scan at a time writes to an --out (1.98.1): a weekly run that comes
+    # while the last one still reads stops, and that one goes on.
+    lock = open(os.path.join(store, "scan.lock"), "a")
+    try:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        print(f"nomad-repeats: another scan is writing to {args.out}: this one stops (that one goes on)")
+        return 0
+    try:
+        return _scan(args, started, store)
+    finally:
+        lock.close()
+
+
+def _scan(args, started, store):
     spec = ",".join(x for x in [args.people or "", _people_file(args.people_file)] if x)
     uids = people_uids(spec) if spec else set()
     if (spec or args.people is not None or args.people_file) and not uids:    # an empty list is no one, not everyone

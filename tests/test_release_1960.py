@@ -61,6 +61,22 @@ def test_the_scan_counts_repeats_within_a_folder_and_reads_only_what_changed(tmp
     assert t3["extra_files"] == 1 and 0 < t3["read_bytes"] <= 2 * (3 << 20) + (1 << 20)
 
 
+def test_a_second_scan_on_the_same_out_stops_while_one_runs(tmp_path, capsys):
+    import fcntl
+    (tmp_path / "place" / "ann").mkdir(parents=True)
+    out = tmp_path / "out"
+    (out / ".repeats").mkdir(parents=True)
+    held = open(out / ".repeats" / "scan.lock", "a")
+    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)            # a scan running (1.98.1)
+    try:
+        assert R.main(["scan", "--place", str(tmp_path / "place"), "--out", str(out), "--min-uid", "0"]) == 0
+        assert "another scan is writing" in capsys.readouterr().out and not (out / "repeats.json").exists()
+    finally:
+        held.close()
+    assert R.main(["scan", "--place", str(tmp_path / "place"), "--out", str(out), "--min-uid", "0"]) == 0
+    assert (out / "repeats.json").exists()
+
+
 def test_an_empty_list_of_people_reads_no_one(tmp_path):
     (tmp_path / "place" / "ann").mkdir(parents=True)
     empty = tmp_path / "labs.txt"

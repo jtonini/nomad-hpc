@@ -652,6 +652,8 @@ class StorageUseCollector(BaseCollector):
                     continue                     # stored already
                 records.append({"type": "storage_report", "server": server, "read_at": now,
                                 "report": rep, "copy_of": src.get("copy_of"),
+                                # 1.98.1: where it was read from and as whom, for reached_as (1.97.3 kept none)
+                                "host": src.get("host"), "ssh_user": src.get("ssh_user"),
                                 "same_accounts": src.get("same_accounts", False),
                                 "names": src.get("names"), "account_floor": src.get("account_floor"),
                                 "copies": src.get("copies") or {}})

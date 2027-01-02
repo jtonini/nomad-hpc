@@ -798,7 +798,15 @@ python3 nomad-repeats.py scan --place /scratch --out /var/lib/nomad-storage \
 
 - It only reads, at the lowest priority (nice 19, ionice idle), as each
   folder's owner (as root, or through `sudo -u` from an account that may
-  act as them), and keeps every file's access time.
+  act as them), and keeps every file's access time. At the disk's idle
+  priority it reads only when nothing else does: on a busy cluster's
+  /scratch, a folder of tens of TB can take days.
+- One scan at a time writes to an `--out` (1.98.1): one started while
+  another still writes there says so and stops; the other goes on. A
+  weekly crontab line can also skip its week while one still reads:
+  `! pgrep -u "$(id -u)" -f '^[^ ]*python[^ ]* .*nomad-repeats[.]py scan' >/dev/null && …`
+  (the pattern reads the command line from its start, so that it doesn't
+  find the shell cron starts for the line).
 - Two files are repeats when every byte is the same: files are grouped by
   size, the first MiB of each same-sized file is read, and those still
   alike are read whole (SHA-256). A file with several names (hard links) is

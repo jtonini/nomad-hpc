@@ -619,11 +619,14 @@ def test_the_collector_reads_over_ssh(tmp_path, monkeypatch):
     (bindir / "ssh").chmod(0o755)
     monkeypatch.setattr(su, "find_tool", lambda name: str(bindir / name))
     db = tmp_path / "site.db"
-    c = su.StorageUseCollector({"sources": [{"server": "fs1", "host": "fs1", "dir": str(out)}]}, db)
+    c = su.StorageUseCollector({"sources": [{"server": "fs1", "host": "fs1", "ssh_user": "root", "dir": str(out)}]}, db)
     data = c.collect()
     assert any(d["type"] == "storage_report" for d in data)
     c.store(data)
-    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM storage_paths").fetchone()[0] == 1
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT COUNT(*) FROM storage_paths").fetchone()[0] == 1
+    # 1.98.1: how it logged in is kept with the report (the plan's by-hand steps say it)
+    assert conn.execute("SELECT reached_as FROM storage_reports").fetchone()[0] == "root@fs1"
 
 
 def test_sources_that_would_be_read_otherwise_are_left_out():
