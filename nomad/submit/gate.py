@@ -168,13 +168,15 @@ _UPID = re.compile(r"[0-9a-f]{16,32}")
 _RID = re.compile(r"r[0-9a-f]{10}")                                                               # 1.67.0
 _NAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")                                             # 1.88.0
 _TOK = re.compile(r"@[0-9a-f]{24}")                                          # a copied folder's id (1.99.0)
+_SNAP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")                       # a NAS snapshot's name (1.100.0)
 _KIND_WORDS = {"parts": "a list of up to 12 partitions, comma between,", "vid": "a version id",
                "kit": "a practice kit's name", "bytes": "a number of bytes",
                "upid": "an upload's id (16 to 32 of 0-9 a-f)", "rid": "a job's id on a machine",
-               "nas": "a NAS copy's name", "tok": "a folder's id (@ and 24 of 0-9 a-f)"}
+               "nas": "a NAS copy's name", "tok": "an id (@ and 24 of 0-9 a-f)",
+               "snap": "a snapshot's name", "who": "a user name"}
 _CHECK = {"job": _JOB, "int": _INT, "mem": _MEM, "time": _TIME, "partition": _PARTITION,
           "path": _PATH, "sha": _SHA, "vid": _VID, "parts": _PARTS, "kit": _KIT, "bytes": _BYTES,
-          "upid": _UPID, "rid": _RID, "nas": _NAS, "tok": _TOK}
+          "upid": _UPID, "rid": _RID, "nas": _NAS, "tok": _TOK, "snap": _SNAP, "who": _NAME}
 
 _CHOICES = {"--cpus": "int", "--mem": "mem", "--time": "time", "--gpus": "int",
             "--partition": "partition", "--keep": "flag", "--localscratch": "flag",
@@ -239,6 +241,13 @@ OPS = {
     "put-back": {"--nas": "nas", "--root": "path", "--entry": "tok"},
     "empty-now": {"--nas": "nas", "--root": "path", "--entry": "tok"},
     "set-asides": {"--nas": "nas"},
+    # Bring it back (1.100.0; serve --edit): what the NAS holds of a copied folder (from its reports),
+    # a folder of it asked back (from the newest copy, or a snapshot), into a new folder beside where it
+    # was, written as its owner when the NAS next looks; the lead's asked ones; one still waiting called off.
+    "nas-held": {"--nas": "nas", "--root": "path"},
+    "bring-back": {"--nas": "nas", "--root": "path", "--entry": "tok", "--snapshot": "snap", "--by": "who"},
+    "bring-backs": {"--nas": "nas"},
+    "bring-back-cancel": {"--nas": "nas", "--id": "tok"},
 }
 REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], "job": ["--job"],
             "cancel": ["--job"], "ls": ["--dir"], "show": ["--script"],
@@ -249,7 +258,9 @@ REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], 
             "tree": ["--dir"], "start": ["--cpus", "--mem", "--time"], "run": ["--run"], "stop": ["--run"],
             "nas-folders": ["--nas", "--root"], "nas-choose": ["--nas", "--body-sha256"],
             "set-aside": ["--nas", "--root", "--entry"], "put-back": ["--nas", "--root", "--entry"],
-            "empty-now": ["--nas", "--root", "--entry"], "set-asides": ["--nas"]}
+            "empty-now": ["--nas", "--root", "--entry"], "set-asides": ["--nas"],
+            "nas-held": ["--nas", "--root"], "bring-back": ["--nas", "--root", "--entry"],
+            "bring-backs": ["--nas"], "bring-back-cancel": ["--nas", "--id"]}
 # The requests that carry a body on standard input (at most MAX_SCRIPT bytes).
 WITH_BODY = {"save", "nas-choose"}
 # A lab's NAS copy, for its lead (1.88.0): answered from this account's [nas_backups].
@@ -272,6 +283,11 @@ class Refused(Exception):
 def gate_set_aside_ops() -> set:
     from nomad.submit import gate_backup
     return gate_backup.SET_ASIDE_OPS
+
+
+def gate_bring_back_ops() -> set:
+    from nomad.submit import gate_backup
+    return gate_backup.BRING_OPS
 
 
 def answer(doc: dict, code: int = 0) -> int:
@@ -759,7 +775,8 @@ EDITS = {"save", "read", "versions", "recall", "practice", "mkdir",    # practic
          "put", "put-status", "put-cancel", "get",                      # files from and to the browser (1.55.0)
          "tree",                                                        # copying a folder elsewhere (1.58.0)
          "nas-copies", "nas-folders", "nas-choose",                     # a lab's NAS copy, its lead's (1.88.0)
-         "set-aside", "put-back", "empty-now", "set-asides"}            # ... its folders set aside (1.99.0)
+         "set-aside", "put-back", "empty-now", "set-asides",            # ... its folders set aside (1.99.0)
+         "nas-held", "bring-back", "bring-backs", "bring-back-cancel"}  # ... and brought back (1.100.0)
 # Jobs on a lab machine (1.67.0): served only with `serve --runs`, the machine's own say.
 RUNS = {"machine", "start", "runs", "run", "stop"}
 
@@ -885,6 +902,18 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
                 return refuse(str(e))
             except OSError as e:
                 return refuse(f"the gate couldn't keep what was set aside: {e.strerror or e}", 4)
+            _log(f"user={pw.pw_name} {asked}: ok")
+            return answer(doc)
+        if op in gate_bring_back_ops():
+            # Bring it back (1.100.0): asked here; the NAS sends it when it next looks
+            from nomad.submit import gate_backup
+            try:
+                doc = gate_backup.bring_back_serve(op, got, pw.pw_name, me, sudo, run_, plain)
+            except Refused as e:
+                _log(f"user={pw.pw_name} {asked}: refused: {e}")
+                return refuse(str(e))
+            except OSError as e:
+                return refuse(f"the gate couldn't keep what was asked: {e.strerror or e}", 4)
             _log(f"user={pw.pw_name} {asked}: ok")
             return answer(doc)
         # May this account act as them? sudo says so by its exit status alone.

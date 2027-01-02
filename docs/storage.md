@@ -825,6 +825,62 @@ to NAS…** set to **Once** (copied that night, then kept as it is), and
 once that copy is whole, Set aside… as above. Their folders set aside are
 listed there too, with Put back.
 
+### Bring it back (1.100.0)
+
+A folder the lab's NAS holds a copy of can come back to the cluster: from
+its newest copy, or from an older one the NAS keeps (its ZFS snapshots).
+On **My lab > Storage**, **Bring it back** lists each folder the NAS holds
+(from its nights' reports: the NAS keeps what it copied, even after the
+folder is gone from the cluster), with **Bring it back…**; those asked are
+listed above it, with how each went and **Call off** while it waits.
+
+Nothing is written over:
+
+- it comes into a **new folder**, beside where it was:
+  `NAME.brought-back.20270102-1005` in the same place. Where that place
+  takes no new folder (a cluster's `/home`: only root may make folders
+  there), it comes inside the folder itself, when it is still there:
+  `NAME/NAME.brought-back.20270102-1005`. Where neither can be made, it
+  isn't brought back, and the page says so;
+- it is written by rsync **as the folder's owner** (else as the lab's PI),
+  so the files are theirs, with their times and modes, as they were;
+- the folder itself, if it is still there, isn't touched; nothing on the
+  NAS changes.
+
+Who: the lab's PI, or its research assistants (not the PI's own folders).
+The folder's owner is emailed when it is asked. The NAS looks every 10
+minutes, so it starts within about that; a big folder takes as long to come
+as it takes rsync to send it. One stopped half way (the NAS switched off)
+is marked failed when the NAS next looks; what came stays in its new
+folder, and asking again brings it into another.
+
+It is off unless the copy's table says so: with it, the NAS's key writes on
+the cluster, where without it it only reads. To turn it on, on the cluster
+(as the account with nomad-gate):
+
+```bash
+nomad -c ~/.config/nomad/nomad.toml storage nas-backup nas1 --bring-back on --apply
+```
+
+and on the NAS, once (its script from this release or later):
+
+```bash
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py cron --bring-back --apply   # every 10 minutes
+python3 -I /mnt/POOL/nomad-storage/nomad-backup.py bring-back                  # now, by hand
+```
+
+What the NAS's key may then do, and only that: ask for the folders asked
+back (`bring-back-list`); send one with rsync into the new folder a request
+names, once (`bring-back-receive`: the gate makes the folder, refusing one
+that is there, and checks rsync's options against the same short list as
+for reading); and say how it went (`bring-back-done`). A request comes only
+from the PI's side (the hub's key, `serve --edit`: `nas-held`,
+`bring-back`, `bring-backs`, `bring-back-cancel`). Kept in
+`~/.local/state/nomad-gate/bring-back/NAS.json` in the gate account's home
+(0600); each night's report now lists the NAS's snapshots of each copied
+folder (names and when, never opened). The NAS's log of each one stays in
+`nomad-backup.d/logs/bring-back/`, root's only.
+
 ### A cluster's /home and /scratch: only the lab's people's folders (1.89.0)
 
 Where a lab's people each keep their own folder on a cluster (`/home/NAME`,

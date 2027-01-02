@@ -574,6 +574,214 @@ export function SetAsideList({ owner = null }) {
   )
 }
 
+// Bring it back (1.100.0): a folder your lab's NAS holds a copy of, back on the cluster, from its newest
+// copy or an older one (the NAS's snapshots), into a new folder beside where it was (inside it, where
+// that place takes no new folder), written as its owner's. Nothing there is written over; the folder
+// itself, if it is still there, isn't touched. The NAS takes it within about 10 minutes.
+const BACK_STATE = {
+  asked: (r) => `asked ${fmtWhen(r.at)}: the NAS takes it within about 10 minutes`,
+  bringing: (r) => `coming back since ${fmtWhen(r.started)}`,
+  'brought back': (r) => `brought back ${fmtWhen(r.done_at)}${r.sent != null ? `: ${r.sent} file${r.sent === 1 ? '' : 's'}` : ''}${r.unreadable ? `, ${r.unreadable} not written` : ''}`,
+  failed: (r) => `not brought back: ${r.error || 'the NAS said it failed'}`,
+  'called off': (r) => `called off ${fmtWhen(r.done_at)}`,
+}
+
+function backFrom(r) {
+  return r.snapshot ? `its copy of ${fmtWhen(r.snapshot_at || r.snapshot)}` : `its newest copy (${fmtDay(r.copied_at)})`
+}
+
+function stamp(now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}`
+}
+
+export function BringBack({ owner = null }) {
+  const [data, setData] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [from, setFrom] = useState('')
+  const [busy, setBusy] = useState(null)
+  const [said, setSaid] = useState(null)
+  const [failed, setFailed] = useState(null)
+  const [find, setFind] = useState('')
+  useEffect(() => {
+    let live = true
+    let timer = null
+    const load = () => fetch('/api/storage/lab/nas-copies/bring-back').then((r) => r.json())
+      .then((d) => {
+        if (!live) return
+        setData(d)
+        clearTimeout(timer)
+        // while one is waiting or coming back, look again each minute
+        if ((d.asked || []).some((r) => r.state === 'asked' || r.state === 'bringing')) timer = setTimeout(load, 60000)
+      })
+      .catch(() => { if (live) setData({ copies: [], asked: [] }) })
+    load()
+    window.addEventListener('nomad:bring-back', load)
+    return () => { live = false; clearTimeout(timer); window.removeEventListener('nomad:bring-back', load) }
+  }, [])
+  const copies = data?.copies || []
+  const asked = (data?.asked || []).filter((r) => !owner || r.owner === owner)
+  const shown = (f) => (!owner || f.owner === owner) && (!find || `${f.name} ${f.owner}`.toLowerCase().includes(find.toLowerCase()))
+  const count = copies.reduce((n, c) => n + c.roots.reduce((m, r) => m + r.folders.filter((f) => !owner || f.owner === owner).length, 0), 0)
+  if (!count && !asked.length) return null
+  const waiting = (c, root, f) => asked.find((r) => r.site === c.site && r.nas_copy === c.nas_copy && r.root === root
+    && r.entry === f.id && (r.state === 'asked' || r.state === 'bringing'))
+  const ask = async (c, root, f) => {
+    const k = `${c.site}:${c.nas_copy}:${root}:${f.id}`
+    setBusy(k)
+    setFailed(null)
+    setSaid(null)
+    try {
+      const res = await fetch('/api/storage/lab/nas-copies/bring-back', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site: c.site, nas: c.nas_copy, lead: c.lead, root, entry: f.id, snapshot: from }),
+      })
+      const got = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof got.detail === 'string' ? got.detail : `HTTP ${res.status}`)
+      setSaid(`${f.name}: asked. It comes back into ${got.record?.into || 'a new folder'}, in ${c.site}:${root}, within about 10 minutes (longer for a big folder).`)
+      setOpen(null)
+      window.dispatchEvent(new Event('nomad:bring-back'))
+    } catch (e) {
+      setFailed(`${f.name}: ${e.message}`)
+    }
+    setBusy(null)
+  }
+  const callOff = async (r) => {
+    setBusy(r.id)
+    setFailed(null)
+    try {
+      const res = await fetch('/api/storage/lab/nas-copies/bring-back/cancel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site: r.site, nas: r.nas_copy, lead: r.lead, id: r.id }),
+      })
+      const got = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof got.detail === 'string' ? got.detail : `HTTP ${res.status}`)
+      setSaid(`${r.name}: called off.`)
+      window.dispatchEvent(new Event('nomad:bring-back'))
+    } catch (e) {
+      setFailed(`${r.name}: ${e.message}`)
+    }
+    setBusy(null)
+  }
+  const body = (
+    <div className="space-y-3 text-xs">
+      {asked.length > 0 && (
+        <table className="w-full">
+          <thead className="text-muted-foreground">
+            <tr>
+              <Head>Folder</Head>
+              <Head help="The copy it comes back from: the newest one on your lab's NAS, or an older one (a snapshot the NAS keeps).">From</Head>
+              <Head help="The new folder it comes into. Nothing there is written over, and the folder itself isn't touched.">Into</Head>
+              <Head>How it went</Head>
+              <th className="py-1"><span className="sr-only">Call off</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {asked.map((r) => (
+              <tr key={`${r.site}:${r.nas_copy}:${r.id}`} className={cn('border-t border-border/50',
+                !['asked', 'bringing'].includes(r.state) && 'text-muted-foreground')}>
+                <td className="py-1 pr-3 font-mono">{r.name}</td>
+                <td className="py-1 pr-3">{r.nas}: {backFrom(r)}</td>
+                <td className="py-1 pr-3"><MachineName name={r.site} />:{r.root}/<span className="font-mono">{r.into}</span></td>
+                <td className={cn('py-1 pr-3', r.state === 'failed' && 'text-destructive')}>{(BACK_STATE[r.state] || (() => r.state))(r)}</td>
+                <td className="whitespace-nowrap py-1 text-right">
+                  {r.state === 'asked' && (
+                    <button type="button" disabled={busy === r.id} onClick={() => callOff(r)}
+                            className="rounded border border-border px-1.5 hover:bg-accent disabled:opacity-50">Call off</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {count > 12 && (
+        <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a folder or a person"
+               aria-label="Find a folder or a person" className="w-64 rounded border border-border bg-background px-2 py-1" />
+      )}
+      {copies.map((c) => c.roots.map((root) => {
+        const rows = root.folders.filter(shown)
+        if (!rows.length) return null
+        return (
+          <div key={`${c.site}:${c.nas_copy}:${root.root}`} className="space-y-1">
+            <p className="font-medium">On {c.nas}, copied from <MachineName name={c.site} />:{root.root}</p>
+            <table className="w-full">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <Head>Folder</Head>
+                  {!owner && <Head>Whose</Head>}
+                  <Head help="When the NAS last copied it (it keeps what it copied, even after the folder is gone from the cluster).">Newest copy</Head>
+                  <th className="py-1"><span className="sr-only">Bring it back</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((f) => {
+                  const k = `${c.site}:${c.nas_copy}:${root.root}:${f.id}`
+                  const w = waiting(c, root.root, f)
+                  return (
+                    <Fragment key={k}>
+                      <tr className="border-t border-border/50">
+                        <td className="py-1 pr-3 font-mono">{f.name}</td>
+                        {!owner && <td className="py-1 pr-3 font-mono">{f.owner}</td>}
+                        <td className="py-1 pr-3">{fmtDay(f.copied_at)}{f.unreadable ? ` (${f.unreadable} of its files couldn't be read, so they aren't on the NAS)` : ''}</td>
+                        <td className="whitespace-nowrap py-1 text-right">
+                          {w ? <span className="text-muted-foreground">{w.state === 'asked' ? 'asked' : 'coming back'}</span> : (
+                            <button type="button" onClick={() => { setOpen(open === k ? null : k); setFrom('') }}
+                                    aria-expanded={open === k}
+                                    className="rounded border border-border px-1.5 hover:bg-accent">Bring it back…</button>
+                          )}
+                        </td>
+                      </tr>
+                      {open === k && (
+                        <tr>
+                          <td colSpan={owner ? 3 : 4} className="pb-2">
+                            <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-2">
+                              <label className="flex flex-wrap items-center gap-2">
+                                <span>From:</span>
+                                <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label={`Which copy of ${f.name}`}
+                                        className="rounded border border-border bg-background px-1.5 py-0.5">
+                                  <option value="">its newest copy ({fmtDay(f.copied_at)})</option>
+                                  {root.snapshots.map((sn) => (
+                                    <option key={sn.name} value={sn.name}>an older copy: {sn.at ? fmtWhen(sn.at) : sn.name}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <p>
+                                It comes into a new folder, <span className="font-mono">{f.name}.brought-back.{stamp()}</span>, beside <span className="font-mono">{f.name}</span> in <MachineName name={c.site} />:{root.root} (or inside it, where {root.root} takes no new folder), as {f.owner ? <span className="font-mono">{f.owner}</span> : 'its owner'}'s. Nothing there is written over, and <span className="font-mono">{f.name}</span> itself, if it is still there, isn't touched.
+                              </p>
+                              <p className="text-muted-foreground">The NAS takes it within about 10 minutes; a big folder takes longer to come. {f.owner ? 'Its owner is emailed.' : ''}</p>
+                              <div className="flex gap-3">
+                                <button type="button" disabled={busy === k} onClick={() => ask(c, root.root, f)}
+                                        className="rounded-md border border-primary px-2 py-0.5 font-medium text-primary disabled:opacity-50">
+                                  Bring it back
+                                </button>
+                                <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setOpen(null)}>Cancel</button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      }))}
+      {said && <p className="text-emerald-600 dark:text-emerald-400" role="status">{said}</p>}
+      {failed && <p className="text-destructive" role="alert">{failed}</p>}
+    </div>
+  )
+  if (owner) return body
+  return (
+    <Section title="Bring it back"
+             help="The folders your lab's NAS holds a copy of. Bring it back… copies one back to the cluster, from its newest copy or an older one the NAS keeps, into a new folder beside where it was, as its owner's. Nothing on the cluster is written over, and nothing on the NAS changes.">
+      {body}
+    </Section>
+  )
+}
+
 // When someone leaves (1.99.0): everything they have in shared places, each place's folders saved to
 // the lab's NAS once (Save to NAS…, set to Once), how each copy went, and Set aside once it is whole.
 export function HandOver({ person }) {
@@ -1405,6 +1613,7 @@ export function LabCleanup() {
         )}
       </Section>
       {data && !data.error && canMove && <SetAsideList binary={binary} />}
+      {data && !data.error && canMove && <BringBack />}
       {data && !data.error && (
         <Section title="Your lab's storage"
                  help="The storage your lab keeps its data on for the long term: its room, what your lab's people hold there, and the copies that land on it each night. Never offered for cleaning.">

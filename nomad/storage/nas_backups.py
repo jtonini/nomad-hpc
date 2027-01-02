@@ -20,6 +20,9 @@ settings, all of them, in this cluster's nomad.toml.
     # nas = "nas1"                      # (1.96.0) the NAS it lands on, as the storage scans name it, when
                                         #   the table's name isn't that (a second copy to one NAS, from
                                         #   another place, takes a name of its own: [nas_backups.nas1-home])
+    # set_aside_days = 30               # (1.99.0) a folder set aside is emptied after this many days
+    # bring_back = true                 # (1.100.0) the lead may have a folder the NAS holds brought back:
+                                        #   written as its owner into a new folder beside where it was
 
 With ``people`` (a group, the lab's), a copied folder that holds everyone's
 folders (a cluster's /home or /scratch) offers and sends only the folders
@@ -66,8 +69,11 @@ DEFAULT_AT = "23:40"
 DEFAULT_EXCLUDES = [".nfs*"]                 # NFS's own placeholders: never anyone's data
 DEFAULT_GATE = "/usr/local/sw/nomad/bin/nomad-gate"
 KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate", "chosen_by",
-        "until_chosen", "people", "nas", "set_aside_days")
+        "until_chosen", "people", "nas", "set_aside_days", "bring_back")
 SET_ASIDE_DAYS = 30                          # how long a folder set aside waits before it is emptied (1.99.0)
+# bring_back = true (1.100.0): the lab's PI may have a folder this NAS holds brought back to the cluster,
+# written as its owner into a new folder beside where it was. Off unless the table says so: the NAS's key
+# then writes on the cluster, where without it it only reads.
 GROUP_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.$-]{0,63}")      # a lab's group (pi1$, lab_kim, ...)
 CHOSEN_BY = ("lead",)
 UNTIL = ("nothing", "everything")
@@ -147,11 +153,16 @@ def one(name: str, raw) -> tuple[dict | None, list]:
     if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
         problems.append(f"{where}: set_aside_days, 1 to 365 (days a folder set aside waits before it is emptied)")
         days = SET_ASIDE_DAYS
+    bring = raw.get("bring_back", False)
+    if not isinstance(bring, bool):
+        problems.append(f"{where}: bring_back, true or false (whether the PI may have folders brought back)")
+    if bring is True and chosen_by != "lead":
+        problems.append(f"{where}: bring_back needs chosen_by = \"lead\" (the PI asks for it)")
     if problems:
         return None, problems
     return {"name": name, "to": to, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
             "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate, "chosen_by": chosen_by,
-            "until_chosen": until, "people": people, "set_aside_days": days}, []
+            "until_chosen": until, "people": people, "set_aside_days": days, "bring_back": bring is True}, []
 
 
 def from_config(config: dict) -> tuple[list, list]:

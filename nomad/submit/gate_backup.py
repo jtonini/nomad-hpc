@@ -32,6 +32,11 @@ and the gate then answers these requests, and only these:
                                 each folder goes on the NAS, what rsync leaves
                                 out, when it starts; the NAS takes them only when
                                 its root says so (nomad-backup.py fetch --apply)
+    bring-back-list             (1.100.0, with bring_back = true) the folders the
+    bring-back-receive          lead asked to have brought back; rsync's receiving
+    bring-back-done             side for one, into a new folder beside where it
+                                was, as its owner; how it went (see "Bring it
+                                back" below)
 
 With ``chosen_by = "lead"`` in the table (1.88.0), backup-list lists only
 what the lead chose (their own file, read as them), and backup-send refuses
@@ -190,14 +195,18 @@ def forced_command(gate_path: str, roots: list, name: str, lead: str | None = No
 
 # ── rsync's words ───────────────────────────────────────────────────────────
 
-def check_flags(flags: list) -> list:
+RECEIVING_OK = frozenset({"--stats"})   # a push tells the receiving side to count (1.100.0)
+
+
+def check_flags(flags: list, receiving: bool = False) -> list:
     if len(flags) > MAX_FLAGS:
         raise _g().Refused("too many rsync options")
     compact = 0
     for f in flags:
         if f.startswith("--"):
             key, eq, val = f.partition("=")
-            if (eq and key in LONG_VALUE and LONG_VALUE[key].fullmatch(val)) or (not eq and f in LONG_OK):
+            if (eq and key in LONG_VALUE and LONG_VALUE[key].fullmatch(val)) or (not eq and f in LONG_OK) \
+                    or (receiving and not eq and f in RECEIVING_OK):
                 continue
             raise _g().Refused(f"rsync {f[:40]}: not an option the gate lets a NAS use")
         m = _COMPACT.fullmatch(f)
@@ -594,11 +603,22 @@ def run(words: list, me: str, exec_=None) -> int:
             return g.answer(choose(rest, body))
         if op in RUN_SET_ASIDE:
             return g.answer(run_set_aside(op, rest))
+        if op == "bring-back-where":
+            return g.answer(where(_opt(rest, "--root"), _opt(rest, "--name-hex")))
+        if op in RUN_BRING:
+            # bring-back-into --root ROOT --into-hex HEX [--inside-hex HEX] -- RSYNC-OPTIONS (1.100.0)
+            if len(rest) < 5 or rest[0] != "--root" or rest[2] != "--into-hex":
+                raise g.Refused("bring-back-into --root ROOT --into-hex HEX [--inside-hex HEX] -- RSYNC-OPTIONS")
+            inside, at = (rest[5], 6) if rest[4] == "--inside-hex" and len(rest) > 6 else (None, 4)
+            if rest[at] != "--":
+                raise g.Refused("bring-back-into --root ROOT --into-hex HEX [--inside-hex HEX] -- RSYNC-OPTIONS")
+            receive(rest[1], rest[3], rest[at + 1:], exec_=exec_, inside_hex=inside)
+            return 2
         if len(rest) < 7 or rest[0] != "--root" or rest[2] != "--entry" or rest[4] != "--lead" or rest[6] != "--":
             raise g.Refused("backup-send --root ROOT --entry ID --lead PERSON -- RSYNC-OPTIONS")
         send(rest[1], rest[3], rest[5], rest[7:], exec_=exec_)
     except g.Refused as e:
-        if op in ("backup-list", "nas-choose") or op in RUN_SET_ASIDE:
+        if op in ("backup-list", "nas-choose", "bring-back-where") or op in RUN_SET_ASIDE:
             return g.refuse(str(e))
         sys.stderr.write(f"nomad-gate: {g.clean(str(e))}\n")
         return 2
@@ -691,6 +711,7 @@ def led_copies(user: str, config: str | None = None) -> list:
     return [{"name": n["name"], "to": n.get("to") or n["name"], "roots": sorted(n["copies"]), "at": n["at"],
              "until_chosen": n["until_chosen"], "once": True, "set_aside": True,
              "set_aside_days": n.get("set_aside_days") or nas_backups.SET_ASIDE_DAYS,
+             "bring_back": bool(n.get("bring_back")),
              "on": n["on"], "people": bool(n.get("people")), "group": n.get("people")}
             for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
 
@@ -793,7 +814,8 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
     if op == "backup-settings" and len(words) == 1:
         if settings is None:
             return g.refuse("this key's settings aren't in nomad.toml (its line says serve --backup, not --nas)")
-        return g.answer({"ok": True, **{k: settings[k] for k in ("name", "copies", "excludes", "at", "lead")}})
+        return g.answer({"ok": True, **{k: settings[k] for k in ("name", "copies", "excludes", "at", "lead")},
+                         "bring_back": bool(settings.get("bring_back"))})
     if op == "backup-report":
         if len(words) != 1:
             return g.refuse("backup-report takes nothing but the report (on standard input)")
@@ -904,9 +926,17 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
         except OSError as e:
             return _fail(f"sudo could not run: {e}", 4)
         return 0                                    # only when exec_ is a test's
+    if op in NAS_BRING_OPS:
+        # Bring it back (1.100.0): only what the lead asked for, and only with bring_back = true
+        why = check_(me) if check_ else g.checked(me, g.state_dir())
+        if why:
+            g._log(f"refused (unsafe install): {why}")
+            return (_fail if op == "bring-back-receive" else g.refuse)(
+                f"the gate won't serve as it is installed: {why}", 3)
+        return bring_back_nas(op, words, name, settings, roots, me, run_, plain, stdin=stdin, exec_=exec_)
     g._log(f"backup {name}: refused: {original[:200]}")
     return g.refuse(f"not something this key may ask: {op[:40] or '(nothing)'} (backup-list, backup-send, "
-                    "backup-report, backup-settings)")
+                    "backup-report, backup-settings, bring-back-list, bring-back-receive, bring-back-done)")
 
 
 # ── Set aside (1.99.0): a folder whose NAS copy checks out, out of the way ──
@@ -1388,3 +1418,400 @@ def set_aside_serve(op: str, got: dict, lead: str, me: str, sudo: str, run_, pla
         _write_json(path, recs)
     g._log(f"set aside {name}: {root}/{entry} as {by} for {lead}, emptied after {rec['empty_after']}")
     return {"ok": True, "record": rec, "days": days}
+
+
+# ── Bring it back (1.100.0): a folder the NAS holds, back on the cluster ────
+#
+# With bring_back = true in the copy's table, the lab's lead (the PI, or
+# their research assistant through the Console) may ask that a folder the
+# NAS holds a copy of be brought back: from the newest copy, or from one of
+# the NAS's snapshots (older copies) its reports list. Nothing is written
+# over: it comes into a new folder beside where it was (NAME.brought-back.
+# WHEN), written by rsync as the folder's owner (else as the lead), so it is
+# theirs as it was.
+#
+# The hub's key asks (serve --edit): nas-held (what the NAS holds of a
+# folder, from its reports), bring-back, bring-backs and bring-back-cancel.
+# The NAS, every few minutes (nomad-backup.py bring-back, a Cron Job of its
+# own), asks with its key for what was asked (bring-back-list), sends each
+# one (bring-back-receive: rsync's receiving side, into that new folder and
+# nowhere else, only for a request asked here), and says how it went
+# (bring-back-done). Its key writes nothing else: a request names the new
+# folder, the gate makes it (refusing one that is there), and rsync's
+# options are the same short list as for reading.
+
+BRING_OPS = {"nas-held", "bring-back", "bring-backs", "bring-back-cancel"}
+NAS_BRING_OPS = {"bring-back-list", "bring-back-receive", "bring-back-done"}
+RUN_BRING = {"bring-back-into", "bring-back-where"}
+BROUGHT = ".brought-back."
+SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+MAX_ASKED = 20                        # asked and not yet brought back, per NAS copy
+MAX_DONE = 64 * 1024                  # the NAS's word on one (JSON)
+KEEP_BROUGHT_DAYS = 90
+PENDING = ("asked", "bringing")
+MAX_SNAPSHOTS = 120
+
+
+def _bring_file(name: str) -> str:
+    return os.path.join(_g().state_dir(), "bring-back", f"{name}.json")
+
+
+def _brought(name: str) -> list:
+    return [r for r in _read_json(_bring_file(name), []) if isinstance(r, dict)]
+
+
+def _request_id() -> str:
+    return "@" + os.urandom(12).hex()
+
+
+def _snapshots(rows) -> list:
+    out = []
+    for s in rows if isinstance(rows, list) else []:
+        if isinstance(s, dict) and isinstance(s.get("name"), str) and SNAP_RE.fullmatch(s["name"]):
+            at = s.get("at") if isinstance(s.get("at"), str) and _STAMP_ISO.fullmatch(s["at"]) else None
+            out.append({"name": s["name"], "at": at})
+    return out[:MAX_SNAPSHOTS]
+
+
+_STAMP_ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+
+
+def held(name: str, root: str, place: str | None = None) -> dict:
+    """What the NAS holds of ROOT, as the reports kept here say: each folder
+    it copied at least once (the NAS never removes what it copied), whose it
+    is and when its newest copy came; and the NAS's snapshots of ROOT's
+    copy (older copies), as its newest report lists them."""
+    place = place or _report_dir(name)
+    try:
+        names = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith(".")
+                       and x != ONCE_DONE_BEFORE)
+    except OSError:
+        names = []
+    folders: dict = {}
+    snaps = None
+    for fname in reversed(names):
+        at = _stamp_iso(fname)
+        if not at:
+            continue
+        try:
+            with open(os.path.join(place, fname), encoding="utf-8") as f:
+                doc = json.loads(f.read(MAX_REPORT + 1))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or doc.get("dry_run") or doc.get("top_only"):
+            continue
+        if snaps is None:
+            for r in doc.get("roots") or []:
+                if isinstance(r, dict) and r.get("root") == root and "snapshots" in r:
+                    snaps = _snapshots(r.get("snapshots"))
+                    break
+        for c in doc.get("copies") or []:
+            if not isinstance(c, dict) or c.get("root") != root or c.get("kind") != "dir":
+                continue
+            entry = c.get("entry")
+            if not isinstance(entry, str) or not entry or c.get("rc") not in COPIED:
+                continue
+            cid = c.get("id") if TOKEN_RE.fullmatch(str(c.get("id") or "")) else token_of(entry)
+            if cid not in folders:
+                folders[cid] = {"id": cid, "name": entry, "owner": str(c.get("owner") or ""), "copied_at": at,
+                                "ok": c.get("rc") == 0 and not c.get("unreadable"),
+                                "unreadable": int(c.get("unreadable") or 0)}
+    return {"root": root, "folders": sorted(folders.values(), key=lambda f: os.fsencode(f["name"])),
+            "snapshots": snaps or []}
+
+
+def brought_name(raw: bytes, now: float | None = None) -> bytes:
+    """The new folder's name: the folder's own, then .brought-back.WHEN."""
+    tail = (BROUGHT + time.strftime("%Y%m%d-%H%M", time.localtime(now or time.time()))).encode()
+    room = MAX_NAME - len(tail)
+    if len(raw) > room:
+        raw = raw[:room]
+        while raw:
+            try:
+                raw.decode("utf-8")
+                break
+            except UnicodeDecodeError:
+                raw = raw[:-1]
+    return raw + tail
+
+
+def _into_ok(into: bytes) -> bytes:
+    Refused = _g().Refused
+    if (not into or b"/" in into or b"\x00" in into or into in (b".", b"..") or len(into) > MAX_NAME
+            or BROUGHT.encode() not in into):
+        raise Refused("--into-hex: a new folder's name (NAME.brought-back.WHEN)")
+    return into
+
+
+def _inside_ok(root: str, name: bytes) -> bytes:
+    """ROOT/NAME as a folder of this account's (no link) to make the new one
+    in, when ROOT itself can't take one (a cluster's /home: only root may
+    make folders there)."""
+    g = _g()
+    if not name or b"/" in name or b"\x00" in name or name in (b".", b"..") or len(name) > MAX_NAME:
+        raise g.Refused("--inside-hex: a folder's name")
+    path = os.fsencode(root) + b"/" + name
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        raise g.Refused(f"{os.fsdecode(name)}: {e.strerror}") from None
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != g._uid():
+        raise g.Refused(f"{os.fsdecode(name)}: not a folder of {g._account()}'s")
+    return path
+
+
+def where(root: str, name_hex: str) -> dict:
+    """Where this account can make the new folder: beside the folder (in
+    ROOT), else inside it (ROOT/NAME, a folder of theirs), else nowhere."""
+    g = _g()
+    _root_ok(root)
+    try:
+        name = bytes.fromhex(name_hex or "")
+    except ValueError:
+        raise g.Refused("--name-hex: hex") from None
+    if os.access(root, os.W_OK | os.X_OK):
+        return {"ok": True, "where": "beside"}
+    try:
+        path = _inside_ok(root, name)
+    except g.Refused as e:
+        return {"ok": True, "where": None, "why": f"{g._account()} can't make a folder in {root}, nor in it ({e})"}
+    if os.access(path, os.W_OK | os.X_OK):
+        return {"ok": True, "where": "inside"}
+    return {"ok": True, "where": None, "why": f"{g._account()} can make a folder neither in {root} nor in "
+                                              f"{os.fsdecode(name)} there"}
+
+
+def receive(root: str, into_hex: str, flags: list, exec_=None, inside_hex: str | None = None) -> None:
+    """rsync's receiving side for one folder brought back, as whoever runs
+    this (its owner, or the lead): into a new folder ROOT/INTO (or, with
+    INSIDE, ROOT/INSIDE/INTO), made here, never one that is there. It
+    replaces this process."""
+    g = _g()
+    _root_ok(root)
+    check_flags(flags, receiving=True)
+    try:
+        into = _into_ok(bytes.fromhex(into_hex or ""))
+        inside = bytes.fromhex(inside_hex) if inside_hex is not None else None
+    except ValueError:
+        raise g.Refused("--into-hex, --inside-hex: hex") from None
+    top = _inside_ok(root, inside) if inside is not None else os.fsencode(root)
+    path = top + b"/" + into
+    shown = os.fsdecode(top)
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        raise g.Refused(f"{os.fsdecode(into)} is there already in {shown}: nothing is written over it") from None
+    except OSError as e:
+        raise g.Refused(f"{os.fsdecode(into)} couldn't be made in {shown} as {g._account()}: {e.strerror}") from None
+    rsync = _rsync()
+    os.chdir("/")
+    gentle()
+    argv = [b"rsync", b"--server"] + [f.encode() for f in flags] + [b".", path + b"/"]
+    (exec_ or os.execve)(rsync, argv, {"PATH": g.TOOL_PATH, "LANG": "C", "LC_ALL": "C"})
+
+
+def receive_words(words: list, rec_root: str, rid: str) -> list:
+    """rsync's flags from `rsync --server FLAGS . ROOT/ID/` (its receiving
+    side: no --sender), the folder being ROOT/ID/ of this request."""
+    Refused = _g().Refused
+    if words[:2] != ["rsync", "--server"] or len(words) < 5 or words[-2] != "." or "--sender" in words:
+        raise Refused("bring-back-receive takes rsync --server OPTIONS . ROOT/ID/ (rsync's own request)")
+    flags = check_flags(words[2:-2], receiving=True)
+    if words[-1] != f"{rec_root}/{rid}/":
+        raise Refused("bring-back-receive: the folder is ROOT/ID/ of this request")
+    return flags
+
+
+def _pending_dead(recs: list, now: float | None = None) -> int:
+    """Those the NAS had started and never said how they went: it asks for
+    the list only when none of its own is running, so they stopped."""
+    n = 0
+    for r in recs:
+        if r.get("state") == "bringing":
+            r.update(state="failed", done_at=_now_iso(now),
+                     error=f"the NAS stopped before it was done; what came is in {r.get('into')}")
+            n += 1
+    return n
+
+
+def bring_back_nas(op: str, words: list, name: str, settings: dict | None, roots: list, me: str, run_, plain: dict,
+                   stdin=None, exec_=None, now: float | None = None) -> int:
+    """The NAS key's side of Bring it back (serve --nas): bring-back-list,
+    bring-back-receive --id ID -- rsync ..., bring-back-done --id ID."""
+    g = _g()
+    if not (settings and settings.get("bring_back")):
+        if op == "bring-back-list" and len(words) == 1:
+            return g.answer({"ok": True, "off": True, "asked": []})
+        return (_fail if op == "bring-back-receive" else g.refuse)(
+            f"bringing folders back isn't turned on for {name} (bring_back = true in [nas_backups.{name}])")
+    path = _bring_file(name)
+    if op == "bring-back-list":
+        if len(words) != 1:
+            return g.refuse("bring-back-list takes nothing")
+        with _Locked(path):
+            recs = _brought(name)
+            if _pending_dead(recs, now):
+                _write_json(path, recs)
+        asked = [{"id": r["id"], "root": r["root"], "entry": r["entry"], "snapshot": r.get("snapshot") or "",
+                  "at": r.get("at")} for r in recs if r.get("state") == "asked" and r.get("root") in roots]
+        return g.answer({"ok": True, "asked": asked})
+    if len(words) < 3 or words[1] != "--id" or not TOKEN_RE.fullmatch(words[2]):
+        return (_fail if op == "bring-back-receive" else g.refuse)(f"{op} --id ID (a request's id)")
+    rid = words[2]
+    if op == "bring-back-done":
+        if len(words) != 3:
+            return g.refuse("bring-back-done --id ID, and how it went (JSON) on standard input")
+        stream = stdin if stdin is not None else sys.stdin.buffer
+        data = stream.read(MAX_DONE + 1) or b""
+        if isinstance(data, str):
+            data = data.encode("utf-8", errors="surrogateescape")
+        try:
+            said = json.loads(data.decode("utf-8")) if len(data) <= MAX_DONE else None
+        except (UnicodeDecodeError, ValueError):
+            said = None
+        if not isinstance(said, dict) or not isinstance(said.get("rc"), int):
+            return g.refuse("bring-back-done: how it went, as JSON with rsync's exit (rc)")
+        with _Locked(path):
+            recs = _brought(name)
+            rec = next((r for r in recs if r.get("id") == rid and r.get("state") in PENDING), None)
+            if rec is None:
+                return g.refuse("no request by that id waiting")
+            ok = rec["state"] == "bringing" and said["rc"] in COPIED
+            rec.update(state="brought back" if ok else "failed", done_at=_now_iso(now), rc=said["rc"],
+                       **{k: int(said[k]) for k in ("files", "sent", "bytes", "unreadable", "seconds")
+                          if isinstance(said.get(k), int) and not isinstance(said.get(k), bool)})
+            if not ok:
+                rec["error"] = g.clean(str(said.get("error") or f"rsync's exit {said['rc']}"))[:300]
+            _write_json(path, recs)
+        g._log(f"bring back {name}: {rid} {rec['state']} (rsync exit {said['rc']})")
+        return g.answer({"ok": True, "state": rec["state"]})
+    if op != "bring-back-receive":
+        return g.refuse(f"not something this key may ask: {op[:40]}")
+    try:
+        if len(words) < 5 or words[3] != "--":
+            raise g.Refused("bring-back-receive --id ID -- rsync ... (the NAS script's --rsync-path)")
+        with _Locked(path):
+            recs = _brought(name)
+            rec = next((r for r in recs if r.get("id") == rid), None)
+            if rec is None or rec.get("root") not in roots:
+                raise g.Refused("no request by that id")
+            if rec.get("state") != "asked":
+                raise g.Refused(f"that request is {rec.get('state')}, not waiting: each is sent once")
+            flags = receive_words(words[4:], rec["root"], rid)
+            who = g.person(rec["as"])
+            sudo = g._sudo()
+            rec.update(state="bringing", started=_now_iso(now))
+            _write_json(path, recs)
+    except g.Refused as e:
+        g._log(f"bring back {name}: refused: {e}")
+        return _fail(str(e))
+    def failed(why: str, code: int = 2) -> int:
+        with _Locked(path):
+            recs = _brought(name)
+            for r in recs:
+                if r.get("id") == rid and r.get("state") == "bringing":
+                    r.update(state="failed", done_at=_now_iso(now), error=g.clean(why)[:300])
+            _write_json(path, recs)
+        return _fail(why, code)
+    if not _may_act(run_, sudo, me, who.pw_name, plain):
+        return failed(f"this account may not act as {who.pw_name} here (sudo)", 5)
+    # beside the folder, else inside it (a cluster's /home takes no new folder but root's)
+    at = _as(run_, sudo, me, who.pw_name, ["bring-back-where", "--root", rec["root"], "--name-hex",
+                                           os.fsencode(rec["name"]).hex()], plain, 60)
+    if not at.get("ok") or at.get("where") not in ("beside", "inside"):
+        return failed(str(at.get("why") or at.get("error") or "nowhere to make the new folder")
+                      + ": research computing can bring it back by hand")
+    inside = ["--inside-hex", os.fsencode(rec["name"]).hex()] if at["where"] == "inside" else []
+    if inside:
+        with _Locked(path):
+            recs = _brought(name)
+            for r in recs:
+                if r.get("id") == rid:
+                    r["into"] = f"{rec['name']}/{rec['into']}"
+                    r["inside"] = True
+            _write_json(path, recs)
+    g._log(f"bring back {name}: {rid} into {rec['root']} ({at['where']} {rec['entry']}) as {who.pw_name}")
+    argv = [sudo, "-n", "-u", who.pw_name, me, "run", "bring-back-into", "--root", rec["root"],
+            "--into-hex", rec["into_hex"]] + inside + ["--"] + flags
+    try:
+        (exec_ or os.execve)(sudo, argv, plain)
+    except OSError as e:
+        return _fail(f"sudo could not run: {e}", 4)
+    return 0                                        # only when exec_ is a test's
+
+
+def bring_back_serve(op: str, got: dict, lead: str, me: str, sudo: str, run_, plain: dict,
+                     config: str | None = None, now: float | None = None) -> dict:
+    """The hub's key, for a lab's lead (serve --edit): nas-held (--nas
+    --root), bring-back (--nas --root --entry [--snapshot] [--by]),
+    bring-backs (--nas) and bring-back-cancel (--nas --id)."""
+    g = _g()
+    mine = next((c for c in led_copies(lead, config) if c["name"] == got.get("--nas")), None)
+    if mine is None:
+        raise g.Refused(f"{got.get('--nas')}: not a NAS copy here whose folders {lead} picks")
+    name, nas = mine["name"], mine.get("to") or mine["name"]
+    path = _bring_file(name)
+    t = now if now is not None else time.time()
+    if op == "bring-backs":
+        with _Locked(path):
+            recs = _brought(name)
+            keep = [r for r in recs if r.get("state") in PENDING or not r.get("done_at")
+                    or t - _epoch(r["done_at"]) < KEEP_BROUGHT_DAYS * 86400]
+            if len(keep) != len(recs):
+                _write_json(path, keep)
+        return {"ok": True, "on": bool(mine.get("bring_back")),
+                "brought_back": [r for r in keep if r.get("root") in mine["roots"]]}
+    if op == "bring-back-cancel":
+        rid = got.get("--id")
+        with _Locked(path):
+            recs = _brought(name)
+            rec = next((r for r in recs if r.get("id") == rid and r.get("root") in mine["roots"]), None)
+            if rec is None:
+                raise g.Refused("no request by that id")
+            if rec.get("state") != "asked":
+                raise g.Refused(f"it is {rec.get('state')} already: only one still waiting can be called off")
+            rec.update(state="called off", done_at=_now_iso(t))
+            _write_json(path, recs)
+        return {"ok": True, "record": rec}
+    root = got.get("--root")
+    if root not in mine["roots"]:
+        raise g.Refused(f"{root}: not one of the folders {name} takes")
+    have = held(name, root)
+    if op == "nas-held":
+        return {"ok": True, "on": bool(mine.get("bring_back")), "nas": nas, **have}
+    # bring-back
+    if not mine.get("bring_back"):
+        raise g.Refused(f"bringing folders back isn't turned on for {name} (bring_back = true in its table)")
+    entry, snap = got.get("--entry"), got.get("--snapshot") or ""
+    f = next((x for x in have["folders"] if x["id"] == entry), None)
+    if f is None:
+        raise g.Refused(f"no night's report says {nas} holds a copy of that folder")
+    snap_at = None
+    if snap:
+        s = next((x for x in have["snapshots"] if x["name"] == snap), None)
+        if s is None:
+            raise g.Refused(f"{snap}: not a snapshot of {nas} its newest report lists")
+        snap_at = s.get("at")
+    owner = _person_or_none(f["owner"]) if f["owner"] else None
+    as_ = owner.pw_name if owner and _may_act(run_, sudo, me, owner.pw_name, plain) else None
+    if as_ is None:
+        if not _may_act(run_, sudo, me, lead, plain):
+            raise g.Refused(f"this account may act neither as the folder's owner nor as {lead} here (sudo)")
+        as_ = lead
+    into = brought_name(os.fsencode(f["name"]), t)
+    rec = {"id": _request_id(), "root": root, "entry": entry, "name": f["name"], "owner": f["owner"], "as": as_,
+           "lead": lead, "by": got.get("--by") or lead, "at": _now_iso(t), "snapshot": snap, "snapshot_at": snap_at,
+           "copied_at": f["copied_at"], "into": os.fsdecode(into), "into_hex": into.hex(), "state": "asked",
+           "nas": nas}
+    with _Locked(path):
+        recs = _brought(name)
+        waiting = [r for r in recs if r.get("state") in PENDING]
+        same = next((r for r in waiting if r.get("root") == root and r.get("entry") == entry), None)
+        if same is not None:
+            raise g.Refused(f"{f['name']} is asked for already ({same.get('state')}, into {same.get('into')})")
+        if len(waiting) >= MAX_ASKED:
+            raise g.Refused(f"{len(waiting)} folders are waiting to be brought back from {nas}: ask again after them")
+        recs.append(rec)
+        _write_json(path, recs)
+    g._log(f"bring back {name}: {root}/{entry} asked for {lead} (as {as_}, into {rec['into']})")
+    return {"ok": True, "record": rec}

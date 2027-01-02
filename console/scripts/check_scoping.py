@@ -177,6 +177,9 @@ POLICY = [
     # copies they lead alone (each gate checks it, as the PI; staff get none).
     ({"GET"}, r"^/api/storage/lab/nas-copies/set-aside$", LOGIN),
     ({"POST"}, r"^/api/storage/lab/nas-copies/set-aside(/put-back|/empty)?$", LOGIN),
+    # nomad 1.100.0: Bring it back, for the same people on the same copies.
+    ({"GET"}, r"^/api/storage/lab/nas-copies/bring-back$", LOGIN),
+    ({"POST"}, r"^/api/storage/lab/nas-copies/bring-back(/cancel)?$", LOGIN),
     # Home (fix 54): the caller's own jobs only, no parameter. Search: what
     # the caller may see (part 3 searches others' names and job numbers).
     ({"GET"}, r"^/api/(home|search)$", LOGIN),

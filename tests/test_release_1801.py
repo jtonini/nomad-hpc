@@ -126,7 +126,7 @@ def test_the_gate_takes_its_folders_from_nomad_toml(served, capsys, monkeypatch)
     assert serve("backup-settings") == 0
     got = json.loads(capsys.readouterr().out)
     assert got == {"ok": True, "name": "nas1", "copies": {"/scratch/lab1": "/mnt/pool/lab1"}, "excludes": [".nfs*"],
-                   "at": "23:40", "lead": "pi1"}
+                   "at": "23:40", "lead": "pi1", "bring_back": False}
     calls = []
     assert serve("backup-list --root /scratch/lab1", run_=lambda a, **k: calls.append(a) or ran_ok(a)) == 0
     assert calls[-1][-2:] == ["--lead", "pi1"]

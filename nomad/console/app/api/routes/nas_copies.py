@@ -32,6 +32,12 @@ the copy's days are up (30), then it is emptied on the cluster. The NAS's
 copy stays. Its owner is emailed each time. Each folder of a copy says how
 its last copy went ("copied"), and each copy whether its gate sets aside.
 
+Bring it back (1.100.0), where the copy's table says bring_back = true:
+a folder the NAS holds (from its newest copy, or from one of its
+snapshots) comes back into a new folder beside where it was, written as its
+owner, when the NAS next looks (every 10 minutes); see "Bring it back"
+below.
+
 Staff get {"staff": true}: a copy's folders are its PI's to pick. Viewing
 as someone is read only, and it isn't them asking: nothing is asked then.
 In the demo, its made-up NAS copy, and a choice kept in this process alone.
@@ -195,6 +201,7 @@ def _demo_copies(user: str) -> dict:
                 out_roots.append({"root": root, **_folders(doc, _last_copies([nas]), nas)})
             copies.append({"site": server, "nas": nas, "to": NAS_COPY_TO.get(nas, nas), "at": "23:40",
                            "until_chosen": until, "once": True, "set_aside": True, "set_aside_days": 30,
+                           "bring_back": until == "everything",
                            "chose": choice is not None, "saved": None, "on": place, "roots": out_roots, "demo": True})
         from nomad.demo_cast import SLOW_WORKSTATION
         # one of the lab's machines doesn't answer just now (1.96.0)
@@ -350,6 +357,7 @@ async def _copies_of(user: str) -> dict:
         copies.append({"site": site["name"], "nas": c["name"], "to": str(c.get("to") or c["name"]),
                        "at": c.get("at"), "on": c.get("on"), "once": bool(c.get("once")),
                        "set_aside": bool(c.get("set_aside")), "set_aside_days": int(c.get("set_aside_days") or 30),
+                       "bring_back": bool(c.get("bring_back")),
                        "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots,
                        "people": bool(c.get("people"))})
     return {"copies": copies, **({"problems": problems} if problems else {})}
@@ -646,3 +654,288 @@ async def set_aside_put_back(body: dict = Body(...), caller: dict = Depends(requ
 @router.post("/set-aside/empty")
 async def set_aside_empty(body: dict = Body(...), caller: dict = Depends(require_user)):
     return await _aside_request("empty-now", body, caller)
+
+
+# ── Bring it back (1.100.0) ─────────────────────────────────────────────────
+#
+#   GET  /api/storage/lab/nas-copies/bring-back          what each NAS holds (its reports), its snapshots, and those asked
+#   POST /api/storage/lab/nas-copies/bring-back          {site, nas, lead, root, entry, snapshot: "" (the newest) or a name}
+#   POST /api/storage/lab/nas-copies/bring-back/cancel   {site, nas, lead, id}
+#
+# Where the copy's table says bring_back = true, a folder the NAS holds comes
+# back to the cluster when the NAS next looks (every 10 minutes), into a new
+# folder beside where it was (NAME.brought-back.WHEN), written as its owner:
+# nothing there is written over. For the PI and the lab's research assistants
+# (not on the PI's own folders). The folder's owner is emailed.
+
+_demo_bring: dict = {}                   # (username, nas) -> [records asked] (1.100.0)
+BRING_SOON = 20                          # the demo's NAS "looks" this many seconds after it is asked
+
+
+def _demo_snapshots(now: float | None = None) -> list:
+    """The demo NAS's snapshots: daily at 03:00 for a week, then weekly on Sundays at 03:30 for two months."""
+    now = now or time.time()
+    out = []
+    for d in range(1, 8):
+        t = time.localtime(now - d * 86400)
+        out.append(time.strftime("auto-%Y-%m-%d_03-00", t))
+    for w in range(1, 9):
+        t = now - 7 * 86400 - w * 7 * 86400
+        lt = time.localtime(t)
+        t -= ((lt.tm_wday + 1) % 7) * 86400                   # back to that week's Sunday
+        out.append(time.strftime("auto-%Y-%m-%d_03-30", time.localtime(t)))
+    return [{"name": n, "at": f"{n[5:15]}T{n[16:18]}:{n[19:21]}:00"} for n in out]
+
+
+def _demo_held(lead: str, copy: dict) -> list:
+    """What the demo's NAS holds of each folder it copies: every folder (it
+    copied them all before the PI picked; those no longer picked since keep
+    their copy of then), and those set aside since: the NAS keeps what it
+    copied."""
+    roots = []
+    with _demo_lock:
+        aside = [r for r in _demo_aside.get((lead, copy.get("nas"))) or []]
+    before = time.strftime("%Y-%m-%dT00:55:00", time.localtime(time.time() - 8 * 86400))
+    for r in copy.get("roots") or []:
+        folders = {f["id"]: {"id": f["id"], "name": f["name"], "owner": f.get("owner") or "",
+                             "copied_at": (f.get("copied") or {}).get("at") or before, "ok": True, "unreadable": 0}
+                   for f in r.get("folders") or []}
+        for a in aside:
+            if a.get("root") == r["root"] and a.get("entry") not in folders:
+                folders[a["entry"]] = {"id": a["entry"], "name": a["name"], "owner": a.get("owner") or "",
+                                       "copied_at": a.get("copied_at"), "ok": True, "unreadable": 0}
+        roots.append({"root": r["root"], "folders": sorted(folders.values(), key=lambda f: f["name"]),
+                      "snapshots": _demo_snapshots() if folders else []})
+    return roots
+
+
+def _demo_bring_records(lead: str, now: float | None = None) -> list:
+    """The demo's asked ones; its made-up NAS takes each BRING_SOON seconds after it was asked."""
+    now = now or time.time()
+    out = []
+    with _demo_lock:
+        for (who, nas), recs in _demo_bring.items():
+            if who != lead:
+                continue
+            for r in recs:
+                if r.get("state") == "asked" and now - r["_t"] >= BRING_SOON:
+                    r.update(state="brought back", started=r["at"], done_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
+                             rc=0, files=412, sent=412, bytes=3_870_000_000, seconds=14)
+                out.append({k: v for k, v in r.items() if not k.startswith("_")} | {"nas_copy": nas})
+    return out
+
+
+def _bring_letter(rec: dict, site: str, lead: str, me: str) -> tuple[str, str]:
+    """The email to the folder's owner: which copy of it comes back, where, and that nothing is written over."""
+    who = (f"{lead}, your lab's PI," if me == lead else f"{me}, your lab's research assistant (for {lead}),")
+    nas = rec.get("nas") or "the lab's NAS"
+    which = (f"its copy in {nas}'s snapshot of {str(rec.get('snapshot_at') or rec.get('snapshot'))[:16].replace('T', ' ')}"
+             if rec.get("snapshot") else f"its newest copy on {nas} (from {str(rec.get('copied_at') or '')[:10]})")
+    subject = f"Your folder {rec.get('name')} is being brought back on {site}"
+    text = (f"{who} asked that your folder {rec.get('name')} be brought back from {nas}: {which}.\n\n"
+            f"It comes into a new folder, {site}:{rec.get('root')}/{rec.get('into')}, within about 10 minutes "
+            "(longer for a big folder), as yours. Nothing there is written over: if a folder of that name is "
+            "there already, it isn't brought back.\n"
+            "\n-- NØMAÐ, for research computing\n")
+    return subject, text
+
+
+def _tell_owner_back(rec: dict, site: str, lead: str, me: str) -> str:
+    owner = str(rec.get("owner") or "")
+    if not owner or owner.isdigit():
+        return "not sent: no account to write to"
+    try:
+        from nomad.console.app.api.routes.lab_accounts import _context
+        A, _D, config, cs, s, conn, _path = _context()
+        if conn is not None:
+            conn.close()
+        subject, text = _bring_letter(rec, site, lead, me)
+        return A._send_to(config, cs, s, owner, subject, text)
+    except Exception as exc:                   # noqa: BLE001 -- it was asked all the same
+        log.warning("bring back: the email to the folder's owner: %s", type(exc).__name__)
+        return f"not sent ({type(exc).__name__})"
+
+
+async def _led_with(user: str, key: str) -> tuple[list, list, object, object]:
+    """([(site, copy)] USER leads whose gate does KEY, problems, remote, hub)."""
+    from nomad.console.app.api.routes import files as FR
+    remote, sites, hub = await asyncio.to_thread(_gate_sites, user)
+    asked = await asyncio.gather(*(FR._ask(remote, s, hub, user, "nas-copies", TIMEOUT) for s in sites))
+    found, problems = [], []
+    for site, doc in zip(sites, asked):
+        if doc.get("ok"):
+            found += [(site, c) for c in doc.get("copies") or [] if isinstance(c, dict) and c.get(key)]
+        elif not any(w in str(doc.get("error") or "") for w in NOT_THEIRS):
+            problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
+    return found, problems, remote, hub
+
+
+def _not_pis(rows: list, lead: str) -> list:
+    return [r for r in rows if r.get("owner") != lead]
+
+
+@router.get("/bring-back")
+async def bring_back_list(caller: dict = Depends(require_user)):
+    said, leads = await _leads(caller)
+    if said is not None:
+        return {**said, "asked": []}
+    copies, asked, problems = [], [], []
+    for who in leads:
+        lead, as_ = who["lead"], who["as"]
+        if _demo():
+            got = await asyncio.to_thread(_demo_copies, lead)
+            for c in got.get("copies") or []:
+                if not c.get("bring_back"):
+                    continue
+                roots = await asyncio.to_thread(_demo_held, lead, c)
+                copies.append({"site": c["site"], "nas_copy": c["nas"], "nas": c.get("to") or c["nas"], "lead": lead,
+                               "as_caller": as_, "roots": roots})
+            recs = await asyncio.to_thread(_demo_bring_records, lead)
+        else:
+            from nomad.console.app.api.routes import files as FR
+            try:
+                found, probs, remote, hub = await _led_with(lead, "bring_back")
+            except Exception as exc:           # noqa: BLE001
+                problems.append(f"the hub's list of machines couldn't be read ({type(exc).__name__})")
+                continue
+            problems += probs
+            recs = []
+            for site, c in found:
+                roots = []
+                for root in c.get("roots") or []:
+                    doc = await FR._ask(remote, site, hub, lead, "nas-held", TIMEOUT, nas=c["name"], root=root)
+                    if doc.get("ok"):
+                        roots.append({"root": root, "folders": [f for f in doc.get("folders") or [] if isinstance(f, dict)],
+                                      "snapshots": [s for s in doc.get("snapshots") or [] if isinstance(s, dict)]})
+                    else:
+                        problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
+                copies.append({"site": site["name"], "nas_copy": c["name"], "nas": c.get("to") or c["name"], "lead": lead,
+                               "as_caller": as_, "roots": roots})
+                doc = await FR._ask(remote, site, hub, lead, "bring-backs", TIMEOUT, nas=c["name"])
+                if doc.get("ok"):
+                    recs += [{**r, "site": site["name"], "nas_copy": c["name"]}
+                             for r in doc.get("brought_back") or [] if isinstance(r, dict)]
+                else:
+                    problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
+        recs = [{**r, "lead": lead, "as_caller": as_} for r in recs]
+        if as_ == "assistant":
+            recs = _not_pis(recs, lead)
+            for c in copies:
+                if c["lead"] == lead:
+                    c["roots"] = [{**r, "folders": _not_pis(r["folders"], lead)} for r in c["roots"]]
+        asked += recs
+    for r in asked:
+        r.pop("into_hex", None)
+    asked.sort(key=lambda r: (r.get("state") not in ("asked", "bringing"), str(r.get("at") or "")), reverse=False)
+    return {"copies": copies, "asked": asked, **({"problems": problems} if problems else {})}
+
+
+async def _bring_request(op: str, body: dict, caller: dict) -> dict:
+    said, leads = await _leads(caller)
+    if said is not None:
+        raise HTTPException(status_code=403, detail="Only a lab's PI, or its research assistants, bring its folders back.")
+    site_name, nas, lead = body.get("site"), body.get("nas"), body.get("lead") or caller.get("username") or ""
+    me = caller.get("username") or ""
+    who = next((x for x in leads if x["lead"] == lead), None)
+    if who is None:
+        raise HTTPException(status_code=403, detail="Not a copy you pick for: your own, or your labs' PIs'.")
+    if not (isinstance(site_name, str) and site_name and isinstance(nas, str) and nas):
+        raise HTTPException(status_code=422, detail="{site, nas, lead, ...}")
+    if op == "bring-back":
+        root, entry, snap = body.get("root"), body.get("entry"), body.get("snapshot") or ""
+        if not (isinstance(root, str) and root and isinstance(entry, str) and entry and isinstance(snap, str)):
+            raise HTTPException(status_code=422, detail="{site, nas, lead, root, entry, snapshot}")
+    else:
+        rid = body.get("id")
+        if not (isinstance(rid, str) and rid):
+            raise HTTPException(status_code=422, detail="{site, nas, lead, id}")
+    if _demo():
+        return await asyncio.to_thread(_demo_bring_do, op, lead, who["as"], me, site_name, nas, body)
+    from nomad.console.app.api.routes import files as FR
+    remote, sites, hub = await asyncio.to_thread(_gate_sites, lead)
+    site = remote.site_named(sites, site_name)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"{site_name}: not a machine this hub asks.")
+    if op == "bring-back":
+        held_ = await FR._ask(remote, site, hub, lead, "nas-held", TIMEOUT, nas=nas, root=root)
+        f = next((x for x in held_.get("folders") or [] if isinstance(x, dict) and x.get("id") == entry), None)
+        if who["as"] == "assistant" and f is not None and f.get("owner") == lead:
+            raise HTTPException(status_code=403, detail="The PI's own folders are theirs to bring back.")
+        doc = await FR._ask(remote, site, hub, lead, "bring-back", TIMEOUT, nas=nas, root=root, entry=entry,
+                            snapshot=snap or None, by=me if me != lead else None)
+        action, target = "bring_back", f"{site_name}:{nas}:{root}"
+        details = {"entry": entry, **({"snapshot": snap} if snap else {})}
+    else:
+        if who["as"] == "assistant":
+            lst = await FR._ask(remote, site, hub, lead, "bring-backs", TIMEOUT, nas=nas)
+            r = next((x for x in lst.get("brought_back") or [] if isinstance(x, dict) and x.get("id") == rid), None)
+            if r is not None and r.get("owner") == lead:
+                raise HTTPException(status_code=403, detail="The PI's own folders are theirs.")
+        doc = await FR._ask(remote, site, hub, lead, "bring-back-cancel", TIMEOUT, nas=nas, id=rid)
+        action, target, details = "bring_back_cancel", f"{site_name}:{nas}", {"id": rid}
+    await FR._audit(me, action, target, {**details, "ok": bool(doc.get("ok")), **({"for": lead} if lead != me else {}),
+                                         **({"error": str(doc.get("error"))[:200]} if not doc.get("ok") else {})},
+                    must=False)
+    if not doc.get("ok"):
+        raise HTTPException(status_code=409, detail=str(doc.get("error") or "the gate didn't do it")[:400])
+    rec = {k: v for k, v in (doc.get("record") or {}).items() if k != "into_hex"}
+    told = await asyncio.to_thread(_tell_owner_back, rec, site_name, lead, me) if op == "bring-back" else None
+    return {"ok": True, "record": {**rec, "site": site_name, "nas_copy": nas}, **({"email": told} if told else {})}
+
+
+def _demo_bring_do(op, lead, as_, me, site, nas, body) -> dict:
+    """The demo's Bring it back: a folder its made-up NAS holds, asked back; its NAS takes it soon after."""
+    if op == "bring-back-cancel":
+        with _demo_lock:
+            rec = next((r for r in _demo_bring.get((lead, nas)) or [] if r.get("id") == body.get("id")), None)
+            if rec is None:
+                raise HTTPException(status_code=404, detail="No request by that id.")
+            if as_ == "assistant" and rec.get("owner") == lead:
+                raise HTTPException(status_code=403, detail="The PI's own folders are theirs.")
+            if rec.get("state") != "asked":
+                raise HTTPException(status_code=409, detail=f"It is {rec.get('state')} already: only one still "
+                                                            "waiting can be called off.")
+            rec.update(state="called off", done_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+            return {"ok": True, "record": {k: v for k, v in rec.items() if not k.startswith("_")} | {"nas_copy": nas},
+                    "demo": True}
+    got = _demo_copies(lead)
+    copy = next((c for c in got.get("copies") or [] if c.get("site") == site and c.get("nas") == nas), None)
+    if copy is None or not copy.get("bring_back"):
+        raise HTTPException(status_code=409, detail="Bringing folders back isn't turned on for that copy.")
+    root, entry, snap = body.get("root"), body.get("entry"), body.get("snapshot") or ""
+    r = next((x for x in _demo_held(lead, copy) if x["root"] == root), None)
+    f = next((x for x in (r or {}).get("folders") or [] if x["id"] == entry), None)
+    if f is None:
+        raise HTTPException(status_code=409, detail=f"No night's report says {copy.get('to')} holds a copy of that "
+                                                    "folder (in the demo, nas-02's are).")
+    if as_ == "assistant" and f.get("owner") == lead:
+        raise HTTPException(status_code=403, detail="The PI's own folders are theirs to bring back.")
+    s = next((x for x in r["snapshots"] if x["name"] == snap), None) if snap else None
+    if snap and s is None:
+        raise HTTPException(status_code=409, detail=f"{snap}: not a snapshot the NAS lists.")
+    t = time.time()
+    with _demo_lock:
+        recs = _demo_bring.setdefault((lead, nas), [])
+        same = next((x for x in recs if x.get("entry") == entry and x.get("state") in ("asked", "bringing")), None)
+        if same is not None:
+            raise HTTPException(status_code=409, detail=f"{f['name']} is asked for already ({same['state']}, "
+                                                        f"into {same['into']}).")
+        rec = {"id": "@" + format(int(t * 1000) % (1 << 96), "024x"), "root": root, "entry": entry, "name": f["name"],
+               "owner": f.get("owner") or "", "as": f.get("owner") or lead, "lead": lead, "by": me,
+               "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)), "snapshot": snap,
+               "snapshot_at": (s or {}).get("at"), "copied_at": f.get("copied_at"),
+               "into": f"{f['name']}.brought-back.{time.strftime('%Y%m%d-%H%M', time.localtime(t))}",
+               "state": "asked", "nas": copy.get("to") or nas, "site": site, "_t": t}
+        recs.append(rec)
+    return {"ok": True, "record": {k: v for k, v in rec.items() if not k.startswith("_")} | {"nas_copy": nas},
+            "email": "demo", "demo": True}
+
+
+@router.post("/bring-back")
+async def bring_back(body: dict = Body(...), caller: dict = Depends(require_user)):
+    return await _bring_request("bring-back", body, caller)
+
+
+@router.post("/bring-back/cancel")
+async def bring_back_cancel(body: dict = Body(...), caller: dict = Depends(require_user)):
+    return await _bring_request("bring-back-cancel", body, caller)

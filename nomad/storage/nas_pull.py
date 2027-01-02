@@ -28,6 +28,13 @@ it: staff see each night, the PI the lab's lines, each person their own.
     python3 -I nomad-backup.py cron [--at HH:MM] [--apply]
                                            TrueNAS: its Cron Job, made or changed (at the time the settings
                                            say, unless --at); elsewhere, root's crontab line
+    python3 -I nomad-backup.py bring-back  (1.100.0) the folders the lab's PI asked to have brought back to
+                                           the cluster: each sent, from the newest copy here or a snapshot,
+                                           into a new folder beside where it was, written there as its owner;
+                                           only when the cluster's settings say bring_back = true
+    python3 -I nomad-backup.py cron --bring-back [--every MINUTES] [--apply]
+                                           its Cron Job (every 10 minutes): a folder asked for comes back
+                                           within about that
     python3 -I nomad-backup.py status      the last nights, in counts
 
 Python 3.7 or later, its standard library alone; ssh, ssh-keygen and rsync.
@@ -58,6 +65,11 @@ CLUSTER_RE = re.compile(r"[a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252
 KEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa")
 EXCLUDES = ["Rtmp*/", ".nfs*"]
 TIMEOUT = 1800                       # rsync: seconds with nothing moving before it gives up
+TOKEN_RE = re.compile(r"@[0-9a-f]{24}")
+SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+SNAP_WHEN = re.compile(r"(\d{4})-?(\d\d)-?(\d\d)[_T-]?(\d\d)[-:]?(\d\d)")
+MAX_SNAPSHOTS = 120
+BRING_DESCRIPTION = "NOMAD bring back: folders the lab's PI asked for, back to the cluster (nomad-backup.py)"
 KEEP = 60                            # nights of reports and logs kept here
 DESCRIPTION = "NOMAD backup: the lab's folders copied from the cluster (nomad-backup.py)"
 TOOLS = ("/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin")
@@ -469,6 +481,8 @@ def cmd_run(a):
             root, dest = c["from"], c["to"]
             row = {"root": root, "dest": dest, "listed": False, "error": None, "entries": 0, "copied": 0}
             report["roots"].append(row)
+            if os.path.isdir(dest) and not os.path.islink(dest):
+                row["snapshots"] = snapshots(dest)          # older copies a folder can be brought back from (1.100.0)
             if not os.path.isdir(dest) or os.path.islink(dest):
                 row["error"] = "the NAS folder isn't there"
                 log.write("{} {}: {}\n".format(now_iso(), root, row["error"]))
@@ -560,6 +574,147 @@ def _background(a):
     os._exit(code or 0)
 
 
+# ── bring it back (1.100.0) ─────────────────────────────────────────────────
+
+def token_of(raw):
+    """A folder's id, as the cluster's gate names it (the sha256 of its name)."""
+    import hashlib
+    return "@" + hashlib.sha256(raw if isinstance(raw, bytes) else os.fsencode(raw)).hexdigest()[:24]
+
+
+def dataset_root(dest):
+    """The folder holding DEST's ZFS snapshots (.zfs/snapshot beside its
+    dataset's top) and DEST's path under it; (None, None) when it has none."""
+    p = os.path.abspath(dest)
+    while True:
+        if os.path.isdir(os.path.join(p, ".zfs", "snapshot")):
+            return p, os.path.relpath(os.path.abspath(dest), p)
+        up = os.path.dirname(p)
+        if up == p:
+            return None, None
+        p = up
+
+
+def snapshots(dest):
+    """The snapshots of DEST's dataset, newest first: each one's name and
+    when it was taken (from its name, as TrueNAS names them: auto-2027-01-02_03-00).
+    Only listed: none is opened."""
+    top, _rel = dataset_root(dest)
+    if not top:
+        return []
+    d = os.path.join(top, ".zfs", "snapshot")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        if not SNAP_RE.fullmatch(n):
+            continue
+        m = SNAP_WHEN.search(n)
+        out.append({"name": n, "at": "{}-{}-{}T{}:{}:00".format(*m.groups()) if m else None})
+    out.sort(key=lambda x: (x["at"] or "", x["name"]), reverse=True)
+    return out[:MAX_SNAPSHOTS]
+
+
+def held_dir(dest, entry, snap=""):
+    """(path as bytes, None) of the folder by id ENTRY in DEST, or in the
+    snapshot SNAP of it; else (None, why)."""
+    base = os.fsencode(dest)
+    if snap:
+        if not SNAP_RE.fullmatch(snap):
+            return None, "not a snapshot's name"
+        top, rel = dataset_root(dest)
+        if not top:
+            return None, "this NAS keeps no snapshots of that folder"
+        where = os.path.normpath(os.path.join(top, ".zfs", "snapshot", snap, rel))
+        if not os.path.isdir(where):
+            return None, f"{snap}: no such snapshot here"
+        base = os.fsencode(where)
+    try:
+        names = os.listdir(base)
+    except OSError as e:
+        return None, f"the copy here can't be listed: {e.strerror}"
+    for n in names:
+        if token_of(n) == entry:
+            path = base + b"/" + n
+            if os.path.isdir(path) and not os.path.islink(path):
+                return path, None
+            return None, "not a folder here"
+    return None, "this NAS holds no copy of that folder" + (" in that snapshot" if snap else "")
+
+
+def cmd_bring_back(a):
+    if os.geteuid() != 0:
+        stop("bring-back runs as root (it reads the copy's files as they are)")
+    s = load()
+    rsync = tool("rsync")
+    if not rsync:
+        stop("no rsync here")
+    lock = open(os.path.join(STATE, "bring-back.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        say("Bringing folders back already (the one before is still sending).")
+        return 0
+    got = gate(s, ["bring-back-list"], timeout=120)
+    if not got.get("ok"):
+        stop("the cluster's gate: {}".format(got.get("error")), 3)
+    if got.get("off"):
+        say("Bringing folders back isn't turned on on the cluster for this NAS (bring_back = true).")
+        return 0
+    asked = [r for r in got.get("asked") or [] if isinstance(r, dict)][:20]
+    if not asked:
+        say("Nothing asked for.")
+        return 0
+    copies = {c["from"]: c["to"] for c in s.get("copies") or []}
+    bad = 0
+    bdir = os.path.join(_logs(), "bring-back")          # apart: the nights' logs are pruned by count
+    os.makedirs(bdir, mode=0o700, exist_ok=True)
+    with open(os.path.join(bdir, "{}.log".format(time.strftime("%Y%m%d-%H%M%S"))), "w",
+              encoding="utf-8", errors="backslashreplace") as log:
+        os.chmod(log.name, 0o600)
+        for r in asked:
+            rid, root, entry, snap = r.get("id"), r.get("root"), r.get("entry"), r.get("snapshot") or ""
+            if not (isinstance(rid, str) and TOKEN_RE.fullmatch(rid) and isinstance(entry, str)
+                    and TOKEN_RE.fullmatch(entry) and isinstance(root, str) and ROOT_RE.fullmatch(root)):
+                continue
+            dest = copies.get(root)
+            path, why = (None, f"this NAS doesn't copy {root} (fetch --apply takes the settings)") \
+                if not dest else held_dir(dest, entry, snap)
+            if path is None:
+                log.write(f"{now_iso()} {rid} {root}: not sent: {why}\n")
+                gate(s, ["bring-back-done", "--id", rid], data=json.dumps({"rc": -1, "error": why}).encode(),
+                     timeout=120)
+                bad += 1
+                continue
+            argv = [rsync, "-a", "--numeric-ids", "--stats", f"--timeout={TIMEOUT}",
+                    "-e", " ".join(shlex.quote(w) for w in ssh_words(s)),
+                    "--rsync-path", f"bring-back-receive --id {rid} -- rsync",
+                    path + b"/", "{}:{}/{}/".format(s["cluster"], root, rid)]
+            t0 = time.time()
+            p = subprocess.run(argv, capture_output=True, env=dict(os.environ, LC_ALL="C", LANG="C"))
+            out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+            st = parse_stats(out, err)
+            said = {"rc": p.returncode, "files": st["files"], "sent": st["sent"], "bytes": st["bytes"],
+                    "unreadable": st["unreadable"], "seconds": int(time.time() - t0),
+                    "error": None if p.returncode in (0, 23, 24) else _reason(err)}
+            said = {k: v for k, v in said.items() if v is not None}
+            log.write("{} {} {}{}: exit {}, {} files, {} bytes{}\n".format(
+                now_iso(), rid, root, f" (snapshot {snap})" if snap else "", p.returncode, st["sent"],
+                st["bytes"], (": " + said["error"]) if said.get("error") else ""))
+            for x in err.splitlines()[:20]:
+                log.write("    " + x + "\n")
+            log.flush()
+            told = gate(s, ["bring-back-done", "--id", rid], data=json.dumps(said).encode(), timeout=120)
+            if not told.get("ok"):
+                log.write("{} {}: the cluster wasn't told: {}\n".format(now_iso(), rid, told.get("error")))
+            bad += p.returncode not in (0, 23, 24)
+    _prune(bdir, ".log")
+    say(f"Brought back: {len(asked) - bad} of {len(asked)} asked.")
+    return 1 if bad else 0
+
+
 # ── check ───────────────────────────────────────────────────────────────────
 
 def cmd_check(a):
@@ -600,17 +755,28 @@ def _midclt(*words):
     return json.loads(text) if text else None
 
 
+def _its_job(j, me, what):
+    """Whether a Cron Job runs this script's WHAT (run: the nightly copy;
+    bring-back, 1.100.0): found by the script and word it runs, never by its
+    description."""
+    words = str(j.get("command") or "").split()
+    return me in words and what in words
+
+
 def cmd_cron(a):
     s = load()
+    py = tool("python3") or sys.executable
+    me = os.path.abspath(__file__)
+    if not PLAIN.fullmatch(py) or not PLAIN.fullmatch(me):
+        stop("python3's path and this script's must be plain (letters, digits . _ - /)")
+    source = s["cluster"].split("@", 1)[1]
+    if a.bring_back:
+        return _cron_bring_back(a, py, me, source)
     m = re.fullmatch(r"([01]?[0-9]|2[0-3]):([0-5][0-9])", a.at or s.get("at") or "23:40")
     if not m:
         stop("--at HH:MM (24 hours)")
     hour, minute = str(int(m.group(1))), str(int(m.group(2)))
-    py = tool("python3") or sys.executable
-    me = os.path.abspath(__file__)
     command = f"{py} -I {me} run"
-    if not PLAIN.fullmatch(py) or not PLAIN.fullmatch(me):
-        stop("python3's path and this script's must be plain (letters, digits . _ - /)")
     if not tool("midclt"):
         say("Not TrueNAS: in root's crontab (crontab -e as root), one line:")
         say(f"{minute} {hour} * * * {command} >/dev/null 2>&1")
@@ -618,12 +784,11 @@ def cmd_cron(a):
     # Its source in the description (1.87.4): one NAS may copy from several
     # places, each with this script in a folder of its own and a Cron Job of
     # its own, found by the script it runs (never by its description).
-    source = s["cluster"].split("@", 1)[1]
     want = {"user": "root", "command": command, "description": f"{DESCRIPTION}, from {source}", "enabled": True,
             "stdout": True, "stderr": True,
             "schedule": {"minute": minute, "hour": hour, "dom": "*", "month": "*", "dow": "*"}}
     jobs = _midclt("cronjob.query") or []
-    mine = [j for j in jobs if me in str(j.get("command") or "").split()]
+    mine = [j for j in jobs if _its_job(j, me, "run")]
     if len(mine) > 1:
         stop(f"{len(mine)} Cron Jobs are this script's: keep one (Tasks > Cron Jobs)")
     if mine:
@@ -647,6 +812,49 @@ def cmd_cron(a):
     got = _midclt("cronjob.create", json.dumps(want))
     say("TrueNAS Cron Job {} added: every night at {}:{} (Tasks > Cron Jobs).".format(
         (got or {}).get("id"), hour.zfill(2), minute.zfill(2)))
+    return 0
+
+
+def _cron_bring_back(a, py, me, source):
+    """bring-back's own Cron Job (1.100.0): every few minutes, so a folder
+    asked for comes back within about that. It asks the cluster's gate once
+    each time, and does nothing more when nothing is asked."""
+    every = a.every if a.every is not None else 10
+    if not 5 <= every <= 60 or 60 % every:
+        stop("--every: minutes that divide an hour, 5 to 60 (5, 10, 15, 20, 30, 60)")
+    minute = "0" if every == 60 else f"*/{every}"
+    command = f"{py} -I {me} bring-back"
+    said = "every hour" if every == 60 else f"every {every} minutes"
+    if not tool("midclt"):
+        say("Not TrueNAS: in root's crontab (crontab -e as root), one line:")
+        say(f"{minute} * * * * {command} >/dev/null 2>&1")
+        return 0
+    want = {"user": "root", "command": command, "description": f"{BRING_DESCRIPTION}, to {source}", "enabled": True,
+            "stdout": True, "stderr": True,
+            "schedule": {"minute": minute, "hour": "*", "dom": "*", "month": "*", "dow": "*"}}
+    jobs = _midclt("cronjob.query") or []
+    mine = [j for j in jobs if _its_job(j, me, "bring-back")]
+    if len(mine) > 1:
+        stop(f"{len(mine)} Cron Jobs bring folders back with this script: keep one (Tasks > Cron Jobs)")
+    if mine:
+        j = mine[0]
+        have = {k: j.get(k) for k in want}
+        have["schedule"] = {k: str((j.get("schedule") or {}).get(k)) for k in want["schedule"]}
+        if have == want:
+            say("TrueNAS Cron Job {}: unchanged ({}).".format(j.get("id"), said))
+            return 0
+        if not a.apply:
+            say("Would change TrueNAS Cron Job {} to run {}: {}. Nothing changed (dry run): add --apply.".format(
+                j.get("id"), said, command))
+            return 0
+        _midclt("cronjob.update", str(j["id"]), json.dumps(want))
+        say("TrueNAS Cron Job {} changed: {}.".format(j.get("id"), said))
+        return 0
+    if not a.apply:
+        say(f"Would add a TrueNAS Cron Job, as root, {said}: {command}. Nothing changed (dry run): add --apply.")
+        return 0
+    got = _midclt("cronjob.create", json.dumps(want))
+    say("TrueNAS Cron Job {} added: {} (Tasks > Cron Jobs).".format((got or {}).get("id"), said))
     return 0
 
 
@@ -693,14 +901,18 @@ def main(argv=None):
     r.add_argument("--background", action="store_true", help="detached: it may take hours")
     r.add_argument("--top-only", action="store_true",
                    help="only the files at each folder's top (with --dry-run: a quick try of the whole way)")
-    c = sub.add_parser("cron", help="the nightly job")
+    c = sub.add_parser("cron", help="the nightly job (or, with --bring-back, the one that brings folders back)")
     c.add_argument("--at", default=None, help="HH:MM (default: the settings' time, else 23:40)")
+    c.add_argument("--bring-back", action="store_true",
+                   help="the Cron Job that brings back the folders the lab's PI asked for (1.100.0)")
+    c.add_argument("--every", type=int, default=None, help="with --bring-back: how often, in minutes (default 10)")
     c.add_argument("--apply", action="store_true")
+    sub.add_parser("bring-back", help="the folders the lab's PI asked for, back to the cluster (1.100.0)")
     st = sub.add_parser("status", help="the last nights, in counts")
     st.add_argument("--nights", type=int, default=7)
     a = p.parse_args(argv)
     fn = {"setup": cmd_setup, "address": cmd_address, "fetch": cmd_fetch, "check": cmd_check, "run": cmd_run,
-          "cron": cmd_cron, "status": cmd_status}.get(a.cmd)
+          "cron": cmd_cron, "status": cmd_status, "bring-back": cmd_bring_back}.get(a.cmd)
     if fn is None:
         p.print_help()
         return 2

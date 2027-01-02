@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.100.0 (January 2027)
+
+- **Bring it back**: a folder the lab's NAS holds a copy of comes back to
+  the cluster, from its newest copy or an older one (the NAS's snapshots),
+  into a new folder beside where it was (`NAME.brought-back.WHEN`; inside
+  the folder, where its place takes no new folder), written as its owner.
+  Nothing is written over, and nothing on the NAS changes. For the PI and
+  the lab's research assistants, on My lab > Storage; the folder's owner is
+  emailed. The NAS looks every 10 minutes (`nomad-backup.py cron
+  --bring-back --apply`).
+- Off unless the copy's table says `bring_back = true` (`nomad storage
+  nas-backup NAME --bring-back on`): the NAS's key then writes on the
+  cluster, only into the new folder a request names, once.
+- The NAS's nightly report lists its snapshots of each copied folder.
+- Set aside's test no longer depends on who runs the tests (GitHub's runner
+  is an ordinary account).
+
 ## v1.99.0 (January 2027)
 
 - **Set aside, to free a cluster's space once a folder's NAS copy is

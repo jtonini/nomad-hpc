@@ -1779,11 +1779,15 @@ def storage_backups_cmd(ctx, days, person, db):
 @click.option('--nas', 'to', metavar='SERVER', help="(1.96.0) The NAS it lands on, as the storage scans name it, "
                                                   "when NAME isn't that (a second copy to one NAS, from another "
                                                   "place: NAME nas1-scratch, --nas nas1). 'none' takes it out.")
+@click.option('--bring-back', 'bring_back', type=click.Choice(['on', 'off']),
+              help="(1.100.0) on: the lead may have a folder the NAS holds brought back here, written as its "
+                   "owner into a new folder beside where it was (the NAS's key then writes here, only that); "
+                   "off, as before: the key only reads.")
 @click.option('--off', is_flag=True, help="Take NAME out, and its key's line.")
 @click.option('--apply', is_flag=True, help="Write it (else only say what would change).")
 @click.pass_context
 def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place, at, excludes, gate, chosen_by,
-                           until_chosen, people, to, off, apply):
+                           until_chosen, people, to, bring_back, off, apply):
     """A lab's NAS copying folders of this cluster each night (1.80.1): all
     its settings in [nas_backups.NAME] of nomad.toml, and the NAS key's line
     in this account's ~/.ssh/authorized_keys (nomad-gate serve --nas NAME
@@ -1800,7 +1804,8 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
             click.echo("No NAS copies here ([nas_backups] in nomad.toml; nomad storage nas-backup NAME ...).")
         for n in got:
             click.echo(f"{n['name']}: {len(n['copies'])} folder(s), every night at {n['at']}"
-                       + (f", from {n['on']}" if n['on'] else "") + (f", listed as {n['lead']}" if n['lead'] else ""))
+                       + (f", from {n['on']}" if n['on'] else "") + (f", listed as {n['lead']}" if n['lead'] else "")
+                       + (", folders may be brought back" if n.get('bring_back') else ""))
             for src, dst in n['copies'].items():
                 click.echo(f"  {src} -> {dst}")
         for p in problems:
@@ -1852,6 +1857,10 @@ def storage_nas_backup_cmd(ctx, name, nas_key, nas_address, copies, lead, place,
             body.pop("nas", None)
         elif to is not None:
             body["nas"] = to
+        if bring_back == "on":
+            body["bring_back"] = True
+        elif bring_back == "off":
+            body.pop("bring_back", None)
         body.setdefault("at", nas_backups.DEFAULT_AT)
         body.setdefault("excludes", list(nas_backups.DEFAULT_EXCLUDES))
         order = nas_backups.KEYS
