@@ -66,7 +66,8 @@ DEFAULT_AT = "23:40"
 DEFAULT_EXCLUDES = [".nfs*"]                 # NFS's own placeholders: never anyone's data
 DEFAULT_GATE = "/usr/local/sw/nomad/bin/nomad-gate"
 KEYS = ("nas_key", "nas_address", "copies", "lead", "on", "at", "excludes", "late_hours", "gate", "chosen_by",
-        "until_chosen", "people", "nas")
+        "until_chosen", "people", "nas", "set_aside_days")
+SET_ASIDE_DAYS = 30                          # how long a folder set aside waits before it is emptied (1.99.0)
 GROUP_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.$-]{0,63}")      # a lab's group (pi1$, lab_kim, ...)
 CHOSEN_BY = ("lead",)
 UNTIL = ("nothing", "everything")
@@ -142,11 +143,15 @@ def one(name: str, raw) -> tuple[dict | None, list]:
         problems.append(f"{where}: people, a group's name (the lab's: its people's folders alone are copied)")
     if people is not None and lead is None:
         problems.append(f"{where}: people needs lead (the lab's PI, whose folders come too)")
+    days = raw.get("set_aside_days", SET_ASIDE_DAYS)
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
+        problems.append(f"{where}: set_aside_days, 1 to 365 (days a folder set aside waits before it is emptied)")
+        days = SET_ASIDE_DAYS
     if problems:
         return None, problems
     return {"name": name, "to": to, "nas_key": key, "nas_address": addr, "copies": dict(copies), "lead": lead, "on": on,
             "at": at, "excludes": list(excludes), "late_hours": late, "gate": gate, "chosen_by": chosen_by,
-            "until_chosen": until, "people": people}, []
+            "until_chosen": until, "people": people, "set_aside_days": days}, []
 
 
 def from_config(config: dict) -> tuple[list, list]:

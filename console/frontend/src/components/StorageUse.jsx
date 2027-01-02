@@ -21,7 +21,7 @@ import { fmtChange, fmtDay, fmtSize, fmtWhen, parseSize } from '@/lib/storage'
 import { otherRuler } from '@/lib/units'
 import { useBinary } from '@/hooks/useUnits'
 import { changeTone, deviceWords, leftWords, notReached, placeTable, planRow, repeatWords, summary } from '@/lib/labCleanup'
-import { canOnce, changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, preferValues, roomWords, startMode, startValue, withChanges } from '@/lib/moves'
+import { asideOffer, canOnce, changesFor, coveredBy, destKey, destinationsFor, entrySize, folderRows, goingTo, nasOf, planSaves, preferValues, roomWords, startMode, startValue, withChanges } from '@/lib/moves'
 import { cellParts, nightLabel, nightTone, nightWords, personLine } from '@/lib/backups'
 import { ageWords, backupRow, barWords, lineSize, oldWords, otherRulerShort, recentWords, shortDay, sortLines, whenWords } from '@/lib/myStorage'
 import { ScrollBox } from '@/components/common/ScrollBox'
@@ -421,6 +421,7 @@ function useSaveToNas(person) {
   }
   if (!data?.can_move) return null
   return {
+    rows: (data.rows || []).filter((r) => !r.own && r.person === person),
     rowFor: (p) => (data.rows || []).find((r) => !r.own && r.person === person && r.server === p.server && r.path === p.path) || null,
     devices: data.devices || [],
     copies,
@@ -444,6 +445,180 @@ function PersonSave({ person, p, binary }) {
           Save to NAS…
         </button>
       )}
+    </div>
+  )
+}
+
+// Set aside (1.99.0): the lab's folders set aside, each with when it is emptied; Put back, or Empty
+// now (its name typed back). For the PI and the lab's research assistants. ``owner``: one person's
+// alone (the hand-over), shown without its own section.
+const ASIDE_NEXT = {
+  'set aside': (r) => `emptied on ${fmtDay(r.empty_after)}`,
+  emptying: () => 'being emptied now',
+  emptied: (r) => `emptied ${fmtDay(r.done_at || r.emptying_at)}`,
+  'put back': (r) => `put back ${fmtDay(r.done_at)}`,
+}
+
+export function SetAsideList({ owner = null }) {
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const [said, setSaid] = useState(null)
+  const [failed, setFailed] = useState(null)
+  const [confirming, setConfirming] = useState(null)
+  const [typed, setTyped] = useState('')
+  useEffect(() => {
+    let live = true
+    const load = () => fetch('/api/storage/lab/nas-copies/set-aside').then((r) => r.json())
+      .then((d) => { if (live) setData(d) }).catch(() => { if (live) setData({ set_aside: [] }) })
+    load()
+    window.addEventListener('nomad:set-aside', load)
+    return () => { live = false; window.removeEventListener('nomad:set-aside', load) }
+  }, [])
+  const recs = (data?.set_aside || []).filter((r) => !owner || r.owner === owner)
+  if (!recs.length) return null
+  const keyOf = (r) => `${r.site}:${r.nas_copy}:${r.root}:${r.entry}:${r.at}`
+  const act = async (r, what, confirm = null) => {
+    setBusy(keyOf(r))
+    setFailed(null)
+    setSaid(null)
+    try {
+      const res = await fetch(`/api/storage/lab/nas-copies/set-aside/${what}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site: r.site, nas: r.nas_copy, lead: r.lead, root: r.root, entry: r.entry, confirm }),
+      })
+      const got = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof got.detail === 'string' ? got.detail : `HTTP ${res.status}`)
+      setSaid(what === 'put-back' ? `${r.name} is back in ${r.site}:${r.root}, as it was.`
+        : `${r.name} is being emptied on ${r.site}. The copy on ${r.nas} stays.`)
+      setConfirming(null)
+      setTyped('')
+      window.dispatchEvent(new Event('nomad:set-aside'))
+      window.dispatchEvent(new Event('nomad:nas-copies-picked'))
+    } catch (e) {
+      setFailed(`${r.name}: ${e.message}`)
+    }
+    setBusy(null)
+  }
+  const table = (
+    <div className="space-y-2">
+      <table className="w-full text-xs">
+        <thead className="text-muted-foreground">
+          <tr>
+            <Head>Folder</Head>
+            {!owner && <Head>Whose</Head>}
+            <Head>Where</Head>
+            <Head help="When it was renamed, where it was, to a hidden name.">Set aside</Head>
+            <Head help="Until this date it can be put back as it was; then it is emptied on the cluster for good. The copy on your lab's NAS stays.">Next</Head>
+            <th className="py-1"><span className="sr-only">Put back or empty</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {recs.map((r) => {
+            const k = keyOf(r)
+            const live = r.state === 'set aside'
+            return (
+              <Fragment key={k}>
+                <tr className={cn('border-t border-border/50', !live && 'text-muted-foreground')}>
+                  <td className="py-1 pr-3 font-mono">{r.name}</td>
+                  {!owner && <td className="py-1 pr-3 font-mono">{r.owner}</td>}
+                  <td className="py-1 pr-3"><MachineName name={r.site} />:{r.root}</td>
+                  <td className="py-1 pr-3">{fmtDay(r.at)}</td>
+                  <td className="py-1 pr-3">{(ASIDE_NEXT[r.state] || (() => r.state))(r)}{r.problem ? ` (${r.problem})` : ''}</td>
+                  <td className="whitespace-nowrap py-1 text-right">
+                    {live && (
+                      <>
+                        <button type="button" disabled={busy === k} onClick={() => act(r, 'put-back')}
+                                className="rounded border border-border px-1.5 hover:bg-accent disabled:opacity-50">Put back</button>
+                        <button type="button" disabled={busy === k} onClick={() => { setConfirming(k); setTyped('') }}
+                                className="ml-1 rounded border border-border px-1.5 text-muted-foreground hover:border-destructive hover:text-destructive disabled:opacity-50">Empty now…</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+                {confirming === k && (
+                  <tr>
+                    <td colSpan={owner ? 5 : 6} className="pb-2">
+                      <div className="space-y-1.5 rounded-md border border-destructive/50 bg-destructive/5 p-2">
+                        <p>Empty <span className="font-mono">{r.name}</span> on {r.site} now, rather than on {fmtDay(r.empty_after)}? It can't be put back after this. The copy on {r.nas} stays.</p>
+                        <label className="flex flex-wrap items-center gap-2">
+                          <span>Type its name to empty it:</span>
+                          <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={`Type ${r.name} to empty it`}
+                                 className="rounded border border-border bg-background px-1.5 py-0.5 font-mono" />
+                        </label>
+                        <div className="flex gap-3">
+                          <button type="button" disabled={busy === k || typed !== r.name} onClick={() => act(r, 'empty', typed)}
+                                  className="rounded-md border border-destructive px-2 py-0.5 font-medium text-destructive disabled:opacity-50">
+                            Empty it now
+                          </button>
+                          <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setConfirming(null)}>Cancel</button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+      {said && <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">{said}</p>}
+      {failed && <p className="text-xs text-destructive" role="alert">{failed}</p>}
+    </div>
+  )
+  if (owner) return table
+  return (
+    <Section title="Set aside"
+             help="Folders set aside from shared places. Each was copied whole to your lab's NAS, then renamed, where it was, to a hidden name: nothing was removed then. Put back renames it back as it was. On the date shown it is emptied on the cluster for good; the copy on your NAS stays.">
+      {table}
+    </Section>
+  )
+}
+
+// When someone leaves (1.99.0): everything they have in shared places, each place's folders saved to
+// the lab's NAS once (Save to NAS…, set to Once), how each copy went, and Set aside once it is whole.
+export function HandOver({ person }) {
+  const ctx = useSaveToNas(person)
+  const [binary] = useBinary()
+  const [open, setOpen] = useState(null)
+  if (!ctx) return null
+  const rows = ctx.rows
+  if (!rows.length) {
+    return <p className="text-[12px] text-muted-foreground">NØMAÐ's scans find nothing of <span className="font-mono">{person}</span>'s in shared places.</p>
+  }
+  return (
+    <div className="space-y-2 text-xs">
+      <p className="text-muted-foreground">
+        Everything of <span className="font-mono">{person}</span>'s in shared places. Save to NAS… copies it to your lab's NAS (set to Once: copied that night, then kept as it is); once a copy is whole, Set aside… clears the space here, and it can be put back for 30 days.
+      </p>
+      <table className="w-full">
+        <tbody>
+          {rows.map((r) => {
+            const k = `${r.server}:${r.path}`
+            return (
+              <Fragment key={k}>
+                <tr className="border-t border-border/50">
+                  <td className="py-1 pr-3"><MachineName name={r.server} />:{r.path}</td>
+                  <td className={NUM}>{fmtSize(r.bytes, binary)}</td>
+                  <td className={cn(NUM, 'text-muted-foreground')}>{r.unchanged_bytes > 0 ? `${fmtSize(r.unchanged_bytes, binary)} unchanged a year` : ''}</td>
+                  <td className="py-1 text-right">
+                    <button type="button" onClick={() => { setOpen(open === k ? null : k); ctx.askCopies() }}
+                            className="rounded border border-border px-2 py-0.5 hover:bg-accent">Save to NAS…</button>
+                  </td>
+                </tr>
+                {open === k && (
+                  <tr>
+                    <td colSpan={4} className="pb-2">
+                      <MoveTo row={r} devices={ctx.devices} copies={ctx.copies} binary={binary} defaultMode="once"
+                              onSaved={ctx.onSaved} onClose={() => setOpen(null)} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+      <SetAsideList owner={person} />
     </div>
   )
 }
@@ -786,11 +961,18 @@ export function LabStorage() {
 // the copies landing on them: never offered for cleaning.
 const COPY_PLACE = { all: 'all of it', some: 'some of it', none: 'no copy known' }
 
-function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
+function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer, defaultMode = null }) {
   const dests = destinationsFor(row, copies?.copies, devices)
   const [values, setValues] = useState({})
-  // How often each folder is copied (1.98.0): once, or every night
+  // How often each folder is copied (1.98.0): once, or every night; a folder not copied anywhere
+  // yet starts as defaultMode says (1.99.0: once, for someone who has left)
   const [modes, setModes] = useState({})
+  // Set aside (1.99.0): the folder being asked about, and what came of it
+  const [aside, setAside] = useState(null)
+  const [asideBusy, setAsideBusy] = useState(false)
+  const [asideSaid, setAsideSaid] = useState(null)
+  const [asideFailed, setAsideFailed] = useState(null)
+  const [asideDone, setAsideDone] = useState({})
   // Opened from the plan (1.97.3): its suggested NAS set once the copies are known
   const [preset, setPreset] = useState(false)
   useEffect(() => {
@@ -832,9 +1014,13 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
     )
   }
   const covered = coveredBy(rows, values)
-  const changes = changesFor(rows.filter((r) => !covered[r.name]), values, modes)
+  const modeOf = (r) => modes[r.name] ?? (defaultMode === 'once' && !r.now.length ? 'once' : startMode(r))
+  const modesNow = Object.fromEntries(rows.map((r) => [r.name, modeOf(r)]))
+  // a folder set aside in this panel is no longer here to copy (its copy on the NAS stays)
+  const toCopy = rows.filter((r) => !covered[r.name] && !asideDone[r.name])
+  const changes = changesFor(toCopy, values, modesNow)
   const plan = planSaves(dests, changes)
-  const going = goingTo(rows.filter((r) => !covered[r.name]), values, sizeOf)
+  const going = goingTo(toCopy, values, sizeOf)
   const rooms = Object.entries(going).map(([nas, bytes]) => {
     const dev = (devices || []).find((x) => x.server === nas)
     return { nas, ...roomWords(bytes, dev?.available_bytes ?? null, (b) => fmtSize(b, binary), dev?.ratio ?? null) }
@@ -877,6 +1063,30 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
     if (bad.length) setFailed(`${bad.join('; ')}. A folder that couldn't go to its new NAS stays where it was.`)
     setBusy(false)
   }
+  const setAsideNow = async (r, o) => {
+    setAsideBusy(true)
+    setAsideFailed(null)
+    try {
+      const res = await fetch('/api/storage/lab/nas-copies/set-aside', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site: o.site, nas: o.copyName, lead: o.lead, root: o.root, entry: o.id }),
+      })
+      const got = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(typeof got.detail === 'string' ? got.detail : `HTTP ${res.status}`)
+      const rec = got.record || {}
+      setAsideSaid(`${r.name} is set aside: renamed, in the same place, to ${rec.as}. It can be put back until ${fmtDay(rec.empty_after)} (under Set aside, on My lab > Storage); after that it is emptied on ${row.server}. The copy on ${o.nas} stays.`
+        + (got.email === 'sent' ? ` ${row.person} was emailed.` : ''))
+      setAside(null)
+      setAsideDone((d) => ({ ...d, [r.name]: rec.empty_after || true }))
+      onSaved?.()
+      window.dispatchEvent(new Event('nomad:set-aside'))
+    } catch (e) {
+      setAsideFailed(e.message)
+    }
+    setAsideBusy(false)
+  }
+  const asking = aside ? rows.find((x) => x.name === aside) : null
+  const askingOffer = asking ? asideOffer(asking) : null
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
       <p>Where each of <span className="font-mono">{row.person}</span>'s folders on <MachineName name={row.server} />:{row.path} is copied{often ? ', and how often: every night, or once' : ' each night'}. They stay here too.
@@ -898,16 +1108,31 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
               const size = sizeOf(r.entry)
               const nowAt = r.now.length === 1 ? r.offers.find((o) => o.key === r.now[0]) : null
               const onceNow = nowAt?.once ? onceWords({ once: nowAt.once, once_done: nowAt.onceDone }, fmtDay) : ''
-              const mode = modes[r.name] ?? startMode(r)
+              const mode = modeOf(r)
+              const lastCopy = nowAt?.copied
+                ? (nowAt.copied.running ? `a copy to ${nowAt.nas} is going on`
+                  : nowAt.copied.ok ? `copied whole to ${nowAt.nas}, ${fmtDay(nowAt.copied.at)}`
+                    : `its last copy to ${nowAt.nas} isn't whole${nowAt.copied.unreadable ? ` (${nowAt.copied.unreadable} files it couldn't read)` : ''}`)
+                : ''
+              const setAsideTill = asideDone[r.name]
+              const mayAside = !setAsideTill && asideOffer(r) && v === start && !covered[r.name]
               return (
                 <tr key={r.name} className="border-t border-border/50">
                   <td className="py-1 pr-3">
                     <span className="font-mono">{r.name}</span>
-                    {onceNow && <div className="text-[12px] text-muted-foreground">{onceNow}</div>}
+                    {(onceNow || lastCopy) && <div className="text-[12px] text-muted-foreground">{[onceNow, lastCopy].filter(Boolean).join('; ')}</div>}
+                    {mayAside && (
+                      <button type="button" disabled={asideBusy || busy} onClick={() => { setAside(r.name); setAsideSaid(null); setAsideFailed(null) }}
+                              className="mt-0.5 rounded border border-border px-1.5 text-[12px] text-muted-foreground hover:border-brand-500 hover:text-foreground">
+                        Set aside…
+                      </button>
+                    )}
                   </td>
                   <td className={NUM}>{size > 0 ? fmtSize(size, binary) : ''}</td>
                   <td className="py-1">
-                    {covered[r.name] ? (
+                    {setAsideTill ? (
+                      <span className="text-muted-foreground">set aside{typeof setAsideTill === 'string' ? `: it can be put back until ${fmtDay(setAsideTill)}` : ''}</span>
+                    ) : covered[r.name] ? (
                       <span className="text-muted-foreground">with {r.name.split('/')[0]}, to {label(covered[r.name])}</span>
                     ) : (
                       <select aria-label={`Where ${r.name} goes`} value={v} disabled={busy || Boolean(said)}
@@ -923,7 +1148,7 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
                   </td>
                   {often && (
                     <td className="py-1">
-                      {!covered[r.name] && canOnce(r, v) && (
+                      {!covered[r.name] && !setAsideTill && canOnce(r, v) && (
                         <select aria-label={`How often ${r.name} is copied`} value={mode} disabled={busy || Boolean(said)}
                                 onChange={(ev) => setModes({ ...modes, [r.name]: ev.target.value })}
                                 className="rounded border border-border bg-background px-1 py-0.5">
@@ -939,6 +1164,22 @@ function MoveTo({ row, devices, copies, binary, onSaved, onClose, prefer }) {
           </tbody>
         </table>
       </div>
+      {asking && askingOffer && (
+        <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs" role="group" aria-label={`Set aside ${asking.name}`}>
+          <p className="font-medium">Set aside {asking.name} on <MachineName name={row.server} />?</p>
+          <p>Its copy on {askingOffer.nas} was whole on {fmtDay(askingOffer.copied.at)}. As you ask, NØMAÐ checks again that nothing in it changed since then: that can take a few minutes for a big folder.</p>
+          <p>Set aside renames it, in the same place, to a hidden name. Nothing is removed now, and it can be put back as it was for {askingOffer.days} days. After that it is emptied on {row.server} for good; the copy on {askingOffer.nas} stays. <span className="font-mono">{row.person}</span> is emailed.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={asideBusy} onClick={() => setAsideNow(asking, askingOffer)}
+                    className="rounded-md border border-amber-500 px-2.5 py-1 font-medium text-amber-700 hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300">
+              {asideBusy ? 'Checking, then setting aside…' : 'Set aside'}
+            </button>
+            <button type="button" disabled={asideBusy} className="text-muted-foreground hover:text-foreground" onClick={() => setAside(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {asideSaid && <p className="text-xs text-emerald-600 dark:text-emerald-400" role="status">{asideSaid}</p>}
+      {asideFailed && <p className="text-xs text-destructive" role="alert">Not set aside: {asideFailed}</p>}
       {rooms.map((x) => (
         <p key={x.nas} className={cn('text-xs', x.fits === false ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>
           <MachineName name={x.nas} />: {x.words}
@@ -982,7 +1223,7 @@ function PersonLines({ rows, binary, canMove, devices, copies, askCopies, onSave
           <Head right help="The latest change to any file in their folders here.">Last change</Head>
           <Head right help="Their latest job on any cluster NØMAÐ collects.">Last job</Head>
           <Head right help="A backup NØMAÐ knows of, or the same files somewhere else.">Copy</Head>
-          {canMove && <th className="py-1"><span className="sr-only">Move</span></th>}
+          {canMove && <th className="py-1"><span className="sr-only">Save to NAS</span></th>}
         </tr>
       </thead>
       <tbody>
@@ -1103,7 +1344,7 @@ export function LabCleanup() {
                      page={{ rows: data.rows || [], devices, copies, binary, canMove, askCopies: () => askCopies(), onSaved: () => askCopies(true) }} />
       )}
       <Section title="Data in shared places" extra={<Units binary={binary} setBinary={setBinary} />}
-               help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Save to NAS… copies someone's folders to your lab's own storage, every night or once (they stay here too). Nothing here removes a file.">
+               help="Your lab's data on the clusters and other shared storage, place by place, and how much of it hasn't changed in a year. Open a place for whose it is; Save to NAS… copies someone's folders to your lab's own storage, every night or once (they stay here too). Nothing here removes a file at once: Set aside renames a folder whose copy on your NAS is whole, and it is emptied only after 30 days.">
         {loading && !data && <Loading />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {data?.error && <p className="text-sm text-muted-foreground">{data.error}</p>}
@@ -1163,6 +1404,7 @@ export function LabCleanup() {
           </details>
         )}
       </Section>
+      {data && !data.error && canMove && <SetAsideList binary={binary} />}
       {data && !data.error && (
         <Section title="Your lab's storage"
                  help="The storage your lab keeps its data on for the long term: its room, what your lab's people hold there, and the copies that land on it each night. Never offered for cleaning.">
@@ -1259,7 +1501,7 @@ function StoragePlan({ plan, page }) {
 
 // A room step's suggestions (1.97.3): each big folder, where NØMAÐ suggests
 // it goes (and into which of the lab's places there), and Save to NAS… opened
-// with that set, where the reader may move it.
+// with that set, where the reader may have it copied.
 function PlanSuggests({ step, page }) {
   const [moving, setMoving] = useState(null)
   const rows = page?.rows || []
@@ -1269,7 +1511,7 @@ function PlanSuggests({ step, page }) {
       <h4 className="font-semibold">NØMAÐ suggests</h4>
       <table className="w-full text-xs">
         <thead className="text-muted-foreground">
-          <tr><Head>Whose</Head><Head right>Size</Head><Head>Could go</Head>{page?.canMove && <th className="py-1"><span className="sr-only">Move</span></th>}</tr>
+          <tr><Head>Whose</Head><Head right>Size</Head><Head>Could be copied to</Head>{page?.canMove && <th className="py-1"><span className="sr-only">Save to NAS</span></th>}</tr>
         </thead>
         <tbody>
           {step.suggest.map((x) => {

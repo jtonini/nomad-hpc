@@ -18,6 +18,20 @@ keeps it. Each folder says so ("once": when it was picked; "once_done":
 when a copy of it went well), and each copy whether its gate knows how
 ("once").
 
+Set aside (1.99.0), for the PI and the lab's research assistants, on a
+folder of a copy whose copy checks out (the gate checks, as it is asked):
+
+    GET  /api/storage/lab/nas-copies/set-aside            the folders set aside, with when each is emptied
+    POST /api/storage/lab/nas-copies/set-aside            {site, nas, lead, root, entry}
+    POST /api/storage/lab/nas-copies/set-aside/put-back   {site, nas, lead, root, entry}
+    POST /api/storage/lab/nas-copies/set-aside/empty      {site, nas, lead, root, entry, confirm: the folder's name}
+
+Set aside renames the folder, where it is, to a hidden name, as its owner
+(else as the PI): nothing is removed; it can be put back as it was until
+the copy's days are up (30), then it is emptied on the cluster. The NAS's
+copy stays. Its owner is emailed each time. Each folder of a copy says how
+its last copy went ("copied"), and each copy whether its gate sets aside.
+
 Staff get {"staff": true}: a copy's folders are its PI's to pick. Viewing
 as someone is read only, and it isn't them asking: nothing is asked then.
 In the demo, its made-up NAS copy, and a choice kept in this process alone.
@@ -49,6 +63,8 @@ TIMEOUT = 60
 MAX_SITES = 20
 _demo_lock = threading.Lock()
 _demo_choice: dict = {}                  # (username, nas) -> {root: {"files": bool, "folders": [ids], "once": {id: when}}}
+_demo_aside: dict = {}                   # (username, nas) -> [records set aside] (1.99.0)
+SET_ASIDE_TIMEOUT = 1200                 # the gate looks through the folder as its owner first
 
 
 def _demo() -> bool:
@@ -105,9 +121,18 @@ def _folders(doc: dict, last: dict, nas: str) -> dict:
                         "last": last.get((nas, owner)),
                         # copied once (1.98.0): when picked, and when a copy of it went well
                         "once": (str(e.get("once"))[:32] or None) if chosen and e.get("once") else None,
-                        "once_done": (str(e.get("once_done"))[:32] or None) if chosen and e.get("once_done") else None})
+                        "once_done": (str(e.get("once_done"))[:32] or None) if chosen and e.get("once_done") else None,
+                        # its last copy (1.99.0): whole or not, and whether one is going on now
+                        "copied": _copied(e.get("copied")) if chosen else None})
     return {"folders": folders, "has_files": has_files, "files": bool(doc.get("files")),
             "more": bool(doc.get("more"))}
+
+
+def _copied(c) -> dict | None:
+    if not isinstance(c, dict) or not c.get("at"):
+        return None
+    return {"at": str(c.get("at"))[:32], "ok": bool(c.get("ok")), "unreadable": int(c.get("unreadable") or 0),
+            "running": bool(c.get("running"))}
 
 
 # ── the demo's made-up copy ─────────────────────────────────────────────────
@@ -149,17 +174,27 @@ def _demo_copies(user: str) -> dict:
                 entries = []
                 from nomad.submit.gate_backup import token_of
                 once = (pick or {}).get("once") or {}
+                with _demo_lock:
+                    aside = {r["entry"] for r in _demo_aside.get((user, nas)) or []
+                             if r.get("root") == root and r.get("state") in ("set aside", "emptying")}
+                last_night = time.strftime("%Y-%m-%dT00:55:00")
                 for top, owner in rows:
                     name = top.rsplit("/", 1)[-1]
                     tid = token_of(name)
+                    if tid in aside:
+                        continue                  # set aside: no longer listed (1.99.0)
                     yes = before if choice is None else tid in (pick or {}).get("folders", [])
-                    entries.append({"id": tid, "name": name, "owner": owner or "", "chosen": yes,
-                                    **({"once": once[tid]} if yes and tid in once else {})})
+                    # the demo's nightly copy: whole last night for what it copied before the PI picked
+                    copied = ({"at": last_night, "ok": True, "unreadable": 0, "running": False}
+                              if yes and before else None)
+                    entries.append({"id": tid, "name": name, "owner": owner or "", "chosen": yes, "kind": "dir",
+                                    **({"once": once[tid]} if yes and tid in once else {}),
+                                    **({"copied": copied} if copied else {})})
                 entries.append({"id": "@files", "chosen": before if choice is None else bool((pick or {}).get("files"))})
                 doc = {"entries": entries, "files": before if choice is None else bool((pick or {}).get("files"))}
                 out_roots.append({"root": root, **_folders(doc, _last_copies([nas]), nas)})
             copies.append({"site": server, "nas": nas, "to": NAS_COPY_TO.get(nas, nas), "at": "23:40",
-                           "until_chosen": until, "once": True,
+                           "until_chosen": until, "once": True, "set_aside": True, "set_aside_days": 30,
                            "chose": choice is not None, "saved": None, "on": place, "roots": out_roots, "demo": True})
         from nomad.demo_cast import SLOW_WORKSTATION
         # one of the lab's machines doesn't answer just now (1.96.0)
@@ -314,6 +349,7 @@ async def _copies_of(user: str) -> dict:
             out_roots.append({"root": root, **_folders(doc, last, c["name"]), "error": None})
         copies.append({"site": site["name"], "nas": c["name"], "to": str(c.get("to") or c["name"]),
                        "at": c.get("at"), "on": c.get("on"), "once": bool(c.get("once")),
+                       "set_aside": bool(c.get("set_aside")), "set_aside_days": int(c.get("set_aside_days") or 30),
                        "until_chosen": c.get("until_chosen"), "chose": chose, "saved": saved, "roots": out_roots,
                        "people": bool(c.get("people"))})
     return {"copies": copies, **({"problems": problems} if problems else {})}
@@ -402,3 +438,211 @@ async def nas_choose(body: dict = Body(...), caller: dict = Depends(require_user
     if not doc.get("ok"):
         raise HTTPException(status_code=502, detail=str(doc.get("error") or "the gate didn't take it")[:300])
     return {"ok": True, "saved": doc.get("saved"), "chosen": count}
+
+
+# ── Set aside (1.99.0) ──────────────────────────────────────────────────────
+
+SET_ASIDE_OPS = {"set-aside": "set_aside", "put-back": "set_aside_put_back", "empty-now": "set_aside_empty"}
+
+
+def _aside_letter(rec: dict, site: str, op: str, lead: str, me: str, as_: str) -> tuple[str, str]:
+    """The email to the folder's owner: what was done to their folder, by whom, and what it means."""
+    who = (f"{lead}, your lab's PI," if me == lead else f"{me}, your lab's research assistant (for {lead}),")
+    where = f"{site}:{rec.get('root')}"
+    name, nas = rec.get("name"), rec.get("nas") or "the lab's NAS"
+    day = str(rec.get("empty_after") or "")[:10]
+    if op == "set-aside":
+        subject = f"Your folder {name} on {site} was set aside"
+        text = (f"{who} set aside your folder {name} in {where}.\n\n"
+                f"It had been copied whole to the lab's NAS, {nas}, on {str(rec.get('copied_at') or '')[:10]}, "
+                "and nothing in it had changed since.\n\n"
+                f"Set aside means renamed, in the same place, to a hidden name ({rec.get('as')}). Nothing was "
+                f"removed. It can be put back as it was until {day}: ask your PI, or research computing.\n"
+                f"After {day} it is emptied on {site} for good. The copy on {nas} stays as it is.\n")
+    elif op == "put-back":
+        subject = f"Your folder {name} on {site} is back"
+        text = f"{who} put your folder {name} back in {where}, as it was. Nothing in it changed.\n"
+    else:
+        subject = f"Your folder {name} on {site} is being emptied"
+        text = (f"{who} asked that your folder {name}, set aside in {where}, be emptied now rather than on {day}. "
+                f"It is being removed from {site}. The copy on {nas} stays as it is.\n")
+    return subject, text + "\n-- NØMAÐ, for research computing\n"
+
+
+def _tell_owner(rec: dict, site: str, op: str, lead: str, me: str, as_: str) -> str:
+    owner = str(rec.get("owner") or "")
+    if not owner or owner.isdigit():
+        return "not sent: no account to write to"
+    try:
+        from nomad.console.app.api.routes.lab_accounts import _context
+        A, _D, config, cs, s, conn, _path = _context()
+        if conn is not None:
+            conn.close()
+        subject, text = _aside_letter(rec, site, op, lead, me, as_)
+        return A._send_to(config, cs, s, owner, subject, text)
+    except Exception as exc:                   # noqa: BLE001 -- the folder was set aside all the same
+        log.warning("set aside: the email to the folder's owner: %s", type(exc).__name__)
+        return f"not sent ({type(exc).__name__})"
+
+
+async def _led(user: str) -> tuple[list, list, object, object]:
+    """([(site, copy)] USER leads that set aside, problems, remote, hub)."""
+    from nomad.console.app.api.routes import files as FR
+    remote, sites, hub = await asyncio.to_thread(_gate_sites, user)
+    asked = await asyncio.gather(*(FR._ask(remote, s, hub, user, "nas-copies", TIMEOUT) for s in sites))
+    found, problems = [], []
+    for site, doc in zip(sites, asked):
+        if doc.get("ok"):
+            found += [(site, c) for c in doc.get("copies") or [] if isinstance(c, dict) and c.get("set_aside")]
+        elif not any(w in str(doc.get("error") or "") for w in NOT_THEIRS):
+            problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
+    return found, problems, remote, hub
+
+
+def _demo_records(lead: str, now: float | None = None) -> list:
+    """The demo's folders set aside, those whose days are up taken as emptied."""
+    now = now or time.time()
+    out = []
+    with _demo_lock:
+        for (who, nas), recs in _demo_aside.items():
+            if who != lead:
+                continue
+            for r in recs:
+                if r.get("state") == "set aside" and time.mktime(time.strptime(r["empty_after"],
+                                                                               "%Y-%m-%dT%H:%M:%S")) <= now:
+                    r.update(state="emptied", done_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                out.append({**r, "nas_copy": nas})
+    return out
+
+
+@router.get("/set-aside")
+async def set_aside_list(caller: dict = Depends(require_user)):
+    said, leads = await _leads(caller)
+    if said is not None:
+        return {**said, "set_aside": []}
+    out, problems = [], []
+    for who in leads:
+        if _demo():
+            recs = [{**r, "site": r.get("site"), "lead": who["lead"], "as_caller": who["as"]}
+                    for r in await asyncio.to_thread(_demo_records, who["lead"])]
+        else:
+            from nomad.console.app.api.routes import files as FR
+            try:
+                found, probs, remote, hub = await _led(who["lead"])
+            except Exception as exc:           # noqa: BLE001
+                problems.append(f"the hub's list of machines couldn't be read ({type(exc).__name__})")
+                continue
+            problems += probs
+            docs = await asyncio.gather(*(FR._ask(remote, s, hub, who["lead"], "set-asides", TIMEOUT, nas=c["name"])
+                                          for s, c in found))
+            recs = []
+            for (site, c), doc in zip(found, docs):
+                if not doc.get("ok"):
+                    problems.append(f"{site['name']}: {str(doc.get('error') or 'no answer')[:200]}")
+                    continue
+                recs += [{**r, "site": site["name"], "nas_copy": c["name"], "days": doc.get("days"),
+                          "lead": who["lead"], "as_caller": who["as"]}
+                         for r in doc.get("set_aside") or [] if isinstance(r, dict)]
+        if who["as"] == "assistant":
+            recs = [r for r in recs if r.get("owner") != who["lead"]]       # a PI's own work stays theirs
+        out += recs
+    out.sort(key=lambda r: (r.get("state") != "set aside", str(r.get("empty_after") or ""), str(r.get("name"))))
+    return {"set_aside": out, **({"problems": problems} if problems else {})}
+
+
+async def _aside_request(op: str, body: dict, caller: dict) -> dict:
+    said, leads = await _leads(caller)
+    if said is not None:
+        raise HTTPException(status_code=403, detail="Only a lab's PI, or its research assistants, set aside its folders.")
+    site_name, nas, root, entry = body.get("site"), body.get("nas"), body.get("root"), body.get("entry")
+    if not all(isinstance(x, str) and x for x in (site_name, nas, root, entry)):
+        raise HTTPException(status_code=422, detail="{site, nas, lead, root, entry}")
+    me = caller.get("username") or ""
+    lead = body.get("lead") or me
+    who = next((x for x in leads if x["lead"] == lead), None)
+    if who is None:
+        raise HTTPException(status_code=403, detail="Not a copy you pick for: your own, or your labs' PIs'.")
+    from nomad.console.app.api.routes import files as FR
+    if _demo():
+        return await asyncio.to_thread(_demo_aside_do, op, lead, who["as"], site_name, nas, root, entry, body)
+    remote, sites, hub = await asyncio.to_thread(_gate_sites, lead)
+    site = remote.site_named(sites, site_name)
+    if site is None:
+        raise HTTPException(status_code=404, detail=f"{site_name}: not a machine this hub asks.")
+    if who["as"] == "assistant" or op == "empty-now":
+        # whose it is, and (to empty) its name typed back: from the gate's own list
+        doc = await FR._ask(remote, site, hub, lead, "set-asides", TIMEOUT, nas=nas)
+        rec = next((r for r in doc.get("set_aside") or [] if isinstance(r, dict) and r.get("root") == root
+                    and r.get("entry") == entry and r.get("state") == "set aside"), None)
+        if op != "set-aside" and rec is None:
+            raise HTTPException(status_code=404, detail="No folder set aside there by that id.")
+        if op == "set-aside" and who["as"] == "assistant":
+            folders = await FR._ask(remote, site, hub, lead, "nas-folders", TIMEOUT, nas=nas, root=root)
+            e = next((x for x in folders.get("entries") or [] if isinstance(x, dict) and x.get("id") == entry), None)
+            if e is not None and e.get("owner") == lead:
+                raise HTTPException(status_code=403, detail="The PI's own folders are theirs to set aside.")
+        elif rec is not None and who["as"] == "assistant" and rec.get("owner") == lead:
+            raise HTTPException(status_code=403, detail="The PI's own folders are theirs.")
+        if op == "empty-now" and str(body.get("confirm") or "") != str(rec.get("name")):
+            raise HTTPException(status_code=422, detail="Type the folder's name to empty it now.")
+    doc = await FR._ask(remote, site, hub, lead, op, SET_ASIDE_TIMEOUT if op == "set-aside" else TIMEOUT,
+                        nas=nas, root=root, entry=entry)
+    await FR._audit(me, SET_ASIDE_OPS[op], f"{site_name}:{nas}:{root}",
+                    {"entry": entry, "ok": bool(doc.get("ok")), **({"for": lead} if lead != me else {}),
+                     **({"error": str(doc.get("error"))[:200]} if not doc.get("ok") else {})}, must=False)
+    if not doc.get("ok"):
+        raise HTTPException(status_code=409, detail=str(doc.get("error") or "the gate didn't do it")[:400])
+    rec = doc.get("record") or {}
+    told = await asyncio.to_thread(_tell_owner, rec, site_name, op, lead, me, who["as"])
+    return {"ok": True, "record": {**rec, "site": site_name, "nas_copy": nas}, "email": told}
+
+
+def _demo_aside_do(op, lead, as_, site, nas, root, entry, body) -> dict:
+    """The demo's Set aside: on a folder its made-up copy had copied whole last night."""
+    if op == "set-aside":
+        got = _demo_copies(lead)
+        copy = next((c for c in got.get("copies") or [] if c.get("site") == site and c.get("nas") == nas), None)
+        r = next((r for r in (copy or {}).get("roots") or [] if r.get("root") == root), None)
+        f = next((f for f in (r or {}).get("folders") or [] if f.get("id") == entry), None)
+        if f is None:
+            raise HTTPException(status_code=404, detail="No such folder there now.")
+        if as_ == "assistant" and f.get("owner") == lead:
+            raise HTTPException(status_code=403, detail="The PI's own folders are theirs to set aside.")
+        if not (f.get("chosen") and (f.get("copied") or {}).get("ok")):
+            raise HTTPException(status_code=409, detail=f"{f['name']}'s copy on {copy.get('to')} isn't whole yet: "
+                                                        "nothing of it to keep (in the demo, nas-02's folders are).")
+        t = time.time()
+        rec = {"root": root, "entry": entry, "name": f["name"], "as": f".nomad-set-aside.{time.strftime('%Y%m%dT%H%M%S')}"
+               f".{f['name']}", "owner": f.get("owner"), "by": f.get("owner") or lead, "lead": lead,
+               "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)),
+               "empty_after": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t + 30 * 86400)),
+               "state": "set aside", "copied_at": f["copied"]["at"], "nas": copy.get("to"), "site": site}
+        with _demo_lock:
+            _demo_aside.setdefault((lead, nas), []).append(rec)
+        return {"ok": True, "record": {**rec, "nas_copy": nas}, "email": "demo", "demo": True}
+    with _demo_lock:
+        rec = next((r for r in _demo_aside.get((lead, nas)) or [] if r.get("root") == root
+                    and r.get("entry") == entry and r.get("state") == "set aside"), None)
+        if rec is None:
+            raise HTTPException(status_code=404, detail="No folder set aside there by that id.")
+        if as_ == "assistant" and rec.get("owner") == lead:
+            raise HTTPException(status_code=403, detail="The PI's own folders are theirs.")
+        if op == "empty-now" and str(body.get("confirm") or "") != str(rec.get("name")):
+            raise HTTPException(status_code=422, detail="Type the folder's name to empty it now.")
+        rec.update(state="put back" if op == "put-back" else "emptied", done_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        return {"ok": True, "record": {**rec, "nas_copy": nas}, "email": "demo", "demo": True}
+
+
+@router.post("/set-aside")
+async def set_aside(body: dict = Body(...), caller: dict = Depends(require_user)):
+    return await _aside_request("set-aside", body, caller)
+
+
+@router.post("/set-aside/put-back")
+async def set_aside_put_back(body: dict = Body(...), caller: dict = Depends(require_user)):
+    return await _aside_request("put-back", body, caller)
+
+
+@router.post("/set-aside/empty")
+async def set_aside_empty(body: dict = Body(...), caller: dict = Depends(require_user)):
+    return await _aside_request("empty-now", body, caller)

@@ -14,6 +14,7 @@ import { InfoTip } from '@/components/common/InfoTip'
 import { plainDay } from '@/lib/myStorage'
 import { READ_ONLY, viewingAs } from '@/lib/session'
 import { MEMBER_CHOICES, CLAIM_CHOICES, DATA_CHOICES, lastJobOf, quietOnes, saidOf, unanswered, whenOf } from '@/lib/labCheck'
+import { HandOver } from '@/components/StorageUse'
 
 const HELP = 'Each term Research Computing asks each lab\'s PI who is still in the lab, so that access to ' +
   'the clusters, the lab\'s condo and its storage stays right. Your answers are kept as you give them and go to ' +
@@ -41,6 +42,8 @@ function Row({ q, may, why, busy, onAnswer, pending, setPending }) {
   const leaving = pending || q.answer === 'left'
   const [note, setNote] = useState(q.note || '')
   useEffect(() => { setNote(q.note || '') }, [q.note])
+  // 1.99.0: someone who has left: their data in shared places, saved to the lab's NAS, then set aside
+  const [handing, setHanding] = useState(false)
   const choices = q.kind === 'member' ? MEMBER_CHOICES : CLAIM_CHOICES
   const acts = q.answer && q.answer !== 'here' && q.answer !== 'guest'
   const where = q.kind === 'member'
@@ -93,6 +96,15 @@ function Row({ q, may, why, busy, onAnswer, pending, setPending }) {
         {pending && <p className="text-[12px] text-amber-300">Not kept yet: say what to do with their data.</p>}
         {q.last_term && !q.answer && (
           <p className="text-[12px] text-muted-foreground">Last term: {saidOf(q.last_term.answer, q.last_term.data)}</p>
+        )}
+        {q.kind === 'member' && q.answer === 'left' && may && (
+          <div>
+            <button type="button" aria-expanded={handing} onClick={() => setHanding(!handing)}
+                    className="text-[12px] text-brand-400 hover:underline">
+              {handing ? 'Close their data' : 'Their data: save it to your NAS, then set it aside…'}
+            </button>
+            {handing && <div className="mt-1 rounded-md border border-border bg-muted/20 p-2"><HandOver person={q.netid} /></div>}
+          </div>
         )}
       </td>
     </tr>

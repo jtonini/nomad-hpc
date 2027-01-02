@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.99.0 (January 2027)
+
+- **Set aside, to free a cluster's space once a folder's NAS copy is
+  whole**: under Save to NAS…, Set aside… renames the folder, in the same
+  place, to a hidden name. Nothing is removed at once: Put back undoes it
+  for 30 days (`set_aside_days`), and after that it is emptied on the
+  cluster only; the copy on the NAS stays. Empty now… does it sooner, with
+  the folder's name typed back. The gate checks first that the folder's
+  last copy went well, came after the copy began, isn't running, and that
+  nothing in it changed since; it says which check failed. For the PI and
+  the lab's research assistants; the folder's owner is emailed. Folders set
+  aside are listed on My lab > Storage.
+- **When someone leaves**: in the lab check, a person marked Has left gets
+  their data in shared places, each with Save to NAS… set to Once, then Set
+  aside… once the copy is whole.
+- The file the gate keeps of folders copied once is a dot-file now
+  (`.once-done.json`), so the storage collector doesn't read it as a report.
+- The plan's suggestions say "Could be copied to".
+
 ## v1.98.1 (January 2027)
 
 - **The storage collector keeps how it logged in to each server** with each

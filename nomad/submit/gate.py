@@ -167,13 +167,14 @@ _BYTES = re.compile(r"0|[1-9][0-9]{0,14}")                                      
 _UPID = re.compile(r"[0-9a-f]{16,32}")
 _RID = re.compile(r"r[0-9a-f]{10}")                                                               # 1.67.0
 _NAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")                                             # 1.88.0
+_TOK = re.compile(r"@[0-9a-f]{24}")                                          # a copied folder's id (1.99.0)
 _KIND_WORDS = {"parts": "a list of up to 12 partitions, comma between,", "vid": "a version id",
                "kit": "a practice kit's name", "bytes": "a number of bytes",
                "upid": "an upload's id (16 to 32 of 0-9 a-f)", "rid": "a job's id on a machine",
-               "nas": "a NAS copy's name"}
+               "nas": "a NAS copy's name", "tok": "a folder's id (@ and 24 of 0-9 a-f)"}
 _CHECK = {"job": _JOB, "int": _INT, "mem": _MEM, "time": _TIME, "partition": _PARTITION,
           "path": _PATH, "sha": _SHA, "vid": _VID, "parts": _PARTS, "kit": _KIT, "bytes": _BYTES,
-          "upid": _UPID, "rid": _RID, "nas": _NAS}
+          "upid": _UPID, "rid": _RID, "nas": _NAS, "tok": _TOK}
 
 _CHOICES = {"--cpus": "int", "--mem": "mem", "--time": "time", "--gpus": "int",
             "--partition": "partition", "--keep": "flag", "--localscratch": "flag",
@@ -231,6 +232,13 @@ OPS = {
     "nas-copies": {},
     "nas-folders": {"--nas": "nas", "--root": "path"},
     "nas-choose": {"--nas": "nas", "--body-sha256": "sha"},
+    # Set aside (1.99.0; serve --edit): a folder of a NAS copy whose copy checks out, renamed out of
+    # the way as its owner and emptied after the copy's days, or put back; the lead's folders set
+    # aside (and those whose days are up emptied).
+    "set-aside": {"--nas": "nas", "--root": "path", "--entry": "tok"},
+    "put-back": {"--nas": "nas", "--root": "path", "--entry": "tok"},
+    "empty-now": {"--nas": "nas", "--root": "path", "--entry": "tok"},
+    "set-asides": {"--nas": "nas"},
 }
 REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], "job": ["--job"],
             "cancel": ["--job"], "ls": ["--dir"], "show": ["--script"],
@@ -239,7 +247,9 @@ REQUIRED = {"submit": ["--script", "--sha256"], "again": ["--job", "--sha256"], 
             "mkdir": ["--dir"], "put": ["--path", "--upload", "--offset", "--total", "--piece-sha256"],
             "put-status": ["--path", "--upload"], "put-cancel": ["--path", "--upload"], "get": ["--path"],
             "tree": ["--dir"], "start": ["--cpus", "--mem", "--time"], "run": ["--run"], "stop": ["--run"],
-            "nas-folders": ["--nas", "--root"], "nas-choose": ["--nas", "--body-sha256"]}
+            "nas-folders": ["--nas", "--root"], "nas-choose": ["--nas", "--body-sha256"],
+            "set-aside": ["--nas", "--root", "--entry"], "put-back": ["--nas", "--root", "--entry"],
+            "empty-now": ["--nas", "--root", "--entry"], "set-asides": ["--nas"]}
 # The requests that carry a body on standard input (at most MAX_SCRIPT bytes).
 WITH_BODY = {"save", "nas-choose"}
 # A lab's NAS copy, for its lead (1.88.0): answered from this account's [nas_backups].
@@ -257,6 +267,11 @@ class Refused(Exception):
     def __init__(self, why: str = "", **said):
         super().__init__(why)
         self.said = said
+
+
+def gate_set_aside_ops() -> set:
+    from nomad.submit import gate_backup
+    return gate_backup.SET_ASIDE_OPS
 
 
 def answer(doc: dict, code: int = 0) -> int:
@@ -743,7 +758,8 @@ def _read_body(stream) -> str:
 EDITS = {"save", "read", "versions", "recall", "practice", "mkdir",    # practice, mkdir: they write (1.35.0)
          "put", "put-status", "put-cancel", "get",                      # files from and to the browser (1.55.0)
          "tree",                                                        # copying a folder elsewhere (1.58.0)
-         "nas-copies", "nas-folders", "nas-choose"}                     # a lab's NAS copy, its lead's (1.88.0)
+         "nas-copies", "nas-folders", "nas-choose",                     # a lab's NAS copy, its lead's (1.88.0)
+         "set-aside", "put-back", "empty-now", "set-asides"}            # ... its folders set aside (1.99.0)
 # Jobs on a lab machine (1.67.0): served only with `serve --runs`, the machine's own say.
 RUNS = {"machine", "start", "runs", "run", "stop"}
 
@@ -859,6 +875,18 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
                 return answer({"ok": True, "copies": nas_words})
             if op == "nas-choose" and sha256_of(body.encode("utf-8")) != got["--body-sha256"]:
                 return refuse("the choice changed on its way (its sha256 doesn't match)")
+        if op in gate_set_aside_ops():
+            # Set aside (1.99.0): checked and done here, as the folder's owner (else the lead)
+            from nomad.submit import gate_backup
+            try:
+                doc = gate_backup.set_aside_serve(op, got, pw.pw_name, me, sudo, run_, plain)
+            except Refused as e:
+                _log(f"user={pw.pw_name} {asked}: refused: {e}")
+                return refuse(str(e))
+            except OSError as e:
+                return refuse(f"the gate couldn't keep what was set aside: {e.strerror or e}", 4)
+            _log(f"user={pw.pw_name} {asked}: ok")
+            return answer(doc)
         # May this account act as them? sudo says so by its exit status alone.
         try:
             pre = run_([sudo, "-n", "-l", "-u", pw.pw_name, me, "run"], stdin=subprocess.DEVNULL,
@@ -917,6 +945,14 @@ def serve(me: str, env=None, run_=None, slot_=None, check_=None, stdin=None, edi
         for e in entries:
             if e.get("id") in done:
                 e["once_done"] = done[e["id"]]
+        # each chosen folder's last copy (1.99.0): whether Set aside may be offered
+        copied = gate_backup.copy_state(got["--nas"], got["--root"],
+                                        [e["id"] for e in entries if e.get("chosen") and e.get("kind") == "dir"])
+        for e in entries:
+            if e.get("id") in copied:
+                c = copied[e["id"]]
+                e["copied"] = {"at": c["at"], "ok": c["ok"], "unreadable": c["unreadable"], "running": c["running"],
+                               "began": c["began"]}
     job = doc.get("job")
     done = f" -> job {job}" if op in ("submit", "again") and isinstance(job, str) and _JOB.fullmatch(job) else ""
     if op == "start" and doc.get("ok"):

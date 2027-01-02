@@ -398,7 +398,7 @@ def account(tmp_path, monkeypatch):
 def test_the_hub_learns_only_the_copies_a_person_leads(account):
     assert GB.for_lead("nas-copies", {}, "pi1") == [
         {"name": "nas1", "to": "nas1", "roots": ["/home"], "at": "23:40", "until_chosen": "nothing", "on": None, "people": False,
-         "once": True}]                                              # 1.98.0: this gate copies a folder once too
+         "once": True, "set_aside": True, "set_aside_days": 30}]    # 1.98.0: once; 1.99.0: Set aside
     assert GB.for_lead("nas-copies", {}, "pi2") == []               # nas2: nobody picks, so none to show
     assert GB.for_lead("nas-copies", {}, "ann") == []
     assert GB.for_lead("nas-folders", {"--nas": "nas1", "--root": "/home"}, "pi1") == [

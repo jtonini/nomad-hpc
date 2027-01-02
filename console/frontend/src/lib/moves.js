@@ -12,8 +12,12 @@ import { picksOf } from './nasCopies.js'
 // folders (set up deeper, for a folder too big to move whole) offers the
 // folders inside it, named "folder/inside" (top: the line's folder).
 // [{ copy, root, top, entries: [{ id, name, sub, top, chosen }] }]
-// A folder copied once (1.98.0): when it was picked, and when a copy of it went well.
-const onceBits = (f) => (f.chosen && f.once ? { once: f.once, onceDone: f.once_done || null } : {})
+// A folder copied once (1.98.0): when it was picked, and when a copy of it went well; and
+// its last copy (1.99.0: whole or not, one going on), for Set aside.
+const onceBits = (f) => ({
+  ...(f.chosen && f.once ? { once: f.once, onceDone: f.once_done || null } : {}),
+  ...(f.chosen && f.copied ? { copied: f.copied } : {}),
+})
 
 export function destinationsFor(row, copies, devices = []) {
   if (!row) return []
@@ -97,12 +101,25 @@ export function folderRows(dests) {
     const key = destKey(d)
     for (const e of d.entries) {
       const r = rows.get(e.name) || { name: e.name, entry: e, now: [], offers: [] }
-      r.offers.push({ key, nas: nasOf(d.copy), id: e.id, once: e.once || null, onceDone: e.onceDone || null, canOnce: Boolean(d.copy.once) })
+      r.offers.push({
+        key, nas: nasOf(d.copy), id: e.id, once: e.once || null, onceDone: e.onceDone || null, canOnce: Boolean(d.copy.once),
+        // Set aside (1.99.0): where to ask for it, and the folder's last copy
+        site: d.copy.site, copyName: d.copy.nas, lead: d.copy.lead, root: d.root, copied: e.copied || null,
+        canSetAside: Boolean(d.copy.set_aside), days: d.copy.set_aside_days || 30,
+      })
       if (e.chosen) r.now.push(key)
       rows.set(e.name, r)
     }
   }
   return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+// Set aside (1.99.0): the one NAS a row's folder is on, when its last copy there was whole and none
+// is going on now (the gate checks again, and that nothing in it changed since), else null.
+export function asideOffer(r) {
+  if (r.now.length !== 1) return null
+  const o = r.offers.find((x) => x.key === r.now[0])
+  return o && o.canSetAside && o.copied?.ok && !o.copied.running ? o : null
 }
 
 // Where a row's "Goes to" starts: '' (only here), a destination, or 'keep'

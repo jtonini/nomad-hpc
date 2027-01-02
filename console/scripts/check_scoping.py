@@ -173,6 +173,10 @@ POLICY = [
     # (anyone else, staff included, gets none; a View as is asked nothing).
     ({"GET"}, r"^/api/storage/lab/nas-copies$", LOGIN),
     ({"POST"}, r"^/api/storage/lab/nas-copies/choose$", LOGIN),
+    # nomad 1.99.0: Set aside, for a lab's PI and research assistants, on the
+    # copies they lead alone (each gate checks it, as the PI; staff get none).
+    ({"GET"}, r"^/api/storage/lab/nas-copies/set-aside$", LOGIN),
+    ({"POST"}, r"^/api/storage/lab/nas-copies/set-aside(/put-back|/empty)?$", LOGIN),
     # Home (fix 54): the caller's own jobs only, no parameter. Search: what
     # the caller may see (part 3 searches others' names and job numbers).
     ({"GET"}, r"^/api/(home|search)$", LOGIN),

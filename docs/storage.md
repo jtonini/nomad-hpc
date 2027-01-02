@@ -734,7 +734,8 @@ folders to the NAS, the gate reads the NAS's reports it keeps
 (`~/.local/state/nomad-gate/backups/NAS/`): a folder picked once that a
 report kept after that time shows copied (rsync's exit 0, 23 or 24) is no
 longer listed, and `backup-send` refuses it. What it found is kept beside
-the reports (`once-done.json`), so it outlasts them. A copy that fails, or
+the reports (`.once-done.json`; `once-done.json` before 1.99.0, renamed by the gate so
+the collector doesn't take it for a report), so it outlasts them. A copy that fails, or
 a night cut short, is tried again the next night (rsync picks up where it
 stopped). The NAS's report names each folder by its id (1.98.0); an older
 NAS script's report, by its name, counts too. A lab with more than one NAS splits the
@@ -764,6 +765,65 @@ nas1's card and offers nas1 for it.
 A PI's copies are asked of the clusters and of the machines open to the PI
 (1.96.0), not of every lab's workstations; a machine where they have no
 account says nothing, and one that doesn't answer is named in a line.
+
+### Set aside (1.99.0)
+
+Saving a copy to a NAS keeps the folder on the cluster too. To free the
+space there, **Set aside…** sits under a folder in **Save to NAS…** once
+its copy on the lab's NAS is whole. Nothing is removed at once:
+
+- **Set aside** renames the folder, in the same place, to a hidden name
+  (`.nomad-set-aside.20270102T083000.NAME`), as its owner (or, where the
+  owner can't, as the PI). It isn't copied again while it is set aside,
+  and the NAS keeps the copy it has.
+- **Put back** renames it back, as it was, for 30 days (`set_aside_days`
+  in the copy's settings, 1 to 365). If a new folder took its name, it
+  isn't put back: staff can rename it by hand.
+- After those days it is **emptied** on the cluster: removed, at the
+  lowest priority, on that place's own disk only. **Empty now…** does it
+  sooner, once the folder's name is typed back. Nothing on the NAS is
+  ever removed by any of these.
+
+Who: the lab's PI, or its research assistants (not on the PI's own
+folders). The folder's owner is emailed when it is set aside, with the
+day it is emptied. Each step is written down with who did it. Folders
+set aside are listed on **My lab > Storage** under **Set aside**, with
+Put back and Empty now… for each; one put back or emptied stays listed
+for 90 days.
+
+Before renaming, the gate checks, as you ask:
+
+1. the folder is on the copy (picked for it, every night or once);
+2. the newest report from the NAS with it says its copy went well (rsync's
+   exit 0) with no file it couldn't read;
+3. that report came after the folder's last copy began (the gate notes when
+   it sends each folder, in `.sent.json` beside the reports, from 1.99.0:
+   a folder copied by an older gate can be set aside after the next
+   night's copy);
+4. no copy of it is running now;
+5. nothing in it changed since that copy began (it looks through the
+   folder as its owner, for up to about 7 minutes; a folder too big to
+   look through in that time is left to staff).
+
+If one of these fails, it says which, and nothing is renamed.
+
+What is due is emptied when the list is read and during the NAS's nightly
+copy (no new cron job). Where it is kept: `~/.local/state/nomad-gate/set-aside/NAS.json`
+in the gate account's home (0600). The gate asks for it through `serve
+--edit` (the hub's edit key), with the ops `set-aside`, `put-back`,
+`empty-now` and `set-asides`; each runs as a person through `sudo -n -u`.
+
+The scans still count a folder set aside under its owner until it is
+emptied: its space is freed then.
+
+### When someone leaves (1.99.0)
+
+In the lab check (**Who is in your lab this term**, on the Members page),
+a person marked **Has left** gets **Their data: save it to your NAS, then
+set it aside…**: everything of theirs in shared places, each with **Save
+to NAS…** set to **Once** (copied that night, then kept as it is), and
+once that copy is whole, Set aside… as above. Their folders set aside are
+listed there too, with Put back.
 
 ### A cluster's /home and /scratch: only the lab's people's folders (1.89.0)
 

@@ -295,6 +295,8 @@ def list_root(root: str, lead: str) -> dict:
                 if len(rows) >= MAX_ENTRIES:
                     more = True
                     break
+                if e.name.startswith(SET_ASIDE_PREFIX):
+                    continue                       # set aside (1.99.0): on its way out, never copied again
                 try:
                     st = e.stat(follow_symlinks=False)
                 except OSError:
@@ -489,7 +491,8 @@ def _stamp_once(nas: str, clean: dict, now: str | None = None) -> None:
 
 # ── folders picked once (1.98.0), as the gate's account ─────────────────────
 
-ONCE_DONE = "once-done.json"
+ONCE_DONE = ".once-done.json"          # a dot-file: the collector reads *.json beside it as reports (1.99.0)
+ONCE_DONE_BEFORE = "once-done.json"     # its name in 1.98.x
 _STAMP = re.compile(r"(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)")
 COPIED = (0, 23, 24)                 # rsync's exits the NAS's copy counts as copied
 
@@ -510,6 +513,12 @@ def once_done(name: str, root: str, once: dict, place: str | None = None) -> dic
         return {}
     place = place or _report_dir(name)
     path = os.path.join(place, ONCE_DONE)
+    before = os.path.join(place, ONCE_DONE_BEFORE)
+    if not os.path.exists(path) and os.path.isfile(before):
+        try:
+            os.replace(before, path)             # 1.98.x kept it where the reports are read
+        except OSError:
+            pass
     try:
         with open(path, encoding="utf-8") as f:
             known = json.load(f)
@@ -523,7 +532,7 @@ def once_done(name: str, root: str, once: dict, place: str | None = None) -> dic
     if todo:
         try:
             names = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith(".")
-                           and x != ONCE_DONE)
+                           and x != ONCE_DONE_BEFORE)
         except OSError:
             names = []
         oldest = min(todo.values())
@@ -583,11 +592,13 @@ def run(words: list, me: str, exec_=None) -> int:
         if op == "nas-choose":
             body = sys.stdin.read(nas_backups_max() + 1)
             return g.answer(choose(rest, body))
+        if op in RUN_SET_ASIDE:
+            return g.answer(run_set_aside(op, rest))
         if len(rest) < 7 or rest[0] != "--root" or rest[2] != "--entry" or rest[4] != "--lead" or rest[6] != "--":
             raise g.Refused("backup-send --root ROOT --entry ID --lead PERSON -- RSYNC-OPTIONS")
         send(rest[1], rest[3], rest[5], rest[7:], exec_=exec_)
     except g.Refused as e:
-        if op in ("backup-list", "nas-choose"):
+        if op in ("backup-list", "nas-choose") or op in RUN_SET_ASIDE:
             return g.refuse(str(e))
         sys.stderr.write(f"nomad-gate: {g.clean(str(e))}\n")
         return 2
@@ -678,7 +689,8 @@ def led_copies(user: str, config: str | None = None) -> list:
         raise g.Refused(f"this account's settings can't be read: {str(e)[:200]}") from None
     got, _problems = nas_backups.from_config(data)
     return [{"name": n["name"], "to": n.get("to") or n["name"], "roots": sorted(n["copies"]), "at": n["at"],
-             "until_chosen": n["until_chosen"], "once": True,
+             "until_chosen": n["until_chosen"], "once": True, "set_aside": True,
+             "set_aside_days": n.get("set_aside_days") or nas_backups.SET_ASIDE_DAYS,
              "on": n["on"], "people": bool(n.get("people")), "group": n.get("people")}
             for n in got if n.get("chosen_by") == "lead" and n.get("lead") == user]
 
@@ -732,7 +744,8 @@ def keep_report(name: str, data: bytes, now: float | None = None) -> str:
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     os.replace(tmp, final)
-    kept = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith("."))
+    kept = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith(".")
+                  and x != ONCE_DONE_BEFORE)
     for old in kept[:-KEEP_REPORTS]:
         try:
             os.unlink(os.path.join(place, old))
@@ -845,6 +858,11 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
                 g._log(f"backup {name}: {root}: {len(done)} folder(s) picked once already copied, not listed")
         g._log(f"backup {name}: listed {root} as {pw.pw_name}: "
                f"{len(doc.get('entries') or [])} entries" if doc.get("ok") else f"backup {name}: {root}: not listed")
+        try:
+            # folders set aside whose days are up (1.99.0): emptied as they were set aside
+            empty_due(name, run_, sudo, me, plain)
+        except Exception as e:                     # noqa: BLE001 -- never the night's copy for it
+            g._log(f"backup {name}: set aside: {str(e)[:200]}")
         return g.answer(doc, r.returncode)
     if op == "backup-send":
         try:
@@ -878,6 +896,7 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
                 g._log(f"backup {name}: refused: {root}/{token} isn't chosen")
                 return _fail("not one of the folders the lead chose to copy")
         g._log(f"backup {name}: user={who.pw_name} {root}/{token}")
+        note_sent(name, root, token)              # when its copy began (1.99.0: Set aside checks against it)
         argv = [sudo, "-n", "-u", who.pw_name, me, "run", "backup-send", "--root", root, "--entry", token,
                 "--lead", pw.pw_name, "--"] + flags
         try:
@@ -888,3 +907,484 @@ def serve(me: str, roots: list | None, name: str, lead: str | None = None, env=N
     g._log(f"backup {name}: refused: {original[:200]}")
     return g.refuse(f"not something this key may ask: {op[:40] or '(nothing)'} (backup-list, backup-send, "
                     "backup-report, backup-settings)")
+
+
+# ── Set aside (1.99.0): a folder whose NAS copy checks out, out of the way ──
+#
+# A lab's PI (or its research assistant, through the Console) sets aside a
+# folder of a NAS copy's: renamed, where it is, to a hidden name beside it
+# (.nomad-set-aside.WHEN.NAME), as its owner (else as the lead), so it can
+# be put back as it was; after set_aside_days (30) it is emptied, as whoever
+# renamed it (rm -rf --one-file-system, in the background, at the lowest
+# priority). Nothing here ever touches the NAS: its copy stays as it is.
+#
+# Only when the copy checks out, as this account sees it: the newest NAS
+# report holding the folder says every file of it was copied (rsync's exit
+# 0, no file it couldn't read), that report came after the folder's copy
+# began (kept in .sent.json beside the reports, by this account's clock),
+# and nothing in the folder changed since (the newest change, looked for as
+# its owner, at least CHANGED_MARGIN seconds before that copy began).
+
+SET_ASIDE_PREFIX = ".nomad-set-aside."
+SET_ASIDE_RE = re.compile(r"\.nomad-set-aside\.([0-9]{8}T[0-9]{6})\.(.+)", re.S)
+SET_ASIDE_OPS = {"set-aside", "put-back", "set-asides", "empty-now"}
+RUN_SET_ASIDE = {"newest", "set-aside-dir", "put-back-dir", "empty-dir"}
+SENT = ".sent.json"
+CHANGED_MARGIN = 300                 # seconds: a change this close to its copy's start isn't taken as copied
+WALK_SECONDS = 400                   # the longest the look for the newest change may take
+KEEP_DONE_DAYS = 90                  # folders put back or emptied: still listed this long
+MAX_NAME = 255
+
+
+def _write_json(path: str, doc) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(doc, f, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def _read_json(path: str, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return default
+    return doc if isinstance(doc, type(default)) else default
+
+
+class _Locked:
+    """An exclusive lock on PATH.lock while the block runs."""
+
+    def __init__(self, path: str):
+        self.path = path + ".lock"
+        self.fd = None
+
+    def __enter__(self):
+        import fcntl
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        self.fd = os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        return False
+
+
+def _now_iso(t: float | None = None) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t if t is not None else time.time()))
+
+
+def _epoch(iso: str) -> float:
+    return time.mktime(time.strptime(iso, "%Y-%m-%dT%H:%M:%S"))
+
+
+def note_sent(name: str, root: str, token: str, now: float | None = None) -> None:
+    """When a folder's copy began (the NAS asked for it), by this account's
+    clock: Set aside takes a copy as the folder's only after this."""
+    path = os.path.join(_report_dir(name), SENT)
+    try:
+        with _Locked(path):
+            doc = _read_json(path, {})
+            doc.setdefault(root, {})[token] = _now_iso(now)
+            _write_json(path, doc)
+    except OSError:
+        pass                                     # the copy goes on; Set aside then says it can't tell
+
+
+def copy_state(name: str, root: str, ids, place: str | None = None) -> dict:
+    """{id: {"at", "ok", "rc", "unreadable", "running", "began"}}: each
+    folder's newest copy in the NAS reports kept here ("at", when its report
+    came; "ok", every file copied: exit 0 and none it couldn't read), when
+    its last copy began ("began", None before 1.99.0), and whether a copy of
+    it began after that report ("running": a copy not reported yet)."""
+    place = place or _report_dir(name)
+    want = {i for i in ids if isinstance(i, str) and TOKEN_RE.fullmatch(i)}
+    began = (_read_json(os.path.join(place, SENT), {}).get(root) or {})
+    out: dict = {}
+    try:
+        names = sorted(x for x in os.listdir(place) if x.endswith(".json") and not x.startswith(".")
+                       and x != ONCE_DONE_BEFORE)
+    except OSError:
+        names = []
+    for fname in reversed(names):
+        if len(out) == len(want):
+            break
+        at = _stamp_iso(fname)
+        if not at:
+            continue
+        try:
+            with open(os.path.join(place, fname), encoding="utf-8") as f:
+                doc = json.loads(f.read(MAX_REPORT + 1))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or doc.get("dry_run") or doc.get("top_only"):
+            continue
+        for c in doc.get("copies") or []:
+            if not isinstance(c, dict) or c.get("root") != root or c.get("kind") != "dir":
+                continue
+            cid = c.get("id") if TOKEN_RE.fullmatch(str(c.get("id") or "")) else (
+                token_of(c["entry"]) if isinstance(c.get("entry"), str) and c["entry"] else None)
+            if cid in want and cid not in out:
+                out[cid] = {"at": at, "rc": c.get("rc"), "unreadable": int(c.get("unreadable") or 0),
+                            "ok": c.get("rc") == 0 and not c.get("unreadable")}
+    for cid in want:
+        b = began.get(cid) if isinstance(began.get(cid), str) else None
+        row = out.setdefault(cid, {"at": None, "rc": None, "unreadable": 0, "ok": False})
+        row["began"] = b
+        row["running"] = bool(b and (row["at"] is None or b > row["at"]))
+    return out
+
+
+def _set_aside_file(name: str) -> str:
+    return os.path.join(_g().state_dir(), "set-aside", f"{name}.json")
+
+
+def _records(name: str) -> list:
+    return [r for r in _read_json(_set_aside_file(name), []) if isinstance(r, dict)]
+
+
+def _plain_child(path: str) -> tuple[str, str]:
+    """(parent, name) of a folder's full path, checked for the run side: no
+    . or .., no link anywhere above it, the folder itself no link."""
+    Refused = _g().Refused
+    if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
+        raise Refused("--dir: a full path")
+    parts = path.split("/")
+    if any(p in ("", ".", "..") for p in parts[1:]):
+        raise Refused("--dir: a plain full path (no . or .., no // or / at its end)")
+    parent, base = os.path.dirname(path), os.path.basename(path)
+    if os.path.realpath(parent) != parent:
+        raise Refused(f"{parent}: has a link in it")
+    return parent, base
+
+
+def _plain_name(n: str) -> str:
+    Refused = _g().Refused
+    if not isinstance(n, str) or not n or n in (".", "..") or "/" in n or "\x00" in n \
+            or len(os.fsencode(n)) > MAX_NAME:
+        raise Refused("not a folder's name")
+    return n
+
+
+def set_aside_name(name: str, now: float | None = None) -> str:
+    """The hidden name a folder is set aside as, beside where it was."""
+    head = SET_ASIDE_PREFIX + time.strftime("%Y%m%dT%H%M%S", time.localtime(now or time.time())) + "."
+    raw = os.fsencode(name)
+    room = MAX_NAME - len(head.encode())
+    if len(raw) > room:                          # a long name: cut, on a character's edge
+        raw = raw[:room]
+        while raw:
+            try:
+                raw.decode("utf-8")
+                break
+            except UnicodeDecodeError:
+                raw = raw[:-1]
+    return head + os.fsdecode(raw)
+
+
+def _walk_newest(top: str, seconds: float) -> dict:
+    """The newest change (mtime or ctime) in a folder and all under it, links
+    not followed; how many it looked at; folders it couldn't look into; and
+    whether it got through within ``seconds``."""
+    end = time.monotonic() + seconds
+    st = os.lstat(top)
+    newest, n, closed, stack = max(st.st_mtime, st.st_ctime), 1, 0, [top]
+    while stack:
+        if time.monotonic() > end:
+            return {"newest": newest, "seen": n, "closed": closed, "done": False}
+        d = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    try:
+                        s = e.stat(follow_symlinks=False)
+                    except OSError:
+                        closed += 1
+                        continue
+                    n += 1
+                    newest = max(newest, s.st_mtime, s.st_ctime)
+                    if stat.S_ISDIR(s.st_mode) and not e.is_symlink():
+                        stack.append(e.path)
+        except OSError:
+            closed += 1
+    return {"newest": newest, "seen": n, "closed": closed, "done": True}
+
+
+def _opt(rest: list, key: str) -> str:
+    try:
+        i = rest.index(key)
+        return rest[i + 1]
+    except (ValueError, IndexError):
+        raise _g().Refused(f"{key} is needed") from None
+
+
+def run_set_aside(op: str, rest: list) -> dict:
+    """The run side, as a person (1.99.0): newest --dir D --seconds N;
+    set-aside-dir --dir D --as NAME; put-back-dir --dir D --to NAME;
+    empty-dir --dir D. Each does only what this person may do anyway."""
+    g = _g()
+    path = _opt(rest, "--dir")
+    parent, base = _plain_child(path)
+    if op == "newest":
+        try:
+            seconds = min(float(_opt(rest, "--seconds")), WALK_SECONDS)
+        except ValueError:
+            raise g.Refused("--seconds: a number") from None
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            raise g.Refused(f"{path}: {e.strerror}") from None
+        if not stat.S_ISDIR(st.st_mode):
+            raise g.Refused(f"{path}: not a folder")
+        return {"ok": True, **_walk_newest(path, seconds)}
+    if op == "set-aside-dir":
+        new = _plain_name(_opt(rest, "--as"))
+        if not SET_ASIDE_RE.fullmatch(new):
+            raise g.Refused("--as: a set-aside name (.nomad-set-aside.WHEN.NAME)")
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            raise g.Refused(f"{path}: {e.strerror}") from None
+        if not stat.S_ISDIR(st.st_mode):
+            raise g.Refused(f"{path}: not a folder (a link, a file)")
+        dst = os.path.join(parent, new)
+        if os.path.lexists(dst):
+            raise g.Refused(f"{new}: there already")
+        try:
+            os.rename(path, dst)
+        except OSError as e:
+            raise g.Refused(f"{base} couldn't be renamed as {g._account()}: {e.strerror}") from None
+        return {"ok": True, "as": new}
+    if op == "put-back-dir":
+        to = _plain_name(_opt(rest, "--to"))
+        if not SET_ASIDE_RE.fullmatch(base):
+            raise g.Refused("--dir: a folder set aside (.nomad-set-aside.WHEN.NAME)")
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            raise g.Refused(f"{base}: {e.strerror}") from None
+        if not stat.S_ISDIR(st.st_mode):
+            raise g.Refused(f"{base}: not a folder")
+        dst = os.path.join(parent, to)
+        if os.path.lexists(dst):
+            raise g.Refused(f"{to}: something new has that name there now; rename it first")
+        try:
+            # rename(2) over a folder that appeared empty in between replaces it, never one with files
+            os.rename(path, dst)
+        except OSError as e:
+            raise g.Refused(f"{to} couldn't be put back: {e.strerror}") from None
+        return {"ok": True, "to": to}
+    # empty-dir
+    if not SET_ASIDE_RE.fullmatch(base):
+        raise g.Refused("--dir: a folder set aside (.nomad-set-aside.WHEN.NAME)")
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return {"ok": True, "gone": True}
+    except OSError as e:
+        raise g.Refused(f"{base}: {e.strerror}") from None
+    if not stat.S_ISDIR(st.st_mode):
+        raise g.Refused(f"{base}: not a folder")
+    rm = next((p for p in ("/usr/bin/rm", "/bin/rm") if os.path.isfile(p)), None)
+    if not rm:
+        raise g.Refused("no rm here")
+    argv = ["nice", "-n", "19"] + (["ionice", "-c", "3"] if any(
+        os.path.isfile(os.path.join(d, "ionice")) for d in ("/usr/bin", "/bin")) else []) \
+        + [rm, "-rf", "--one-file-system", "--", path]
+    # in the background, a session of its own: it goes on after this answer (hours, for terabytes)
+    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     cwd="/", start_new_session=True, env={"PATH": "/usr/bin:/bin", "LANG": "C"})
+    return {"ok": True, "emptying": True}
+
+
+def _as(run_, sudo, me, user, words, plain, timeout) -> dict:
+    """The run side's answer as USER, or {"ok": False, "error": ...}."""
+    try:
+        r = run_([sudo, "-n", "-u", user, me, "run"] + words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                 stderr=subprocess.PIPE, text=True, errors="replace", timeout=timeout, env=plain)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"no answer as {user} within {timeout} s"}
+    except OSError as e:
+        return {"ok": False, "error": f"sudo could not run: {e}"}
+    for line in reversed((r.stdout or "").strip().splitlines()):
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(doc, dict):
+            return doc
+    return {"ok": False, "error": (r.stderr or "").strip()[-300:] or f"exit {r.returncode}"}
+
+
+def _may_act(run_, sudo, me, user, plain) -> bool:
+    try:
+        pre = run_([sudo, "-n", "-l", "-u", user, me, "run"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                   stderr=subprocess.PIPE, text=True, errors="replace", timeout=_g().PREFLIGHT_TIMEOUT, env=plain)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return pre.returncode == 0
+
+
+def _person_or_none(owner: str):
+    g = _g()
+    try:
+        pw = pwd.getpwnam(owner)
+    except (KeyError, TypeError):
+        return None
+    return pw if _a_person(pw) else None
+
+
+def _start_emptying(name: str, rec: dict, run_, sudo, me, plain) -> None:
+    path = os.path.join(rec["root"], rec["as"])
+    doc = _as(run_, sudo, me, rec["by"], ["empty-dir", "--dir", path], plain, 120)
+    if doc.get("ok"):
+        rec["state"] = "emptied" if doc.get("gone") else "emptying"
+        rec["emptying_at"] = _now_iso()
+        if doc.get("gone"):
+            rec["done_at"] = _now_iso()
+    else:
+        rec["problem"] = str(doc.get("error") or "not emptied")[:300]
+
+
+def empty_due(name: str, run_, sudo, me, plain, now: float | None = None) -> int:
+    """Start emptying the folders of NAS copy NAME set aside whose days are
+    up; see whether those being emptied are gone; forget those done long
+    ago. How many it started."""
+    path = _set_aside_file(name)
+    if not os.path.exists(path):
+        return 0
+    now = now if now is not None else time.time()
+    started = 0
+    with _Locked(path):
+        recs = _records(name)
+        for rec in recs:
+            if rec.get("state") == "set aside" and rec.get("empty_after") and _epoch(rec["empty_after"]) <= now:
+                _start_emptying(name, rec, run_, sudo, me, plain)
+                started += rec.get("state") == "emptying"
+            elif rec.get("state") == "emptying" and _there(run_, sudo, me, rec, plain) is False:
+                rec["state"], rec["done_at"] = "emptied", _now_iso(now)
+        keep = [r for r in recs if r.get("state") in ("set aside", "emptying")
+                or not r.get("done_at") or now - _epoch(r["done_at"]) < KEEP_DONE_DAYS * 86400]
+        _write_json(path, keep)
+    return started
+
+
+def _there(run_, sudo, me, rec, plain):
+    """Whether a folder being emptied is still there (True/False), looked at
+    as whoever set it aside; None when it can't be told."""
+    doc = _as(run_, sudo, me, rec["by"], ["newest", "--dir", os.path.join(rec["root"], rec["as"]),
+                                           "--seconds", "1"], plain, 60)
+    if doc.get("ok"):
+        return True
+    return False if "No such file" in str(doc.get("error") or "") else None
+
+
+def set_aside_serve(op: str, got: dict, lead: str, me: str, sudo: str, run_, plain: dict,
+                    config: str | None = None, now: float | None = None) -> dict:
+    """The hub's key, for a lab's lead (1.99.0, serve --edit): set-aside,
+    put-back, empty-now (--nas --root --entry) and set-asides (--nas)."""
+    g = _g()
+    mine = next((c for c in led_copies(lead, config) if c["name"] == got.get("--nas")), None)
+    if mine is None:
+        raise g.Refused(f"{got.get('--nas')}: not a NAS copy here whose folders {lead} picks")
+    name = mine["name"]
+    days = int(mine.get("set_aside_days") or 30)
+    if op == "set-asides":
+        empty_due(name, run_, sudo, me, plain, now=now)
+        return {"ok": True, "days": days,
+                "set_aside": [r for r in _records(name) if r.get("root") in mine["roots"]]}
+    root, entry = got.get("--root"), got.get("--entry")
+    if root not in mine["roots"]:
+        raise g.Refused(f"{root}: not one of the folders {name} takes")
+    if not (isinstance(entry, str) and TOKEN_RE.fullmatch(entry)):
+        raise g.Refused("--entry: a folder's id")
+    path = _set_aside_file(name)
+    if op in ("put-back", "empty-now"):
+        with _Locked(path):
+            recs = _records(name)
+            rec = next((r for r in recs if r.get("root") == root and r.get("entry") == entry
+                        and r.get("state") == "set aside"), None)
+            if rec is None:
+                raise g.Refused("no folder set aside there by that id")
+            if op == "put-back":
+                doc = _as(run_, sudo, me, rec["by"], ["put-back-dir", "--dir", os.path.join(root, rec["as"]),
+                                                      "--to", rec["name"]], plain, 120)
+                if not doc.get("ok"):
+                    raise g.Refused(str(doc.get("error") or "not put back"))
+                rec.update(state="put back", done_at=_now_iso(now))
+            else:
+                _start_emptying(name, rec, run_, sudo, me, plain)
+                if rec.get("state") not in ("emptying", "emptied"):
+                    raise g.Refused(rec.get("problem") or "not emptied")
+            _write_json(path, recs)
+        g._log(f"set aside {name}: {op} {root}/{entry} for {lead}")
+        return {"ok": True, "record": rec}
+    # set-aside: the folder, whose it is, that it's on this copy, and that the copy checks out
+    if not _may_act(run_, sudo, me, lead, plain):
+        raise g.Refused(f"this account may not act as {lead} here (sudo)")
+    listing = _as(run_, sudo, me, lead, ["backup-list", "--root", root, "--lead", lead, "--choice", name,
+                                         "--until", mine["until_chosen"]]
+                  + (["--people", mine["group"]] if mine.get("group") else []) + ["--all"], plain, LIST_TIMEOUT)
+    if not listing.get("ok"):
+        raise g.Refused(f"{root} couldn't be listed as {lead}: {str(listing.get('error'))[:200]}")
+    e = next((x for x in listing.get("entries") or [] if isinstance(x, dict) and x.get("id") == entry), None)
+    if e is None or e.get("kind") != "dir":
+        raise g.Refused("no such folder there now")
+    if not e.get("chosen"):
+        raise g.Refused(f"{e['name']} isn't on {name}'s copy: nothing of it is there to keep")
+    state = copy_state(name, root, [entry])[entry]
+    nas = mine.get("to") or name
+    if not state["at"]:
+        raise g.Refused(f"no night's copy of {e['name']} to {nas} is known here yet")
+    if state["running"]:
+        raise g.Refused(f"a copy of {e['name']} to {nas} began and hasn't reported yet: ask again after it")
+    if not state["ok"]:
+        why = (f"{state['unreadable']} of its files couldn't be read, so they aren't on {nas}"
+               if state["unreadable"] else f"its last copy ended with rsync's exit {state['rc']}")
+        raise g.Refused(f"{e['name']}'s copy on {nas} isn't whole: {why}")
+    if not state["began"]:
+        raise g.Refused(f"when {e['name']}'s last copy began isn't known here (this gate notes it from 1.99.0): "
+                        "after the next night's copy it is")
+    owner = _person_or_none(str(e.get("owner") or ""))
+    walkers = [w for w in ([owner.pw_name] if owner and _may_act(run_, sudo, me, owner.pw_name, plain) else [])
+               + [lead] if w]
+    seen = None
+    for w in walkers:
+        seen = _as(run_, sudo, me, w, ["newest", "--dir", os.path.join(root, e["name"]),
+                                       "--seconds", str(WALK_SECONDS)], plain, WALK_SECONDS + 60)
+        if seen.get("ok") and seen.get("done") and not seen.get("closed"):
+            break
+    if not (seen and seen.get("ok")):
+        raise g.Refused(f"{e['name']} couldn't be looked through: {str((seen or {}).get('error'))[:200]}")
+    if not seen.get("done"):
+        raise g.Refused(f"{e['name']} has more than can be looked through in {WALK_SECONDS // 60} minutes "
+                        f"({seen.get('seen')} looked at): research computing can set it aside by hand")
+    if seen.get("closed"):
+        raise g.Refused(f"{seen['closed']} folder(s) in {e['name']} couldn't be looked into, so NØMAÐ can't "
+                        "tell that nothing changed since its copy")
+    if seen["newest"] >= _epoch(state["began"]) - CHANGED_MARGIN:
+        raise g.Refused(f"something in {e['name']} changed since its last copy to {nas} began (or just before): "
+                        "the next night's copy takes it; set it aside after that")
+    new = set_aside_name(e["name"], now)
+    by = None
+    for w in ([owner.pw_name] if owner and owner.pw_name in walkers else []) + [lead]:
+        doc = _as(run_, sudo, me, w, ["set-aside-dir", "--dir", os.path.join(root, e["name"]), "--as", new],
+                  plain, 120)
+        if doc.get("ok"):
+            by = w
+            break
+    if by is None:
+        raise g.Refused(f"neither its owner nor {lead} may rename folders in {root}: research computing can "
+                        f"({str(doc.get('error'))[:160]})")
+    t = now if now is not None else time.time()
+    rec = {"root": root, "entry": entry, "name": e["name"], "as": new, "owner": str(e.get("owner") or ""),
+           "by": by, "lead": lead, "at": _now_iso(t), "empty_after": _now_iso(t + days * 86400),
+           "state": "set aside", "copied_at": state["at"], "nas": nas}
+    with _Locked(path):
+        recs = _records(name)
+        recs.append(rec)
+        _write_json(path, recs)
+    g._log(f"set aside {name}: {root}/{entry} as {by} for {lead}, emptied after {rec['empty_after']}")
+    return {"ok": True, "record": rec, "days": days}
